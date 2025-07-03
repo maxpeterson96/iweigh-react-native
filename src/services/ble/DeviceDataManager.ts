@@ -236,12 +236,15 @@ export class DeviceDataManager {
 
       // If we have existing stable data, return that instead
       if (existingStable) {
-        return {
+        const updatedStableDevice = {
           ...existingStable,
           rssi: device.rssi || existingStable.rssi || -100,
           lastSeen: timestamp,
           isOnline: device.isOnline !== false,
         }
+        this.discoveredDevices.set(deviceId, updatedStableDevice)
+        this.deviceLastSeen.set(deviceId, timestamp)
+        return updatedStableDevice
       }
 
       // Otherwise create a minimal valid device

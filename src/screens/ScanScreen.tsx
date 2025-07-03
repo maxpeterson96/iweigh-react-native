@@ -69,53 +69,60 @@ const ScanScreen = () => {
   }, [])
 
   // Real-time update callback
-  const handleRealTimeUpdates = useCallback((updatedDevices: IWeighDevice[]) => {
-    // Filter out any completely invalid devices before setting state
-    const validDevices = updatedDevices.filter((device) => {
-      if (!device?.id) {
-        console.warn("Filtering out device with no ID:", device)
-        return false
-      }
-      
-      // During restart, be more strict about device validation
-      if (isRestarting) {
-        // Ensure device has essential fields during restart
-        if (!device.name || device.name.trim() === "" || 
-            !device.serialNumber || device.serialNumber === "Unknown" ||
-            device.serialNumber.trim() === "") {
-          console.warn("Filtering out incomplete device during restart:", device.id)
+  const handleRealTimeUpdates = useCallback(
+    (updatedDevices: IWeighDevice[]) => {
+      // Filter out any completely invalid devices before setting state
+      const validDevices = updatedDevices.filter((device) => {
+        if (!device?.id) {
+          console.warn("Filtering out device with no ID:", device)
           return false
         }
-      }
-      
-      return true
-    })
 
-    setDevices(validDevices)
-    setLastUpdateTime(new Date())
-
-    // Update status occasionally to avoid UI noise
-    const now = Date.now()
-    const lastStatusUpdate = lastStatusUpdateRef.current || 0
-
-    if (now - lastStatusUpdate > 5000) {
-      if (validDevices.length === 0) {
-        setScanStatus("No devices found - monitoring continues")
-      } else {
-        const onlineDevices = validDevices.filter((d) => d.isOnline !== false).length
-        const offlineDevices = validDevices.length - onlineDevices
-
-        if (offlineDevices > 0) {
-          setScanStatus(
-            `Monitoring ${onlineDevices} online, ${offlineDevices} offline device${validDevices.length === 1 ? "" : "s"}`,
-          )
-        } else {
-          setScanStatus(`Monitoring ${validDevices.length} device${validDevices.length === 1 ? "" : "s"}`)
+        // During restart, be more strict about device validation
+        if (isRestarting) {
+          // Ensure device has essential fields during restart
+          if (
+            !device.name ||
+            device.name.trim() === "" ||
+            !device.serialNumber ||
+            device.serialNumber === "Unknown" ||
+            device.serialNumber.trim() === ""
+          ) {
+            console.warn("Filtering out incomplete device during restart:", device.id)
+            return false
+          }
         }
+
+        return true
+      })
+
+      setDevices(validDevices)
+      setLastUpdateTime(new Date())
+
+      // Update status occasionally to avoid UI noise
+      const now = Date.now()
+      const lastStatusUpdate = lastStatusUpdateRef.current || 0
+
+      if (now - lastStatusUpdate > 5000) {
+        if (validDevices.length === 0) {
+          setScanStatus("No devices found - monitoring continues")
+        } else {
+          const onlineDevices = validDevices.filter((d) => d.isOnline !== false).length
+          const offlineDevices = validDevices.length - onlineDevices
+
+          if (offlineDevices > 0) {
+            setScanStatus(
+              `Monitoring ${onlineDevices} online, ${offlineDevices} offline device${validDevices.length === 1 ? "" : "s"}`,
+            )
+          } else {
+            setScanStatus(`Monitoring ${validDevices.length} device${validDevices.length === 1 ? "" : "s"}`)
+          }
+        }
+        lastStatusUpdateRef.current = now
       }
-      lastStatusUpdateRef.current = now
-    }
-  }, [isRestarting])
+    },
+    [isRestarting],
+  )
 
   // Focus effect to register/unregister for real-time updates
   useFocusEffect(
@@ -296,12 +303,14 @@ const ScanScreen = () => {
       const freshDevices = BleManager.getDiscoveredDevices()
       const validDevices = freshDevices.filter((device) => {
         // Be extra strict during restart
-        return device?.id && 
-               device.name && 
-               device.name.trim() !== "" && 
-               device.serialNumber && 
-               device.serialNumber !== "Unknown" &&
-               device.serialNumber.trim() !== ""
+        return (
+          device?.id &&
+          device.name &&
+          device.name.trim() !== "" &&
+          device.serialNumber &&
+          device.serialNumber !== "Unknown" &&
+          device.serialNumber.trim() !== ""
+        )
       })
 
       setDevices(validDevices)
@@ -333,12 +342,14 @@ const ScanScreen = () => {
 
         const existingDevices = BleManager.getDiscoveredDevices()
         const validDevices = existingDevices.filter((device) => {
-          return device?.id && 
-                 device.name && 
-                 device.name.trim() !== "" && 
-                 device.serialNumber && 
-                 device.serialNumber !== "Unknown" &&
-                 device.serialNumber.trim() !== ""
+          return (
+            device?.id &&
+            device.name &&
+            device.name.trim() !== "" &&
+            device.serialNumber &&
+            device.serialNumber !== "Unknown" &&
+            device.serialNumber.trim() !== ""
+          )
         })
         setDevices(validDevices)
       } catch (restartError) {
@@ -555,84 +566,91 @@ const ScanScreen = () => {
   }, [])
 
   // Enhanced device validation function - always returns a complete IWeighDevice
-  const validateAndNormalizeDevice = useCallback((item: IWeighDevice): IWeighDevice => {
-    // Always return a valid device object, even for incomplete data
-    if (!item) {
-      return {
-        id: `unknown-${Date.now()}-${Math.random()}`,
-        name: "Unknown Device",
-        serialNumber: "Unknown",
-        scaleType: "iWeigh",
-        rssi: -100,
-        gvw: 0,
-        gcw: undefined,
-        isConfigured: false,
-        isOnline: false,
-        friendlyName: undefined,
-        vin: undefined,
-        axleGroups: [],
-        weightBroadcastEnabled: undefined,
-        isFskEnabled: undefined,
-        fskCurrentlyConnected: undefined,
-        trailerConnected: undefined,
-        linkedDevices: [],
-        supportsFsk: false,
-        lastSeen: Date.now(),
+  const validateAndNormalizeDevice = useCallback(
+    (item: IWeighDevice): IWeighDevice => {
+      // Always return a valid device object, even for incomplete data
+      if (!item) {
+        return {
+          id: `unknown-${Date.now()}-${Math.random()}`,
+          name: "Unknown Device",
+          serialNumber: "Unknown",
+          scaleType: "iWeigh",
+          rssi: -100,
+          gvw: 0,
+          gcw: undefined,
+          isConfigured: false,
+          isOnline: false,
+          friendlyName: undefined,
+          vin: undefined,
+          axleGroups: [],
+          weightBroadcastEnabled: undefined,
+          isFskEnabled: undefined,
+          fskCurrentlyConnected: undefined,
+          trailerConnected: undefined,
+          linkedDevices: [],
+          supportsFsk: false,
+          lastSeen: Date.now(),
+        }
       }
-    }
 
-    // Use device ID or generate a stable one
-    const deviceId = item.id || `device-${item.serialNumber || Date.now()}`
+      // Use device ID or generate a stable one
+      const deviceId = item.id || `device-${item.serialNumber || Date.now()}`
 
-    const normalizedDevice: IWeighDevice = {
-      ...item,
-      id: deviceId,
-      name:
-        item.name?.trim() ||
-        item.friendlyName?.trim() ||
-        `Device ${item.serialNumber || deviceId.slice(-6) || "Unknown"}`,
-      serialNumber: item.serialNumber?.trim() || deviceId.slice(-8)?.toUpperCase() || "Unknown",
-      scaleType: item.scaleType?.trim() || "iWeigh",
-      rssi: typeof item.rssi === "number" && !isNaN(item.rssi) ? item.rssi : -100,
-      gvw: typeof item.gvw === "number" && !isNaN(item.gvw) ? item.gvw : 0,
-      gcw: typeof item.gcw === "number" && !isNaN(item.gcw) ? item.gcw : undefined,
-      isConfigured: Boolean(item.isConfigured),
-      isOnline: item.isOnline !== false,
-      friendlyName: item.friendlyName?.trim() || undefined,
-      vin: item.vin?.trim() || undefined,
-      axleGroups: Array.isArray(item.axleGroups) ? item.axleGroups : [],
-      weightBroadcastEnabled: item.weightBroadcastEnabled,
-      isFskEnabled: item.isFskEnabled,
-      fskCurrentlyConnected: item.fskCurrentlyConnected,
-      trailerConnected: item.trailerConnected,
-      linkedDevices: Array.isArray(item.linkedDevices) ? item.linkedDevices : [],
-      supportsFsk: item.supportsFsk || (item.serialNumber?.startsWith("004") ?? false),
-      lastSeen: item.lastSeen || Date.now(),
-    }
+      const normalizedDevice: IWeighDevice = {
+        ...item,
+        id: deviceId,
+        name:
+          item.name?.trim() ||
+          item.friendlyName?.trim() ||
+          `Device ${item.serialNumber || deviceId.slice(-6) || "Unknown"}`,
+        serialNumber: item.serialNumber?.trim() || deviceId.slice(-8)?.toUpperCase() || "Unknown",
+        scaleType: item.scaleType?.trim() || "iWeigh",
+        rssi: typeof item.rssi === "number" && !isNaN(item.rssi) ? item.rssi : -100,
+        gvw: typeof item.gvw === "number" && !isNaN(item.gvw) ? item.gvw : 0,
+        gcw: typeof item.gcw === "number" && !isNaN(item.gcw) ? item.gcw : undefined,
+        isConfigured: Boolean(item.isConfigured),
+        isOnline: item.isOnline !== false,
+        friendlyName: item.friendlyName?.trim() || undefined,
+        vin: item.vin?.trim() || undefined,
+        axleGroups: Array.isArray(item.axleGroups) ? item.axleGroups : [],
+        weightBroadcastEnabled: item.weightBroadcastEnabled,
+        isFskEnabled: item.isFskEnabled,
+        fskCurrentlyConnected: item.fskCurrentlyConnected,
+        trailerConnected: item.trailerConnected,
+        linkedDevices: Array.isArray(item.linkedDevices) ? item.linkedDevices : [],
+        supportsFsk: item.supportsFsk || (item.serialNumber?.startsWith("004") ?? false),
+        lastSeen: item.lastSeen || Date.now(),
+      }
 
-    // Ensure name is never empty
-    if (!normalizedDevice.name || normalizedDevice.name.trim() === "") {
-      normalizedDevice.name = `Device ${normalizedDevice.serialNumber}`
-    }
+      // Ensure name is never empty
+      if (!normalizedDevice.name || normalizedDevice.name.trim() === "") {
+        normalizedDevice.name = `Device ${normalizedDevice.serialNumber}`
+      }
 
-    // Ensure serial number is never "Unknown" if we have device ID
-    if (!normalizedDevice.serialNumber || normalizedDevice.serialNumber === "Unknown") {
-      normalizedDevice.serialNumber = normalizedDevice.id.slice(-8).toUpperCase()
-    }
-
-    // During restart, ensure we have minimum viable data
-    if (isRestarting) {
-      if (!normalizedDevice.name || normalizedDevice.name.trim() === "" ||
-          !normalizedDevice.serialNumber || normalizedDevice.serialNumber === "Unknown" ||
-          normalizedDevice.serialNumber.trim() === "") {
-        // Return a more complete fallback during restart
-        normalizedDevice.name = `Device ${normalizedDevice.id.slice(-6)}`
+      // Ensure serial number is never "Unknown" if we have device ID
+      if (!normalizedDevice.serialNumber || normalizedDevice.serialNumber === "Unknown") {
         normalizedDevice.serialNumber = normalizedDevice.id.slice(-8).toUpperCase()
       }
-    }
 
-    return normalizedDevice
-  }, [isRestarting])
+      // During restart, ensure we have minimum viable data
+      if (isRestarting) {
+        if (
+          !normalizedDevice.name ||
+          normalizedDevice.name.trim() === "" ||
+          !normalizedDevice.serialNumber ||
+          normalizedDevice.serialNumber === "Unknown" ||
+          normalizedDevice.serialNumber.trim() === ""
+        ) {
+          // Return a more complete fallback during restart
+          normalizedDevice.name = `Device ${normalizedDevice.id.slice(-6)}`
+          normalizedDevice.serialNumber = normalizedDevice.id.slice(-8).toUpperCase()
+        }
+      }
+
+      return normalizedDevice
+    },
+    [isRestarting],
+  )
 
   // Memoized device item component with enhanced error handling
   const DeviceItem = useCallback(
@@ -920,15 +938,10 @@ const ScanScreen = () => {
         ]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         showsVerticalScrollIndicator={false}
-        removeClippedSubviews={true}
+        removeClippedSubviews={false}
         maxToRenderPerBatch={10}
         windowSize={10}
         initialNumToRender={5}
-        getItemLayout={(data, index) => ({
-          length: 200,
-          offset: 200 * index,
-          index,
-        })}
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
             <Text style={styles.emptyTitle}>No devices found</Text>
