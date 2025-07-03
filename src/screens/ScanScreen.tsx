@@ -596,60 +596,76 @@ const ScanScreen = () => {
       // Use device ID or generate a stable one
       const deviceId = item.id || `device-${item.serialNumber || Date.now()}`
 
+      // Get existing device data from the devices state to preserve information
+      const existingDevice = devices.find((d) => d.id === deviceId)
+
       const normalizedDevice: IWeighDevice = {
         ...item,
         id: deviceId,
+        // Preserve existing name if current name is empty/invalid, otherwise use current name
         name:
-          item.name?.trim() ||
-          item.friendlyName?.trim() ||
-          `Device ${item.serialNumber || deviceId.slice(-6) || "Unknown"}`,
-        serialNumber: item.serialNumber?.trim() || deviceId.slice(-8)?.toUpperCase() || "Unknown",
-        scaleType: item.scaleType?.trim() || "iWeigh",
+          item.name?.trim() && item.name.trim() !== ""
+            ? item.name.trim()
+            : existingDevice?.name?.trim() && existingDevice.name.trim() !== ""
+              ? existingDevice.name.trim()
+              : item.friendlyName?.trim()
+                ? item.friendlyName.trim()
+                : `Device ${item.serialNumber || deviceId.slice(-6) || "Unknown"}`,
+
+        // Preserve existing serial number if current is invalid
+        serialNumber:
+          item.serialNumber?.trim() && item.serialNumber.trim() !== "" && item.serialNumber !== "Unknown"
+            ? item.serialNumber.trim()
+            : existingDevice?.serialNumber?.trim() &&
+                existingDevice.serialNumber.trim() !== "" &&
+                existingDevice.serialNumber !== "Unknown"
+              ? existingDevice.serialNumber.trim()
+              : deviceId.slice(-8)?.toUpperCase() || "Unknown",
+
+        scaleType: item.scaleType?.trim() || existingDevice?.scaleType?.trim() || "iWeigh",
         rssi: typeof item.rssi === "number" && !isNaN(item.rssi) ? item.rssi : -100,
-        gvw: typeof item.gvw === "number" && !isNaN(item.gvw) ? item.gvw : 0,
-        gcw: typeof item.gcw === "number" && !isNaN(item.gcw) ? item.gcw : undefined,
-        isConfigured: Boolean(item.isConfigured),
+        gvw: typeof item.gvw === "number" && !isNaN(item.gvw) ? item.gvw : existingDevice?.gvw || 0,
+        gcw: typeof item.gcw === "number" && !isNaN(item.gcw) ? item.gcw : existingDevice?.gcw,
+        isConfigured: Boolean(item.isConfigured ?? existingDevice?.isConfigured ?? false),
         isOnline: item.isOnline !== false,
-        friendlyName: item.friendlyName?.trim() || undefined,
-        vin: item.vin?.trim() || undefined,
-        axleGroups: Array.isArray(item.axleGroups) ? item.axleGroups : [],
-        weightBroadcastEnabled: item.weightBroadcastEnabled,
-        isFskEnabled: item.isFskEnabled,
-        fskCurrentlyConnected: item.fskCurrentlyConnected,
-        trailerConnected: item.trailerConnected,
-        linkedDevices: Array.isArray(item.linkedDevices) ? item.linkedDevices : [],
-        supportsFsk: item.supportsFsk || (item.serialNumber?.startsWith("004") ?? false),
+        friendlyName: item.friendlyName?.trim() || existingDevice?.friendlyName?.trim() || undefined,
+        vin: item.vin?.trim() || existingDevice?.vin?.trim() || undefined,
+        axleGroups: Array.isArray(item.axleGroups) ? item.axleGroups : existingDevice?.axleGroups || [],
+        weightBroadcastEnabled: item.weightBroadcastEnabled ?? existingDevice?.weightBroadcastEnabled,
+        isFskEnabled: item.isFskEnabled ?? existingDevice?.isFskEnabled,
+        fskCurrentlyConnected: item.fskCurrentlyConnected ?? existingDevice?.fskCurrentlyConnected,
+        trailerConnected: item.trailerConnected ?? existingDevice?.trailerConnected,
+        linkedDevices: Array.isArray(item.linkedDevices) ? item.linkedDevices : existingDevice?.linkedDevices || [],
+        supportsFsk: item.supportsFsk ?? existingDevice?.supportsFsk ?? item.serialNumber?.startsWith("004") ?? false,
         lastSeen: item.lastSeen || Date.now(),
       }
 
-      // Ensure name is never empty
+      // Final validation - ensure we never have empty essential fields
       if (!normalizedDevice.name || normalizedDevice.name.trim() === "") {
-        normalizedDevice.name = `Device ${normalizedDevice.serialNumber}`
+        normalizedDevice.name = existingDevice?.name?.trim() || `Device ${normalizedDevice.serialNumber}`
       }
 
-      // Ensure serial number is never "Unknown" if we have device ID
-      if (!normalizedDevice.serialNumber || normalizedDevice.serialNumber === "Unknown") {
-        normalizedDevice.serialNumber = normalizedDevice.id.slice(-8).toUpperCase()
+      if (
+        !normalizedDevice.serialNumber ||
+        normalizedDevice.serialNumber === "Unknown" ||
+        normalizedDevice.serialNumber.trim() === ""
+      ) {
+        normalizedDevice.serialNumber =
+          existingDevice?.serialNumber?.trim() || normalizedDevice.id.slice(-8).toUpperCase()
       }
 
-      // During restart, ensure we have minimum viable data
-      if (isRestarting) {
-        if (
-          !normalizedDevice.name ||
-          normalizedDevice.name.trim() === "" ||
-          !normalizedDevice.serialNumber ||
-          normalizedDevice.serialNumber === "Unknown" ||
-          normalizedDevice.serialNumber.trim() === ""
-        ) {
-          // Return a more complete fallback during restart
-          normalizedDevice.name = `Device ${normalizedDevice.id.slice(-6)}`
-          normalizedDevice.serialNumber = normalizedDevice.id.slice(-8).toUpperCase()
-        }
+      // Ensure name is never just "Device Unknown"
+      if (
+        normalizedDevice.name === "Device Unknown" &&
+        existingDevice?.name &&
+        existingDevice.name !== "Device Unknown"
+      ) {
+        normalizedDevice.name = existingDevice.name
       }
 
       return normalizedDevice
     },
-    [isRestarting],
+    [devices], // Add devices as dependency to access existing device data
   )
 
   // Memoized device item component with enhanced error handling

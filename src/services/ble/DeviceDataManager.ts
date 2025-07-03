@@ -223,31 +223,55 @@ export class DeviceDataManager {
     const existingStable = this.deviceStabilityCache.get(deviceId)
     const existingDevice = this.discoveredDevices.get(deviceId)
 
-    // Validate that we have minimum required data
-    if (
+    // If incoming device has insufficient data but we have existing stable data, merge carefully
+    const hasInsufficientData =
       !device.id ||
       !device.name ||
       device.name.trim() === "" ||
+      device.name === "Unknown Device" ||
       !device.serialNumber ||
       device.serialNumber === "Unknown" ||
       device.serialNumber.trim() === ""
-    ) {
-      console.warn("Rejecting device with insufficient data:", deviceId, device)
 
-      // If we have existing stable data, return that instead
-      if (existingStable) {
-        const updatedStableDevice = {
-          ...existingStable,
-          rssi: device.rssi || existingStable.rssi || -100,
-          lastSeen: timestamp,
-          isOnline: device.isOnline !== false,
-        }
-        this.discoveredDevices.set(deviceId, updatedStableDevice)
-        this.deviceLastSeen.set(deviceId, timestamp)
-        return updatedStableDevice
+    if (hasInsufficientData && (existingStable || existingDevice)) {
+      console.log(`Device ${deviceId} has insufficient data, preserving existing stable data`)
+
+      const baseDevice = existingStable || existingDevice!
+      const preservedDevice: IWeighDevice = {
+        ...baseDevice,
+        // Only update fields that have valid new data
+        rssi: typeof device.rssi === "number" && !isNaN(device.rssi) ? device.rssi : baseDevice.rssi || -100,
+        isOnline: device.isOnline !== false,
+        lastSeen: timestamp,
+        // Preserve weights if new device has valid weight data
+        gvw: typeof device.gvw === "number" && !isNaN(device.gvw) ? device.gvw : baseDevice.gvw || 0,
+        gcw: typeof device.gcw === "number" && !isNaN(device.gcw) ? device.gcw : baseDevice.gcw,
+        // Preserve configuration and broadcast status
+        isConfigured: device.isConfigured ?? baseDevice.isConfigured ?? false,
+        weightBroadcastEnabled: device.weightBroadcastEnabled ?? baseDevice.weightBroadcastEnabled,
+        // Preserve FSK data
+        isFskEnabled: device.isFskEnabled ?? baseDevice.isFskEnabled,
+        fskCurrentlyConnected: device.fskCurrentlyConnected ?? baseDevice.fskCurrentlyConnected,
+        trailerConnected: device.trailerConnected ?? baseDevice.trailerConnected,
+        // Preserve axle groups if new device has valid axle data
+        axleGroups:
+          Array.isArray(device.axleGroups) && device.axleGroups.length > 0
+            ? device.axleGroups
+            : baseDevice.axleGroups || [],
       }
 
-      // Otherwise create a minimal valid device
+      this.discoveredDevices.set(deviceId, preservedDevice)
+      this.deviceStableData.set(deviceId, preservedDevice)
+      this.deviceStabilityCache.set(deviceId, preservedDevice)
+      this.deviceLastSeen.set(deviceId, timestamp)
+
+      return preservedDevice
+    }
+
+    // If we have insufficient data and no existing data, create minimal valid device
+    if (hasInsufficientData) {
+      console.warn("Creating minimal device for:", deviceId, device)
+
       const minimalDevice: IWeighDevice = {
         id: deviceId,
         name: `Device ${deviceId.slice(-6)}`,
@@ -282,15 +306,24 @@ export class DeviceDataManager {
     let stableDevice: IWeighDevice
 
     if (existingStable && existingDevice) {
-      // Merge new data with stable cache, prioritizing non-empty values
+      // Merge new data with stable cache, prioritizing valid non-empty values
       stableDevice = {
         ...existingStable,
         ...device,
         // Preserve essential fields that shouldn't be lost
         id: device.id || existingStable.id,
-        name: device.name?.trim() || existingStable.name || `Device ${device.serialNumber || deviceId.slice(-6)}`,
-        serialNumber: device.serialNumber?.trim() || existingStable.serialNumber || deviceId.slice(-8).toUpperCase(),
-        scaleType: device.scaleType?.trim() || existingStable.scaleType || "iWeigh",
+        name:
+          device.name?.trim() && device.name.trim() !== "" && device.name !== "Unknown Device"
+            ? device.name.trim()
+            : existingStable.name || `Device ${device.serialNumber || deviceId.slice(-6)}`,
+        serialNumber:
+          device.serialNumber?.trim() && device.serialNumber.trim() !== "" && device.serialNumber !== "Unknown"
+            ? device.serialNumber.trim()
+            : existingStable.serialNumber || deviceId.slice(-8).toUpperCase(),
+        scaleType:
+          device.scaleType?.trim() && device.scaleType.trim() !== ""
+            ? device.scaleType.trim()
+            : existingStable.scaleType || "iWeigh",
         rssi: typeof device.rssi === "number" && !isNaN(device.rssi) ? device.rssi : existingStable.rssi || -100,
         isOnline: device.isOnline !== false,
         lastSeen: timestamp,
@@ -303,8 +336,14 @@ export class DeviceDataManager {
       stableDevice = {
         ...device,
         id: device.id || deviceId,
-        name: device.name?.trim() || `Device ${device.serialNumber || deviceId.slice(-6)}`,
-        serialNumber: device.serialNumber?.trim() || deviceId.slice(-8).toUpperCase(),
+        name:
+          device.name?.trim() && device.name.trim() !== "" && device.name !== "Unknown Device"
+            ? device.name.trim()
+            : `Device ${device.serialNumber || deviceId.slice(-6)}`,
+        serialNumber:
+          device.serialNumber?.trim() && device.serialNumber.trim() !== "" && device.serialNumber !== "Unknown"
+            ? device.serialNumber.trim()
+            : deviceId.slice(-8).toUpperCase(),
         scaleType: device.scaleType?.trim() || "iWeigh",
         rssi: typeof device.rssi === "number" && !isNaN(device.rssi) ? device.rssi : -100,
         isOnline: device.isOnline !== false,

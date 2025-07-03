@@ -76,8 +76,12 @@ export class DeviceParser {
           trailerConnected: advertisementData.trailerConnected,
         }
 
-        // Use friendly name as primary name if available
-        if (advertisementData.friendlyName && advertisementData.friendlyName.trim()) {
+        // Use friendly name as primary name if available and valid
+        if (
+          advertisementData.friendlyName &&
+          advertisementData.friendlyName.trim() &&
+          advertisementData.friendlyName.trim() !== ""
+        ) {
           parsedDevice.name = advertisementData.friendlyName.trim()
         }
 
@@ -95,9 +99,9 @@ export class DeviceParser {
           parsedDevice.serialNumber = serialMatch[1]
         }
 
-        // Set a more descriptive name for unconfigured devices
-        if (!parsedDevice.name || parsedDevice.name === "Unknown Device") {
-          parsedDevice.name = `Unconfigured iWeigh ${parsedDevice.serialNumber}`
+        // Don't override the device name if it's already meaningful
+        if (deviceName && deviceName.trim() !== "" && deviceName.toLowerCase().includes("iweigh")) {
+          parsedDevice.name = deviceName.trim()
         }
       }
 
@@ -107,12 +111,21 @@ export class DeviceParser {
         return null
       }
 
-      if (!parsedDevice.name || parsedDevice.name.trim() === "") {
-        parsedDevice.name = `Device ${parsedDevice.serialNumber || device.id.slice(-6)}`
+      // Only set fallback name if current name is truly empty or generic
+      if (!parsedDevice.name || parsedDevice.name.trim() === "" || parsedDevice.name === "Unknown Device") {
+        if (parsedDevice.serialNumber && parsedDevice.serialNumber !== "Unknown") {
+          parsedDevice.name = `iWeigh ${parsedDevice.serialNumber}`
+        } else {
+          parsedDevice.name = `Device ${device.id.slice(-6)}`
+        }
       }
 
-      if (!parsedDevice.serialNumber || parsedDevice.serialNumber === "Unknown") {
-        // Try to use device ID as fallback serial number
+      // Only set fallback serial if we don't have a valid one
+      if (
+        !parsedDevice.serialNumber ||
+        parsedDevice.serialNumber === "Unknown" ||
+        parsedDevice.serialNumber.trim() === ""
+      ) {
         parsedDevice.serialNumber = device.id.slice(-8).toUpperCase()
       }
 
@@ -126,17 +139,20 @@ export class DeviceParser {
       console.error("Parse device error:", error, device)
 
       // Return a minimal valid device object even if parsing fails
+      const fallbackName = device.name || device.localName || `Device ${device.id.slice(-6)}`
+      const fallbackSerial = device.id.slice(-8).toUpperCase()
+
       return {
         id: device.id,
-        name: device.name || device.localName || `Device ${device.id.slice(-6)}`,
-        serialNumber: device.id.slice(-8).toUpperCase(),
+        name: fallbackName,
+        serialNumber: fallbackSerial,
         scaleType: "iWeigh",
         rssi: device.rssi || -100,
         isConfigured: false,
         gvw: 0,
         isOnline: true,
         lastSeen: Date.now(),
-        supportsFsk: false,
+        supportsFsk: fallbackSerial.startsWith("004"),
       }
     }
   }
