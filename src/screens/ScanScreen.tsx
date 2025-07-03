@@ -56,6 +56,11 @@ const ScanScreen = () => {
   const healthCheckIntervalRef = useRef<NodeJS.Timeout | null>(null)
   const autoRestartTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
+  // Debouncing refs
+  const searchDebounceRef = useRef<NodeJS.Timeout | null>(null)
+  const updateDebounceRef = useRef<NodeJS.Timeout | null>(null)
+  const filterDebounceRef = useRef<NodeJS.Timeout | null>(null)
+
   // Initialize favorites on component mount
   useEffect(() => {
     const initializeFavorites = async () => {
@@ -68,58 +73,66 @@ const ScanScreen = () => {
     initializeFavorites()
   }, [])
 
-  // Real-time update callback
+  // Debounced real-time update callback
   const handleRealTimeUpdates = useCallback(
     (updatedDevices: IWeighDevice[]) => {
-      // Filter out any completely invalid devices before setting state
-      const validDevices = updatedDevices.filter((device) => {
-        if (!device?.id) {
-          console.warn("Filtering out device with no ID:", device)
-          return false
-        }
+      // Clear existing debounce timer
+      if (updateDebounceRef.current) {
+        clearTimeout(updateDebounceRef.current)
+      }
 
-        // During restart, be more strict about device validation
-        if (isRestarting) {
-          // Ensure device has essential fields during restart
-          if (
-            !device.name ||
-            device.name.trim() === "" ||
-            !device.serialNumber ||
-            device.serialNumber === "Unknown" ||
-            device.serialNumber.trim() === ""
-          ) {
-            console.warn("Filtering out incomplete device during restart:", device.id)
+      // Debounce the updates by 200ms
+      updateDebounceRef.current = setTimeout(() => {
+        // Filter out any completely invalid devices before setting state
+        const validDevices = updatedDevices.filter((device) => {
+          if (!device?.id) {
+            console.warn("Filtering out device with no ID:", device)
             return false
           }
-        }
 
-        return true
-      })
-
-      setDevices(validDevices)
-      setLastUpdateTime(new Date())
-
-      // Update status occasionally to avoid UI noise
-      const now = Date.now()
-      const lastStatusUpdate = lastStatusUpdateRef.current || 0
-
-      if (now - lastStatusUpdate > 5000) {
-        if (validDevices.length === 0) {
-          setScanStatus("No devices found - monitoring continues")
-        } else {
-          const onlineDevices = validDevices.filter((d) => d.isOnline !== false).length
-          const offlineDevices = validDevices.length - onlineDevices
-
-          if (offlineDevices > 0) {
-            setScanStatus(
-              `Monitoring ${onlineDevices} online, ${offlineDevices} offline device${validDevices.length === 1 ? "" : "s"}`,
-            )
-          } else {
-            setScanStatus(`Monitoring ${validDevices.length} device${validDevices.length === 1 ? "" : "s"}`)
+          // During restart, be more strict about device validation
+          if (isRestarting) {
+            // Ensure device has essential fields during restart
+            if (
+              !device.name ||
+              device.name.trim() === "" ||
+              !device.serialNumber ||
+              device.serialNumber === "Unknown" ||
+              device.serialNumber.trim() === ""
+            ) {
+              console.warn("Filtering out incomplete device during restart:", device.id)
+              return false
+            }
           }
+
+          return true
+        })
+
+        setDevices(validDevices)
+        setLastUpdateTime(new Date())
+
+        // Update status occasionally to avoid UI noise
+        const now = Date.now()
+        const lastStatusUpdate = lastStatusUpdateRef.current || 0
+
+        if (now - lastStatusUpdate > 5000) {
+          if (validDevices.length === 0) {
+            setScanStatus("No devices found - monitoring continues")
+          } else {
+            const onlineDevices = validDevices.filter((d) => d.isOnline !== false).length
+            const offlineDevices = validDevices.length - onlineDevices
+
+            if (offlineDevices > 0) {
+              setScanStatus(
+                `Monitoring ${onlineDevices} online, ${offlineDevices} offline device${validDevices.length === 1 ? "" : "s"}`,
+              )
+            } else {
+              setScanStatus(`Monitoring ${validDevices.length} device${validDevices.length === 1 ? "" : "s"}`)
+            }
+          }
+          lastStatusUpdateRef.current = now
         }
-        lastStatusUpdateRef.current = now
-      }
+      }, 200)
     },
     [isRestarting],
   )
@@ -152,6 +165,16 @@ const ScanScreen = () => {
 
       return () => {
         BleManager.unregisterGlobalUpdateCallback(handleRealTimeUpdates)
+        // Clean up debounce timers
+        if (searchDebounceRef.current) {
+          clearTimeout(searchDebounceRef.current)
+        }
+        if (updateDebounceRef.current) {
+          clearTimeout(updateDebounceRef.current)
+        }
+        if (filterDebounceRef.current) {
+          clearTimeout(filterDebounceRef.current)
+        }
       }
     }, [handleRealTimeUpdates]),
   )
@@ -231,6 +254,19 @@ const ScanScreen = () => {
       if (autoRestartTimeoutRef.current) {
         clearTimeout(autoRestartTimeoutRef.current)
         autoRestartTimeoutRef.current = null
+      }
+      // Clean up debounce timers
+      if (searchDebounceRef.current) {
+        clearTimeout(searchDebounceRef.current)
+        searchDebounceRef.current = null
+      }
+      if (updateDebounceRef.current) {
+        clearTimeout(updateDebounceRef.current)
+        updateDebounceRef.current = null
+      }
+      if (filterDebounceRef.current) {
+        clearTimeout(filterDebounceRef.current)
+        filterDebounceRef.current = null
       }
     }
   }, [isMonitoring])
@@ -456,10 +492,30 @@ const ScanScreen = () => {
   }, [])
 
   const toggleFilter = useCallback((filterType: keyof typeof filterOptions) => {
-    setFilterOptions((prev) => {
-      const newOptions = { ...prev, [filterType]: !prev[filterType] }
-      return newOptions
-    })
+    // Clear existing debounce timer
+    if (filterDebounceRef.current) {
+      clearTimeout(filterDebounceRef.current)
+    }
+
+    // Debounce the filter changes by 200ms
+    filterDebounceRef.current = setTimeout(() => {
+      setFilterOptions((prev) => {
+        const newOptions = { ...prev, [filterType]: !prev[filterType] }
+        return newOptions
+      })
+    }, 200)
+  }, [])
+
+  const debouncedSetSearchQuery = useCallback((query: string) => {
+    // Clear existing debounce timer
+    if (searchDebounceRef.current) {
+      clearTimeout(searchDebounceRef.current)
+    }
+
+    // Debounce the search by 200ms
+    searchDebounceRef.current = setTimeout(() => {
+      setSearchQuery(query)
+    }, 200)
   }, [])
 
   const filteredAndSortedDevices = useMemo(() => {
@@ -907,7 +963,7 @@ const ScanScreen = () => {
               placeholder="Search devices..."
               placeholderTextColor="#6A7283"
               value={searchQuery}
-              onChangeText={setSearchQuery}
+              onChangeText={debouncedSetSearchQuery}
             />
             {searchQuery.length > 0 && (
               <TouchableOpacity onPress={() => setSearchQuery("")} style={styles.clearButton}>
