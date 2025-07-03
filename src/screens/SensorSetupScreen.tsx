@@ -1,0 +1,1059 @@
+"use client"
+import { useState, useCallback, useEffect } from "react"
+import type React from "react"
+
+import { View, Text, ScrollView, TouchableOpacity, Modal, TextInput, Alert, ActivityIndicator } from "react-native"
+import { useNavigation, useRoute } from "@react-navigation/native"
+import type { StackNavigationProp } from "@react-navigation/stack"
+import type { RouteProp } from "@react-navigation/native"
+import type { RootStackParamList } from "../../App"
+import { BleManager } from "../services/BleManager"
+import { BleConstants } from "../constants/BleConstants"
+import { DeviceConfigCache, type CachedDeviceConfig } from "../services/DeviceConfigCache"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
+import { styles } from "./styles/SensorSetupStyle"
+
+// Types defined inline
+interface SensorSetupData {
+  deviceType: "truck" | "trailer" | "tractor"
+  vin: string
+  assetId: string
+  axleGroups: AxleGroupConfig[]
+}
+
+interface AxleGroupConfig {
+  groupNumber: number
+  name: string
+  sensors: SensorType[]
+  sensorBitfield: number
+}
+
+type SensorType =
+  | "all"
+  | "air-port-1"
+  | "air-port-2"
+  | "air-port-3"
+  | "mechanical-port-1"
+  | "mechanical-port-2"
+  | "mechanical-port-3"
+  | "mechanical-port-4"
+
+interface SensorOption {
+  id: SensorType
+  label: string
+  bitfield: number
+}
+
+const SENSOR_OPTIONS: SensorOption[] = [
+  { id: "all", label: "All", bitfield: 0x7f },
+  { id: "air-port-1", label: "Air Sensor #1", bitfield: 0x01 },
+  { id: "air-port-2", label: "Air Sensor #2", bitfield: 0x02 },
+  { id: "air-port-3", label: "Air Sensor #3", bitfield: 0x04 },
+  { id: "mechanical-port-1", label: "Mechanical Sensor #1", bitfield: 0x08 },
+  { id: "mechanical-port-2", label: "Mechanical Sensor #2", bitfield: 0x10 },
+  { id: "mechanical-port-3", label: "Mechanical Sensor #3", bitfield: 0x20 },
+  { id: "mechanical-port-4", label: "Mechanical Sensor #4", bitfield: 0x40 },
+]
+
+// Decodes a sensor bitfield into an array of sensor types
+const decodeSensorBitfield = (bitfield: number): SensorType[] => {
+  const sensors: SensorType[] = []
+  if (bitfield === 0x7f) {
+    return ["all"]
+  }
+  if (bitfield & 0x01) sensors.push("air-port-1")
+  if (bitfield & 0x02) sensors.push("air-port-2")
+  if (bitfield & 0x04) sensors.push("air-port-3")
+  if (bitfield & 0x08) sensors.push("mechanical-port-1")
+  if (bitfield & 0x10) sensors.push("mechanical-port-2")
+  if (bitfield & 0x20) sensors.push("mechanical-port-3")
+  if (bitfield & 0x40) sensors.push("mechanical-port-4")
+  return sensors
+}
+
+// VIN validation function
+const validateVIN = (vin: string): boolean => {
+  const cleanVin = vin.replace(/\s/g, "").toUpperCase()
+  if (cleanVin.length !== 17) return false
+  const invalidChars = /[IOQ]/
+  if (invalidChars.test(cleanVin)) return false
+  const validChars = /^[A-HJ-NPR-Z0-9]{17}$/
+  if (!validChars.test(cleanVin)) return false
+  const weights = [8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2]
+  const transliteration = {
+    A: 1, B: 2, C: 3, D: 4, E: 5, F: 6, G: 7, H: 8, J: 1, K: 2, L: 3, M: 4, N: 5, P: 7, R: 9,
+    S: 2, T: 3, U: 4, V: 5, W: 6, X: 7, Y: 8, Z: 9,
+  }
+  let sum = 0
+  for (let i = 0; i < 17; i++) {
+    const char = cleanVin[i]
+    let value: number
+    if (char >= "0" && char <= "9") {
+      value = Number.parseInt(char)
+    } else {
+      value = transliteration[char as keyof typeof transliteration] || 0
+    }
+    sum += value * weights[i]
+  }
+  const checkDigit = sum % 11
+  const expectedCheckDigit = checkDigit === 10 ? "X" : checkDigit.toString()
+  return cleanVin[8] === expectedCheckDigit
+}
+
+const getVINValidationMessage = (vin: string): string => {
+  if (!vin) return ""
+  const cleanVin = vin.replace(/\s/g, "").toUpperCase()
+  if (cleanVin.length === 0) return ""
+  if (cleanVin.length < 17) return `VIN must be 17 characters (currently ${cleanVin.length})`
+  if (cleanVin.length > 17) return "VIN cannot be more than 17 characters"
+  const invalidChars = /[IOQ]/
+  if (invalidChars.test(cleanVin)) return "VIN cannot contain letters I, O, or Q"
+  const validChars = /^[A-HJ-NPR-Z0-9]{17}$/
+  if (!validChars.test(cleanVin)) return "VIN can only contain letters A-H, J-N, P-R, S-Z and numbers 0-9"
+  if (!validateVIN(vin)) return "Invalid VIN check digit"
+  return ""
+}
+
+// Converts display axle group name to device format
+const formatAxleGroupNameForDevice = (name: string, groupNumber: number): string => {
+  const nameMap: { [key: string]: string } = {
+    Steer: "steer",
+    Lift: "lift",
+    Pusher: "pusher",
+    Drive: "drive",
+    Tag: "tag",
+  }
+  const baseName = nameMap[name] || name.toLowerCase()
+  const paddedNumber = groupNumber.toString().padStart(2, "0")
+  return `${baseName}${paddedNumber}`
+}
+
+const AXLE_GROUP_NAMES = ["Steer", "Lift", "Pusher", "Drive", "Tag"]
+
+type SensorSetupScreenRouteProp = RouteProp<RootStackParamList, "SensorSetup">
+type SensorSetupScreenNavigationProp = StackNavigationProp<RootStackParamList, "SensorSetup">
+
+type SetupStep = "type" | "vin" | "axleGroups" | "confirm"
+
+const SensorSetupScreen = () => {
+  const navigation = useNavigation<SensorSetupScreenNavigationProp>()
+  const route = useRoute<SensorSetupScreenRouteProp>()
+  const { device } = route.params || {}
+
+  const [currentStep, setCurrentStep] = useState<SetupStep>("type")
+  const [setupData, setSetupData] = useState<SensorSetupData>({
+    deviceType: "truck",
+    vin: "",
+    assetId: "",
+    axleGroups: [],
+  })
+  const [isLoading, setIsLoading] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
+  const [isAddingAxleGroup, setIsAddingAxleGroup] = useState(false)
+  const [showAxleGroupBottomSheet, setShowAxleGroupBottomSheet] = useState(false)
+  const [showDeviceTypeModal, setShowDeviceTypeModal] = useState(false)
+  const [editingAxleGroup, setEditingAxleGroup] = useState<AxleGroupConfig | null>(null)
+  const [selectedAxleNumber, setSelectedAxleNumber] = useState<number>(1)
+  const [selectedAxleName, setSelectedAxleName] = useState<string>("")
+  const [selectedSensors, setSelectedSensors] = useState<SensorType[]>([])
+  const [hasLoadedDeviceData, setHasLoadedDeviceData] = useState(false)
+  const [showNumberDropdown, setShowNumberDropdown] = useState(false)
+  const [showNameDropdown, setShowNameDropdown] = useState(false)
+  const [showSensorDropdown, setShowSensorDropdown] = useState(false)
+
+  useEffect(() => {
+    if (device) {
+      setSetupData((prev) => ({
+        ...prev,
+        deviceType: device.scaleType === "truck" ? "truck" : device.scaleType === "trailer" ? "trailer" : "tractor",
+        assetId: device.friendlyName || device.name || "",
+        vin: device.vin || "",
+      }))
+    }
+    return () => {
+      if (device?.id) {
+        BleManager.cancelDeviceOperations(device.id)
+        BleManager.disconnect(device.id).catch(() => {})
+      }
+    }
+  }, [device])
+
+  useEffect(() => {
+    if (currentStep === "axleGroups" && device && !hasLoadedDeviceData && !isLoading) {
+      loadDeviceData()
+    }
+  }, [currentStep, device, hasLoadedDeviceData, isLoading])
+
+  const loadDeviceData = async () => {
+    if (!device) return
+    try {
+      setIsLoading(true)
+      await DeviceConfigCache.initialize()
+      const cachedConfig = DeviceConfigCache.getCachedConfig(device.id)
+      if (cachedConfig) {
+        const existingAxleGroups: AxleGroupConfig[] = cachedConfig.axleGroups.map((ag) => ({
+          groupNumber: ag.groupNumber,
+          name: ag.name,
+          sensors: ag.sensors as SensorType[],
+          sensorBitfield: ag.sensorBitfield,
+        }))
+        setSetupData((prev) => ({
+          ...prev,
+          vin: prev.vin || cachedConfig.vin || device.vin || "",
+          axleGroups: existingAxleGroups,
+        }))
+        setHasLoadedDeviceData(true)
+        setIsLoading(false)
+        return
+      }
+      await BleManager.connect(device.id)
+      const details = await BleManager.readDeviceDetails(device.id)
+      const existingAxleGroups: AxleGroupConfig[] = []
+      for (let groupNumber = 1; groupNumber <= 7; groupNumber++) {
+        try {
+          const configUuid = BleConstants.getAxleGroupConfigUuid(groupNumber)
+          const configValue = await BleManager.readCharacteristic(
+            device.id,
+            BleConstants.IWEIGH_SERVICE_UUID,
+            configUuid,
+          )
+          let sensorBitfield = 0
+          if (configValue) {
+            const bytes = BleManager.decodeBase64ToBytes(configValue)
+            if (bytes.length > 0) {
+              sensorBitfield = bytes[0]
+            }
+          }
+          if (sensorBitfield === 0) continue
+          const nameUuid = BleConstants.getAxleGroupNameUuid(groupNumber)
+          const nameValue = await BleManager.readCharacteristic(
+            device.id,
+            BleConstants.IWEIGH_SERVICE_UUID,
+            nameUuid,
+          )
+          let axleName = `Axle ${groupNumber}`
+          if (nameValue) {
+            const bytes = BleManager.decodeBase64ToBytes(nameValue)
+            const rawName = String.fromCharCode(...bytes.filter((b) => b > 0 && b < 127)).trim()
+            if (rawName && rawName.length > 0) {
+              const cleanName = rawName.replace(/\d+$/, "").trim()
+              axleName = cleanName.charAt(0).toUpperCase() + cleanName.slice(1).toLowerCase()
+            }
+          }
+          const isConfiguredName =
+            axleName &&
+            axleName.trim() &&
+            axleName !== `Axle ${groupNumber}` &&
+            axleName !== "Axle" &&
+            !axleName.match(/^axle #\d*$/i) &&
+            axleName.length > 0
+          if (isConfiguredName) {
+            const sensors = decodeSensorBitfield(sensorBitfield)
+            existingAxleGroups.push({
+              groupNumber,
+              name: axleName,
+              sensors,
+              sensorBitfield,
+            })
+          }
+        } catch (error) {}
+      }
+      const configToCache: CachedDeviceConfig = {
+        deviceId: device.id,
+        serialNumber: device.serialNumber,
+        vin: details.vin || device.vin || "",
+        friendlyName: device.friendlyName,
+        scaleType: device.scaleType,
+        axleGroups: existingAxleGroups.map((ag) => ({
+          groupNumber: ag.groupNumber,
+          name: ag.name,
+          sensors: ag.sensors,
+          sensorBitfield: ag.sensorBitfield,
+        })),
+        timestamp: Date.now(),
+      }
+      await DeviceConfigCache.cacheDeviceConfig(configToCache)
+      setSetupData((prev) => ({
+        ...prev,
+        vin: prev.vin || details.vin || device.vin || "",
+        axleGroups: existingAxleGroups,
+      }))
+      setHasLoadedDeviceData(true)
+    } catch (error) {
+      setHasLoadedDeviceData(true)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const getStepIndex = (step: SetupStep): number => {
+    const steps: SetupStep[] = ["type", "vin", "axleGroups", "confirm"]
+    return steps.indexOf(step)
+  }
+
+  const canContinue = useCallback((): boolean => {
+    switch (currentStep) {
+      case "type":
+        return !!setupData.deviceType
+      case "vin":
+        return setupData.vin.length > 0 && validateVIN(setupData.vin)
+      case "axleGroups":
+        return !isLoading && hasLoadedDeviceData
+      case "confirm":
+        return true
+      default:
+        return false
+    }
+  }, [currentStep, setupData, isLoading, hasLoadedDeviceData])
+
+  const canGoBack = useCallback((): boolean => {
+    return getStepIndex(currentStep) > 0
+  }, [currentStep])
+
+  const handleContinue = () => {
+    const steps: SetupStep[] = ["type", "vin", "axleGroups", "confirm"]
+    const currentIndex = getStepIndex(currentStep)
+    if (currentIndex < steps.length - 1) {
+      setCurrentStep(steps[currentIndex + 1])
+    } else {
+      handleSaveToDevice()
+    }
+  }
+
+  const handleBack = () => {
+    const steps: SetupStep[] = ["type", "vin", "axleGroups", "confirm"]
+    const currentIndex = getStepIndex(currentStep)
+    if (currentIndex > 0) {
+      setCurrentStep(steps[currentIndex - 1])
+    } else {
+      navigation.goBack()
+    }
+  }
+
+  const handleSaveToDevice = async () => {
+    if (!device) {
+      Alert.alert("Error", "No device selected")
+      return
+    }
+    setIsSaving(true)
+    try {
+      await BleManager.connect(device.id)
+      if (setupData.vin && setupData.vin.trim()) {
+        await BleManager.writeCharacteristic(
+          device.id,
+          BleConstants.IWEIGH_SERVICE_UUID,
+          BleConstants.VIN_UUID,
+          setupData.vin.trim(),
+        )
+      }
+      if (setupData.assetId && setupData.assetId.trim()) {
+        await BleManager.writeCharacteristic(
+          device.id,
+          BleConstants.IWEIGH_SERVICE_UUID,
+          BleConstants.FRIENDLY_NAME_UUID,
+          setupData.assetId.trim(),
+        )
+      }
+      const scaleTypeValue = setupData.deviceType === "truck" ? 0 : setupData.deviceType === "trailer" ? 1 : 2
+      await BleManager.writeCharacteristic(
+        device.id,
+        BleConstants.IWEIGH_SERVICE_UUID,
+        BleConstants.SCALE_TYPE_UUID,
+        new Uint8Array([scaleTypeValue]),
+      )
+      const cachedConfig = await DeviceConfigCache.getCachedConfig(device.id)
+      const originalAxleGroups = new Set(cachedConfig?.axleGroups.map((ag) => ag.groupNumber) || [])
+      for (const axleGroup of setupData.axleGroups) {
+        const deviceName = formatAxleGroupNameForDevice(axleGroup.name, axleGroup.groupNumber)
+        const nameUuid = BleConstants.getAxleGroupNameUuid(axleGroup.groupNumber)
+        await BleManager.writeCharacteristic(device.id, BleConstants.IWEIGH_SERVICE_UUID, nameUuid, deviceName)
+        const configUuid = BleConstants.getAxleGroupConfigUuid(axleGroup.groupNumber)
+        await BleManager.writeCharacteristic(
+          device.id,
+          BleConstants.IWEIGH_SERVICE_UUID,
+          configUuid,
+          new Uint8Array([axleGroup.sensorBitfield]),
+        )
+        originalAxleGroups.delete(axleGroup.groupNumber)
+      }
+      for (const removedGroupNumber of originalAxleGroups) {
+        const configUuid = BleConstants.getAxleGroupConfigUuid(removedGroupNumber)
+        await BleManager.writeCharacteristic(
+          device.id,
+          BleConstants.IWEIGH_SERVICE_UUID,
+          configUuid,
+          new Uint8Array([0x00]),
+        )
+        const defaultName = `axle #${removedGroupNumber}`
+        const nameUuid = BleConstants.getAxleGroupNameUuid(removedGroupNumber)
+        await BleManager.writeCharacteristic(device.id, BleConstants.IWEIGH_SERVICE_UUID, nameUuid, defaultName)
+      }
+      const updatedDevice = {
+        ...device,
+        scaleType: setupData.deviceType,
+        vin: setupData.vin.trim(),
+        friendlyName: setupData.assetId.trim(),
+        name: setupData.assetId.trim() || device.name,
+        isConfigured: true,
+      }
+      await BleManager.updateDeviceInCache(device.id, updatedDevice)
+      const updatedConfigToCache: CachedDeviceConfig = {
+        deviceId: device.id,
+        serialNumber: device.serialNumber,
+        vin: setupData.vin.trim(),
+        friendlyName: setupData.assetId.trim(),
+        scaleType: setupData.deviceType,
+        axleGroups: setupData.axleGroups.map((ag) => ({
+          groupNumber: ag.groupNumber,
+          name: ag.name,
+          sensors: ag.sensors,
+          sensorBitfield: ag.sensorBitfield,
+        })),
+        timestamp: Date.now(),
+      }
+      await DeviceConfigCache.cacheDeviceConfig(updatedConfigToCache)
+      await BleManager.disconnect(device.id)
+      Alert.alert("Configuration Saved", "Sensor setup has been saved to the device successfully.", [
+        {
+          text: "OK",
+          onPress: () => {
+            navigation.goBack()
+          },
+        },
+      ])
+    } catch (error) {
+      try {
+        await BleManager.disconnect(device.id)
+      } catch {}
+      Alert.alert(
+        "Save Failed",
+        `Failed to save configuration to device: ${error instanceof Error ? error.message : "Unknown error"}. Would you like to retry?`,
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Retry", onPress: () => handleSaveToDevice() },
+        ],
+      )
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const addAxleGroup = async () => {
+    setIsAddingAxleGroup(true)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    const usedNumbers = setupData.axleGroups.map((ag) => ag.groupNumber)
+    const nextNumber = Array.from({ length: 7 }, (_, i) => i + 1).find((n) => !usedNumbers.includes(n)) || 1
+    setSelectedAxleNumber(nextNumber)
+    setSelectedAxleName("")
+    setSelectedSensors([])
+    setEditingAxleGroup(null)
+    setIsAddingAxleGroup(false)
+    setShowAxleGroupBottomSheet(true)
+  }
+
+  const editAxleGroup = (axleGroup: AxleGroupConfig) => {
+    setSelectedAxleNumber(axleGroup.groupNumber)
+    setSelectedAxleName(axleGroup.name)
+    setSelectedSensors(axleGroup.sensors)
+    setEditingAxleGroup(axleGroup)
+    setShowAxleGroupBottomSheet(true)
+  }
+
+  const saveAxleGroup = () => {
+    if (!selectedAxleName || selectedSensors.length === 0) {
+      Alert.alert("Error", "Please select an axle group name and at least one sensor.")
+      return
+    }
+    const sensorBitfield = selectedSensors.reduce((bitfield, sensorType) => {
+      const sensor = SENSOR_OPTIONS.find((s: SensorOption) => s.id === sensorType)
+      return bitfield | (sensor?.bitfield || 0)
+    }, 0)
+    const newAxleGroup: AxleGroupConfig = {
+      groupNumber: selectedAxleNumber,
+      name: selectedAxleName,
+      sensors: selectedSensors,
+      sensorBitfield,
+    }
+    if (editingAxleGroup) {
+      setSetupData((prev: SensorSetupData) => ({
+        ...prev,
+        axleGroups: prev.axleGroups.map((ag: AxleGroupConfig) =>
+          ag.groupNumber === editingAxleGroup.groupNumber ? newAxleGroup : ag,
+        ),
+      }))
+    } else {
+      setSetupData((prev: SensorSetupData) => ({
+        ...prev,
+        axleGroups: [...prev.axleGroups, newAxleGroup],
+      }))
+    }
+    setShowAxleGroupBottomSheet(false)
+  }
+
+  const removeAxleGroup = (groupNumber: number) => {
+    Alert.alert("Remove Axle Group", "Are you sure you want to remove this axle group?", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Remove",
+        style: "destructive",
+        onPress: () => {
+          setSetupData((prev: SensorSetupData) => ({
+            ...prev,
+            axleGroups: prev.axleGroups.filter((ag: AxleGroupConfig) => ag.groupNumber !== groupNumber),
+          }))
+        },
+      },
+    ])
+  }
+
+  const toggleSensor = (sensorType: SensorType) => {
+    if (sensorType === "all") {
+      if (selectedSensors.includes("all")) {
+        setSelectedSensors([])
+      } else {
+        setSelectedSensors(["all"])
+      }
+    } else {
+      const newSensors = selectedSensors.filter((s: SensorType) => s !== "all")
+      if (newSensors.includes(sensorType)) {
+        setSelectedSensors(newSensors.filter((s: SensorType) => s !== sensorType))
+      } else {
+        setSelectedSensors([...newSensors, sensorType])
+      }
+    }
+  }
+
+  const getSensorDisplayText = (sensors: SensorType[]): string => {
+    if (sensors.includes("all")) {
+      return "All"
+    }
+    return sensors
+      .filter((sensorType) => sensorType !== "all")
+      .map((sensorType) => SENSOR_OPTIONS.find((s: SensorOption) => s.id === sensorType)?.label)
+      .filter(Boolean)
+      .join(", ")
+  }
+
+  const getAvailableAxleNumbers = (): number[] => {
+    const usedNumbers = setupData.axleGroups
+      .filter((ag) => (editingAxleGroup ? ag.groupNumber !== editingAxleGroup.groupNumber : true))
+      .map((ag) => ag.groupNumber)
+    const available = Array.from({ length: 7 }, (_, i) => i + 1).filter((n) => !usedNumbers.includes(n))
+    if (available.length === 0 && editingAxleGroup) {
+      return [editingAxleGroup.groupNumber]
+    }
+    return available.length > 0 ? available : []
+  }
+
+  const getAvailableAxleNames = (): string[] => {
+    const usedNames = setupData.axleGroups
+      .filter((ag) => (editingAxleGroup ? ag.groupNumber !== editingAxleGroup.groupNumber : true))
+      .map((ag) => ag.name)
+    const available = AXLE_GROUP_NAMES.filter((name) => !usedNames.includes(name))
+    if (editingAxleGroup && !available.includes(editingAxleGroup.name)) {
+      available.push(editingAxleGroup.name)
+    }
+    return available.length > 0 ? available : AXLE_GROUP_NAMES
+  }
+
+  const renderProgressBar = () => {
+    const steps = ["Type", "VIN", "Axle Groups", "Confirm"]
+    const currentIndex = getStepIndex(currentStep)
+    return (
+      <View style={styles.progressContainer}>
+        {steps.map((step, index) => (
+          <View key={step} style={styles.progressStep}>
+            <TouchableOpacity
+              style={[styles.progressCircle, index <= currentIndex && styles.progressCircleActive]}
+              onPress={() => {
+                if (index < currentIndex) {
+                  const stepNames: SetupStep[] = ["type", "vin", "axleGroups", "confirm"]
+                  setCurrentStep(stepNames[index])
+                }
+              }}
+              disabled={index > currentIndex}
+            >
+              {index < currentIndex ? (
+                <Text style={styles.progressCheckmark}>✓</Text>
+              ) : (
+                <Text style={[styles.progressNumber, index <= currentIndex && styles.progressNumberActive]}>
+                  {index + 1}
+                </Text>
+              )}
+            </TouchableOpacity>
+            <Text style={[styles.progressLabel, index <= currentIndex && styles.progressLabelActive]}>{step}</Text>
+            {index < steps.length - 1 && (
+              <View style={[styles.progressLine, index < currentIndex && styles.progressLineActive]} />
+            )}
+          </View>
+        ))}
+      </View>
+    )
+  }
+
+  const renderCard = (title: string, children: React.ReactNode) => (
+    <View style={styles.card}>
+      <Text style={styles.cardTitle}>{title}</Text>
+      {children}
+    </View>
+  )
+
+  const renderTypeStep = () => (
+    <ScrollView style={styles.stepContainer} showsVerticalScrollIndicator={false}>
+      {renderCard(
+        "Device Type",
+        <>
+          <Text style={styles.cardDescription}>Select the type of vehicle this device will be installed on.</Text>
+          <TouchableOpacity style={styles.selectionButton} onPress={() => setShowDeviceTypeModal(true)}>
+            <View style={styles.selectionButtonContent}>
+              <Text style={styles.selectionButtonText}>
+                {setupData.deviceType
+                  ? setupData.deviceType.charAt(0).toUpperCase() + setupData.deviceType.slice(1)
+                  : "Select device type"}
+              </Text>
+              <Text style={styles.selectionButtonArrow}>▼</Text>
+            </View>
+          </TouchableOpacity>
+          {setupData.deviceType && (
+            <View style={styles.infoBox}>
+              <Text style={styles.infoBoxText}>
+                {setupData.deviceType === "truck" && "Truck: Single vehicle configuration"}
+                {setupData.deviceType === "trailer" && "Trailer: Can be linked to tractor units"}
+                {setupData.deviceType === "tractor" && "Tractor: Can pull multiple trailers"}
+              </Text>
+            </View>
+          )}
+        </>,
+      )}
+      <Modal
+        visible={showDeviceTypeModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowDeviceTypeModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>Select Device Type</Text>
+            {["truck", "trailer", "tractor"].map((type) => (
+              <TouchableOpacity
+                key={type}
+                style={styles.modalOption}
+                onPress={() => {
+                  setSetupData((prev: SensorSetupData) => ({
+                    ...prev,
+                    deviceType: type as "truck" | "trailer" | "tractor",
+                  }))
+                  setShowDeviceTypeModal(false)
+                }}
+              >
+                <Text style={styles.modalOptionText}>{type.charAt(0).toUpperCase() + type.slice(1)}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+      </Modal>
+    </ScrollView>
+  )
+
+  const renderVinStep = () => (
+    <ScrollView style={styles.stepContainer} showsVerticalScrollIndicator={false}>
+      {renderCard(
+        "Vehicle Information",
+        <>
+          <Text style={styles.fieldLabel}>Vehicle VIN</Text>
+          <View style={styles.inputContainer}>
+            <TextInput
+              style={[
+                styles.textInput,
+                setupData.vin.length > 0 && !validateVIN(setupData.vin) && styles.textInputError,
+              ]}
+              value={setupData.vin}
+              onChangeText={(text) => setSetupData((prev: SensorSetupData) => ({ ...prev, vin: text }))}
+              placeholder="Enter VIN..."
+              placeholderTextColor="#6A7283"
+              maxLength={17}
+              autoCapitalize="characters"
+              autoCorrect={false}
+            />
+            <TouchableOpacity style={styles.barcodeButton}>
+              <Text style={styles.barcodeIcon}>𝄃𝄃𝄂𝄂𝄀𝄁𝄃𝄂𝄂𝄃</Text>
+            </TouchableOpacity>
+          </View>
+          {setupData.vin.length > 0 && (
+            <Text
+              style={[
+                styles.fieldHelper,
+                validateVIN(setupData.vin) ? styles.fieldHelperSuccess : styles.fieldHelperError,
+              ]}
+            >
+              {validateVIN(setupData.vin)
+                ? "✓ Valid VIN"
+                : getVINValidationMessage(setupData.vin) || "Enter the 17-character vehicle identification number"}
+            </Text>
+          )}
+          {setupData.vin.length === 0 && (
+            <Text style={styles.fieldHelper}>Enter the 17-character vehicle identification number</Text>
+          )}
+          <Text style={styles.fieldLabel}>Asset Identifier</Text>
+          <TextInput
+            style={styles.textInput}
+            value={setupData.assetId}
+            onChangeText={(text) => setSetupData((prev: SensorSetupData) => ({ ...prev, assetId: text }))}
+            placeholder="Enter friendly name..."
+            placeholderTextColor="#6A7283"
+            maxLength={20}
+            autoCorrect={false}
+          />
+          <Text style={styles.fieldHelper}>Optional friendly name to help identify this vehicle in the app</Text>
+        </>,
+      )}
+    </ScrollView>
+  )
+
+  const renderAxleGroupsStep = () => (
+    <ScrollView style={styles.stepContainer} showsVerticalScrollIndicator={false}>
+      {renderCard(
+        "Axle Groups Configuration",
+        <>
+          <Text style={styles.cardDescription}>
+            Configure axle groups and their associated sensors. Each group represents a set of axles with similar
+            characteristics.
+          </Text>
+          {isLoading && !hasLoadedDeviceData && (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="large" color="#1D4185" />
+              <Text style={styles.loadingText}>Loading device configuration...</Text>
+              <Text style={styles.loadingSubtext}>Reading existing axle group settings from device</Text>
+            </View>
+          )}
+          {hasLoadedDeviceData && (
+            <>
+              {setupData.axleGroups.length === 0 && (
+                <View style={styles.emptyState}>
+                  <Text style={styles.emptyStateText}>No axle groups configured</Text>
+                  <Text style={styles.emptyStateSubtext}>Add your first axle group to get started</Text>
+                </View>
+              )}
+              {setupData.axleGroups
+                .sort((a, b) => a.groupNumber - b.groupNumber)
+                .map((axleGroup: AxleGroupConfig) => (
+                  <View key={axleGroup.groupNumber} style={styles.axleGroupCard}>
+                    <View style={styles.axleGroupHeader}>
+                      <View style={styles.axleGroupInfo}>
+                        <Text style={styles.axleGroupTitle}>Axle Group {axleGroup.groupNumber}</Text>
+                        <Text style={styles.axleGroupName}>{axleGroup.name}</Text>
+                      </View>
+                      <View style={styles.axleGroupActions}>
+                        <TouchableOpacity style={styles.editButton} onPress={() => editAxleGroup(axleGroup)}>
+                          <Text style={styles.editButtonText}>Edit</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.removeButton}
+                          onPress={() => removeAxleGroup(axleGroup.groupNumber)}
+                        >
+                          <Text style={styles.removeButtonText}>×</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                    <View style={styles.sensorInfo}>
+                      <Text style={styles.sensorLabel}>Sensors:</Text>
+                      <Text style={styles.sensorText}>{getSensorDisplayText(axleGroup.sensors)}</Text>
+                      <Text style={styles.sensorBitfield}>
+                        (0x{axleGroup.sensorBitfield.toString(16).padStart(2, "0")})
+                      </Text>
+                    </View>
+                  </View>
+                ))}
+              <TouchableOpacity
+                style={[styles.addAxleButton, isAddingAxleGroup && styles.addAxleButtonDisabled]}
+                onPress={addAxleGroup}
+                disabled={isAddingAxleGroup || getAvailableAxleNumbers().length === 0}
+              >
+                {isAddingAxleGroup ? (
+                  <>
+                    <ActivityIndicator size="small" color="#1D4185" style={{ marginRight: 8 }} />
+                    <Text style={styles.addAxleButtonText}>Loading...</Text>
+                  </>
+                ) : getAvailableAxleNumbers().length === 0 ? (
+                  <>
+                    <Text style={styles.addAxleButtonText}>All Axle Groups Configured</Text>
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.addAxleButtonIcon}>+</Text>
+                    <Text style={styles.addAxleButtonText}>Add Axle Group</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </>
+          )}
+        </>,
+      )}
+      <Modal
+        visible={showAxleGroupBottomSheet}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowAxleGroupBottomSheet(false)}
+      >
+        <View style={styles.bottomSheetOverlay}>
+          <View style={styles.bottomSheet}>
+            <View style={styles.bottomSheetHeader}>
+              <Text style={styles.bottomSheetTitle}>{editingAxleGroup ? "Edit Axle Group" : "Add Axle Group"}</Text>
+              <TouchableOpacity style={styles.bottomSheetClose} onPress={() => closeBottomSheet()}>
+                <Text style={styles.bottomSheetCloseText}>×</Text>
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={styles.bottomSheetContent}>
+              <View style={styles.dropdownSection}>
+                <Text style={styles.dropdownLabel}>Axle Group Number</Text>
+                <TouchableOpacity
+                  style={styles.dropdownButton}
+                  onPress={() => setShowNumberDropdown(!showNumberDropdown)}
+                >
+                  <Text style={styles.dropdownButtonText}>
+                    {selectedAxleNumber ? `Group ${selectedAxleNumber}` : "Select group number"}
+                  </Text>
+                  <Text style={styles.dropdownArrow}>{showNumberDropdown ? "▲" : "▼"}</Text>
+                </TouchableOpacity>
+                {showNumberDropdown && (
+                  <ScrollView style={styles.dropdownList} nestedScrollEnabled={true}>
+                    {getAvailableAxleNumbers().map((number) => (
+                      <TouchableOpacity
+                        key={number}
+                        style={[
+                          styles.dropdownListItem,
+                          selectedAxleNumber === number && styles.dropdownListItemSelected,
+                        ]}
+                        onPress={() => {
+                          setSelectedAxleNumber(number)
+                          setShowNumberDropdown(false)
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.dropdownListItemText,
+                            selectedAxleNumber === number && styles.dropdownListItemTextSelected,
+                          ]}
+                        >
+                          Group {number}
+                        </Text>
+                        {selectedAxleNumber === number && <Text style={styles.dropdownCheckmark}>✓</Text>}
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                )}
+              </View>
+              <View style={styles.dropdownSection}>
+                <Text style={styles.dropdownLabel}>Axle Group Name</Text>
+                <TouchableOpacity style={styles.dropdownButton} onPress={() => setShowNameDropdown(!showNameDropdown)}>
+                  <Text style={styles.dropdownButtonText}>{selectedAxleName || "Select group name"}</Text>
+                  <Text style={styles.dropdownArrow}>{showNameDropdown ? "▲" : "▼"}</Text>
+                </TouchableOpacity>
+                {showNameDropdown && (
+                  <ScrollView style={styles.dropdownList} nestedScrollEnabled={true}>
+                    {getAvailableAxleNames().map((name) => (
+                      <TouchableOpacity
+                        key={name}
+                        style={[styles.dropdownListItem, selectedAxleName === name && styles.dropdownListItemSelected]}
+                        onPress={() => {
+                          setSelectedAxleName(name)
+                          setShowNameDropdown(false)
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.dropdownListItemText,
+                            selectedAxleName === name && styles.dropdownListItemTextSelected,
+                          ]}
+                        >
+                          {name}
+                        </Text>
+                        {selectedAxleName === name && <Text style={styles.dropdownCheckmark}>✓</Text>}
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                )}
+              </View>
+              <View style={styles.dropdownSection}>
+                <Text style={styles.dropdownLabel}>Sensors</Text>
+                <TouchableOpacity
+                  style={styles.dropdownButton}
+                  onPress={() => setShowSensorDropdown(!showSensorDropdown)}
+                >
+                  <Text style={styles.dropdownButtonText}>
+                    {selectedSensors.length > 0
+                      ? `${selectedSensors.length} sensor${selectedSensors.length === 1 ? "" : "s"} selected`
+                      : "Select sensors"}
+                  </Text>
+                  <Text style={styles.dropdownArrow}>{showSensorDropdown ? "▲" : "▼"}</Text>
+                </TouchableOpacity>
+                {showSensorDropdown && (
+                  <ScrollView style={styles.dropdownList} nestedScrollEnabled={true}>
+                    {SENSOR_OPTIONS.map((sensor) => (
+                      <TouchableOpacity
+                        key={sensor.id}
+                        style={[
+                          styles.dropdownListItem,
+                          selectedSensors.includes(sensor.id) && styles.dropdownListItemSelected,
+                        ]}
+                        onPress={() => toggleSensor(sensor.id)}
+                      >
+                        <View style={styles.sensorDropdownContent}>
+                          <View style={styles.sensorDropdownLeft}>
+                            <View
+                              style={[
+                                styles.sensorCheckbox,
+                                selectedSensors.includes(sensor.id) && styles.sensorCheckboxSelected,
+                              ]}
+                            >
+                              {selectedSensors.includes(sensor.id) && <Text style={styles.sensorCheckmark}>✓</Text>}
+                            </View>
+                            <Text
+                              style={[
+                                styles.dropdownListItemText,
+                                selectedSensors.includes(sensor.id) && styles.dropdownListItemTextSelected,
+                              ]}
+                            >
+                              {sensor.label}
+                            </Text>
+                          </View>
+                          <Text style={styles.sensorBitfieldText}>
+                            (0x{sensor.bitfield.toString(16).padStart(2, "0")})
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                )}
+              </View>
+              {selectedSensors.length > 0 && (
+                <View style={styles.selectedSensorsSummary}>
+                  <Text style={styles.selectedSensorsTitle}>Selected Sensors:</Text>
+                  <Text style={styles.selectedSensorsText}>{getSensorDisplayText(selectedSensors)}</Text>
+                </View>
+              )}
+            </ScrollView>
+            <TouchableOpacity
+              style={[
+                styles.bottomSheetSaveButton,
+                (!selectedAxleName || selectedSensors.length === 0) && styles.bottomSheetSaveButtonDisabled,
+              ]}
+              onPress={saveAxleGroup}
+              disabled={!selectedAxleName || selectedSensors.length === 0}
+            >
+              <Text style={styles.bottomSheetSaveButtonText}>
+                {editingAxleGroup ? "Update Axle Group" : "Add Axle Group"}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+    </ScrollView>
+  )
+
+  const renderConfirmStep = () => (
+    <ScrollView style={styles.stepContainer} showsVerticalScrollIndicator={false}>
+      {renderCard(
+        "Configuration Summary",
+        <>
+          <Text style={styles.cardDescription}>Review your configuration before saving to the device.</Text>
+          <View style={styles.summarySection}>
+            <Text style={styles.summaryLabel}>Device Type</Text>
+            <Text style={styles.summaryValue}>
+              {setupData.deviceType.charAt(0).toUpperCase() + setupData.deviceType.slice(1)}
+            </Text>
+          </View>
+          <View style={styles.summarySection}>
+            <Text style={styles.summaryLabel}>Vehicle VIN</Text>
+            <Text style={styles.summaryValue}>{setupData.vin || "Not specified"}</Text>
+          </View>
+          {setupData.assetId && (
+            <View style={styles.summarySection}>
+              <Text style={styles.summaryLabel}>Asset Identifier</Text>
+              <Text style={styles.summaryValue}>{setupData.assetId}</Text>
+            </View>
+          )}
+          <View style={styles.summarySection}>
+            <Text style={styles.summaryLabel}>Axle Groups ({setupData.axleGroups.length})</Text>
+            {setupData.axleGroups.length === 0 ? (
+              <Text style={styles.summaryValue}>No axle groups configured</Text>
+            ) : (
+              setupData.axleGroups
+                .sort((a, b) => a.groupNumber - b.groupNumber)
+                .map((axleGroup: AxleGroupConfig) => (
+                  <View key={axleGroup.groupNumber} style={styles.summaryAxleGroup}>
+                    <Text style={styles.summaryAxleTitle}>
+                      Group {axleGroup.groupNumber}: {axleGroup.name}
+                    </Text>
+                    <Text style={styles.summaryAxleSensors}>
+                      {getSensorDisplayText(axleGroup.sensors)} (0x
+                      {axleGroup.sensorBitfield.toString(16).padStart(2, "0")})
+                    </Text>
+                  </View>
+                ))
+            )}
+          </View>
+        </>,
+      )}
+      {device && (
+        <View style={styles.deviceInfo}>
+          <Text style={styles.deviceInfoTitle}>Target Device</Text>
+          <Text style={styles.deviceInfoText}>{device.name}</Text>
+          <Text style={styles.deviceInfoSerial}>S/N: {device.serialNumber}</Text>
+        </View>
+      )}
+    </ScrollView>
+  )
+
+  const renderCurrentStep = () => {
+    switch (currentStep) {
+      case "type":
+        return renderTypeStep()
+      case "vin":
+        return renderVinStep()
+      case "axleGroups":
+        return renderAxleGroupsStep()
+      case "confirm":
+        return renderConfirmStep()
+      default:
+        return null
+    }
+  }
+
+  const closeBottomSheet = () => {
+    setShowAxleGroupBottomSheet(false)
+    setShowNumberDropdown(false)
+    setShowNameDropdown(false)
+    setShowSensorDropdown(false)
+  }
+
+  const insets = useSafeAreaInsets()
+
+  return (
+    <View style={styles.container}>
+      {renderProgressBar()}
+      <View style={styles.content}>{renderCurrentStep()}</View>
+      <View style={[styles.navigationContainer, { paddingBottom: Math.max(20, insets.bottom + 20) }]}>
+        {canGoBack() && (
+          <TouchableOpacity style={styles.backButton} onPress={handleBack}>
+            <Text style={styles.backButtonText}>← BACK</Text>
+          </TouchableOpacity>
+        )}
+        <View style={styles.spacer} />
+        <TouchableOpacity
+          style={[styles.continueButton, (!canContinue() || isSaving) && styles.continueButtonDisabled]}
+          onPress={handleContinue}
+          disabled={!canContinue() || isSaving}
+        >
+          {isSaving ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <Text style={styles.continueButtonText}>{currentStep === "confirm" ? "SAVE TO DEVICE" : "CONTINUE →"}</Text>
+          )}
+        </TouchableOpacity>
+      </View>
+    </View>
+  )
+}
+
+export default SensorSetupScreen
