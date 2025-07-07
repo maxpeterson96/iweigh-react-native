@@ -410,52 +410,52 @@ const ScanScreen = () => {
 
   // Stable sorting function
   const getStableSortedDevices = useCallback((deviceList: IWeighDevice[]): IWeighDevice[] => {
-  const sorted = [...deviceList];
-  const rssiThreshold = 5; // Smaller threshold for finer RSSI sorting
-  const smoothingWindow = 5000; // Keep smoothing for stability
-  const now = Date.now();
-  const smoothedRssiMap = new Map<string, { value: number; lastUpdate: number }>();
+    const sorted = [...deviceList]
+    const rssiThreshold = 5 // Smaller threshold for finer RSSI sorting
+    const smoothingWindow = 5000 // Keep smoothing for stability
+    const now = Date.now()
+    const smoothedRssiMap = new Map<string, { value: number; lastUpdate: number }>()
 
-  // Smooth RSSI values to prevent jitter
-  sorted.forEach((device) => {
-    const currentRssi = device.rssi || -100;
-    const existing = smoothedRssiMap.get(device.id) || { value: currentRssi, lastUpdate: now };
-    if (now - existing.lastUpdate < smoothingWindow) {
-      const smoothedRssi = 0.7 * existing.value + 0.3 * currentRssi;
-      smoothedRssiMap.set(device.id, { value: smoothedRssi, lastUpdate: now });
-    } else {
-      smoothedRssiMap.set(device.id, { value: currentRssi, lastUpdate: now });
-    }
-    // Track order stability for devices
-    if (!deviceOrderStabilityRef.current.has(device.id)) {
-      deviceOrderStabilityRef.current.set(device.id, deviceOrderStabilityRef.current.size);
-    }
-  });
+    // Smooth RSSI values to prevent jitter
+    sorted.forEach((device) => {
+      const currentRssi = device.rssi || -100
+      const existing = smoothedRssiMap.get(device.id) || { value: currentRssi, lastUpdate: now }
+      if (now - existing.lastUpdate < smoothingWindow) {
+        const smoothedRssi = 0.7 * existing.value + 0.3 * currentRssi
+        smoothedRssiMap.set(device.id, { value: smoothedRssi, lastUpdate: now })
+      } else {
+        smoothedRssiMap.set(device.id, { value: currentRssi, lastUpdate: now })
+      }
+      // Track order stability for devices
+      if (!deviceOrderStabilityRef.current.has(device.id)) {
+        deviceOrderStabilityRef.current.set(device.id, deviceOrderStabilityRef.current.size)
+      }
+    })
 
-  // Sort primarily by smoothed RSSI, using stability index as a tiebreaker
-  sorted.sort((a, b) => {
-    const aRssi = smoothedRssiMap.get(a.id)?.value ?? -100;
-    const bRssi = smoothedRssiMap.get(b.id)?.value ?? -100;
+    // Sort primarily by smoothed RSSI, using stability index as a tiebreaker
+    sorted.sort((a, b) => {
+      const aRssi = smoothedRssiMap.get(a.id)?.value ?? -100
+      const bRssi = smoothedRssiMap.get(b.id)?.value ?? -100
 
-    // Primary sort: RSSI in descending order (higher RSSI = stronger signal)
-    if (Math.abs(aRssi - bRssi) >= rssiThreshold) {
-      return bRssi - aRssi; // Higher RSSI comes first
-    }
+      // Primary sort: RSSI in descending order (higher RSSI = stronger signal)
+      if (Math.abs(aRssi - bRssi) >= rssiThreshold) {
+        return bRssi - aRssi // Higher RSSI comes first
+      }
 
-    // Secondary sort: Use stability index for devices with similar RSSI
-    const aStability = deviceOrderStabilityRef.current.get(a.id) ?? 0;
-    const bStability = deviceOrderStabilityRef.current.get(b.id) ?? 0;
-    return aStability - bStability;
-  });
+      // Secondary sort: Use stability index for devices with similar RSSI
+      const aStability = deviceOrderStabilityRef.current.get(a.id) ?? 0
+      const bStability = deviceOrderStabilityRef.current.get(b.id) ?? 0
+      return aStability - bStability
+    })
 
-  // Update stability indices based on new order
-  sorted.forEach((device, index) => {
-    deviceOrderStabilityRef.current.set(device.id, index);
-  });
-  lastSortOrderRef.current = sorted.map((d) => d.id);
+    // Update stability indices based on new order
+    sorted.forEach((device, index) => {
+      deviceOrderStabilityRef.current.set(device.id, index)
+    })
+    lastSortOrderRef.current = sorted.map((d) => d.id)
 
-  return sorted;
-}, []);
+    return sorted
+  }, [])
 
   const toggleFavorite = useCallback(async (deviceId: string, event: any) => {
     event.stopPropagation()
@@ -752,12 +752,14 @@ const ScanScreen = () => {
         >
           {/* Left Ribbon */}
           <View style={[styles.deviceRibbon, { width: ribbonWidth }]}>
-            <Text style={[styles.ribbonText, styles.ribbonBrand]}>
-              {showFskRibbon
-                ? `iWeigh® FSK ${scaleType.toUpperCase() || ""}`
-                : `iWeigh® ${scaleType.toUpperCase() || ""}`}
-            </Text>
-          </View>
+  <Text style={[styles.ribbonText, styles.ribbonBrand]}>
+    {showFskRibbon
+      ? `iWeigh® FSK ${scaleType.toUpperCase() || ""}`
+      : normalizedDevice.deviceType === "QuickWeigh"
+        ? `QuickWeigh®`
+        : `iWeigh® ${scaleType.toUpperCase() || ""}`}
+  </Text>
+</View>
 
           {/* Main Content */}
           <View style={[styles.deviceContent, { paddingLeft: ribbonWidth + 16 }]}>

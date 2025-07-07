@@ -22,6 +22,7 @@ export interface AdvertisementData {
   linkedDevices?: string[]
   disconnectedTime?: number
   supportsFsk?: boolean
+  deviceType?: "iWeigh" | "QuickWeigh" // Add device type
 }
 
 export class AdvertisementParser {
@@ -80,8 +81,10 @@ export class AdvertisementParser {
           console.log("Processing extended advertisement")
           return this.parseExtendedAdvertisement(bytes, dataStart)
         case 0x01:
+          console.log("Processing QuickWeigh legacy advertisement")
+          return this.parseQuickWeighLegacyAdvertisement(bytes, dataStart)
         case 0x03:
-          console.log("Processing legacy advertisement")
+          console.log("Processing iWeigh legacy advertisement")
           return this.parseLegacyAdvertisement(bytes, dataStart)
         default:
           console.log("Unknown data format:", dataFormat)
@@ -103,6 +106,88 @@ export class AdvertisementParser {
     }
   }
 
+  private static parseQuickWeighLegacyAdvertisement(bytes: number[], dataStart: number): AdvertisementData | null {
+    console.log("Parsing QuickWeigh legacy advertisement, length:", bytes.length, "dataStart:", dataStart)
+
+    try {
+      if (bytes.length < dataStart + 8) {
+        console.log("QuickWeigh legacy packet too short, need at least", dataStart + 8, "bytes")
+        return null
+      }
+
+      const result: AdvertisementData = {
+        serialNumber: "Unknown",
+        isConfigured: false,
+        gvw: 0,
+        gcw: 0,
+        scaleStatus: 0,
+        sequenceNumber: 0,
+        uptime: 0,
+        vin: "",
+        axleGroups: [],
+        dataFormat: bytes[dataStart + 2],
+        deviceType: "QuickWeigh",
+      }
+
+      const serialBytes = bytes.slice(dataStart + 3, dataStart + 7)
+      result.serialNumber = this.parseBcdBytes(serialBytes)
+      console.log("QuickWeigh - Serial number:", result.serialNumber)
+
+      if (bytes.length >= dataStart + 11) {
+        const gvwQuality = bytes[dataStart + 7]
+        const gvwBytes = bytes.slice(dataStart + 8, dataStart + 11)
+        result.gvw = this.parseBcdWeight3Bytes(gvwBytes)
+        console.log("QuickWeigh - GVW:", result.gvw, "Quality:", gvwQuality)
+
+        result.scaleStatus = bytes[dataStart + 11]
+        result.isConfigured = (result.scaleStatus & 0x04) !== 0
+        result.isFskEnabled = false // QuickWeigh doesn't support FSK
+        result.trailerConnected = (result.scaleStatus & 0x10) !== 0
+        console.log("QuickWeigh - Scale status:", result.scaleStatus, "Configured:", result.isConfigured)
+      }
+
+      if (bytes.length >= dataStart + 13) {
+        result.sequenceNumber = bytes[dataStart + 12]
+      }
+
+      if (bytes.length >= dataStart + 17) {
+        result.uptime =
+          (bytes[dataStart + 13] << 24) |
+          (bytes[dataStart + 14] << 16) |
+          (bytes[dataStart + 15] << 8) |
+          bytes[dataStart + 16]
+      }
+
+      if (bytes.length >= dataStart + 18) {
+        const scaleTypeValue = bytes[dataStart + 17]
+        switch (scaleTypeValue) {
+          case 0:
+            result.scaleType = "truck"
+            break
+          case 1:
+            result.scaleType = "trailer"
+            break
+          case 2:
+            result.scaleType = "tractor"
+            break
+          default:
+            result.scaleType = "unknown"
+        }
+        console.log("QuickWeigh - Scale type:", result.scaleType)
+      }
+
+      result.gcw = 0
+      result.supportsFsk = false // QuickWeigh doesn't support FSK
+
+      console.log("Parsed QuickWeigh legacy advertisement:", result)
+
+      return result
+    } catch (error) {
+      console.error("Error parsing QuickWeigh legacy advertisement:", error)
+      return null
+    }
+  }
+
   private static parseExtendedAdvertisement(bytes: number[], dataStart: number): AdvertisementData | null {
     console.log("Parsing extended advertisement, total bytes:", bytes.length, "dataStart:", dataStart)
 
@@ -118,6 +203,7 @@ export class AdvertisementParser {
         vin: "",
         axleGroups: [],
         dataFormat: bytes[dataStart + 2],
+        deviceType: "iWeigh", // Extended advertisements are iWeigh
       }
 
       if (bytes.length > dataStart + 6) {
@@ -290,6 +376,7 @@ export class AdvertisementParser {
         axleGroups: [],
         dataFormat: bytes[dataStart + 2],
         isFskEnabled: true,
+        deviceType: "iWeigh", // FSK is iWeigh only
       }
 
       if (bytes.length > dataStart + 6) {
@@ -407,11 +494,11 @@ export class AdvertisementParser {
   }
 
   private static parseLegacyAdvertisement(bytes: number[], dataStart: number): AdvertisementData | null {
-    console.log("Parsing legacy advertisement, length:", bytes.length, "dataStart:", dataStart)
+    console.log("Parsing iWeigh legacy advertisement, length:", bytes.length, "dataStart:", dataStart)
 
     try {
       if (bytes.length < dataStart + 8) {
-        console.log("Legacy packet too short, need at least", dataStart + 8, "bytes")
+        console.log("iWeigh legacy packet too short, need at least", dataStart + 8, "bytes")
         return null
       }
 
@@ -426,24 +513,25 @@ export class AdvertisementParser {
         vin: "",
         axleGroups: [],
         dataFormat: bytes[dataStart + 2],
+        deviceType: "iWeigh", // Legacy format 0x03 is iWeigh
       }
 
       const serialBytes = bytes.slice(dataStart + 3, dataStart + 7)
       result.serialNumber = this.parseBcdBytes(serialBytes)
-      console.log("Legacy - Serial number:", result.serialNumber)
+      console.log("iWeigh Legacy - Serial number:", result.serialNumber)
 
       if (bytes.length >= dataStart + 11) {
         const gvwQuality = bytes[dataStart + 7]
         const gvwBytes = bytes.slice(dataStart + 8, dataStart + 11)
         result.gvw = this.parseBcdWeight3Bytes(gvwBytes)
-        console.log("Legacy - GVW:", result.gvw, "Quality:", gvwQuality)
+        console.log("iWeigh Legacy - GVW:", result.gvw, "Quality:", gvwQuality)
 
         result.scaleStatus = bytes[dataStart + 11]
         result.isConfigured = (result.scaleStatus & 0x04) !== 0
         result.isFskEnabled = (result.scaleStatus & 0x20) !== 0
         result.trailerConnected = (result.scaleStatus & 0x10) !== 0
         console.log(
-          "Legacy - Scale status:",
+          "iWeigh Legacy - Scale status:",
           result.scaleStatus,
           "Configured:",
           result.isConfigured,
@@ -479,12 +567,12 @@ export class AdvertisementParser {
           default:
             result.scaleType = "unknown"
         }
-        console.log("Legacy - Scale type:", result.scaleType)
+        console.log("iWeigh Legacy - Scale type:", result.scaleType)
       }
 
       result.gcw = 0
 
-      console.log("Parsed legacy advertisement:", result)
+      console.log("Parsed iWeigh legacy advertisement:", result)
 
       if (result.serialNumber && result.serialNumber.startsWith("004")) {
         result.supportsFsk = true
@@ -492,7 +580,7 @@ export class AdvertisementParser {
 
       return result
     } catch (error) {
-      console.error("Error parsing legacy advertisement:", error)
+      console.error("Error parsing iWeigh legacy advertisement:", error)
       return null
     }
   }
@@ -535,7 +623,7 @@ export class AdvertisementParser {
     return String.fromCharCode(...printableBytes).trim()
   }
 
-  private static decodeBase64ToBytes(base64: string): number[] {``
+  private static decodeBase64ToBytes(base64: string): number[] {
     try {
       const binaryString = atob(base64)
       return Array.from(binaryString, (char) => char.charCodeAt(0))

@@ -19,6 +19,7 @@ export interface IWeighDevice {
   trailerConnected?: boolean // Add trailer connected status
   linkedDevices?: string[]
   supportsFsk?: boolean // Add property to indicate if device supports FSK
+  deviceType?: "iWeigh" | "QuickWeigh" // Add device type to distinguish between the two
 }
 
 export interface AxleGroup {

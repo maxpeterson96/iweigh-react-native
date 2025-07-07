@@ -14,10 +14,13 @@ export class DeviceParser {
     }
   }
 
-  isIWeighDevice(device: Device): boolean {
+  isAirWeighDevice(device: Device): boolean {
     const deviceName = device.name || device.localName || ""
+
+    // Check for both iWeigh and QuickWeigh device names
     if (
       deviceName.toLowerCase().includes("iweigh") ||
+      deviceName.toLowerCase().includes("quickweigh") ||
       deviceName.toLowerCase().includes("air-weigh") ||
       deviceName.toLowerCase().includes("airweigh")
     ) {
@@ -39,6 +42,11 @@ export class DeviceParser {
     return false
   }
 
+  // Keep the old method name for backward compatibility
+  isIWeighDevice(device: Device): boolean {
+    return this.isAirWeighDevice(device)
+  }
+
   parseIWeighDevice(device: Device): IWeighDevice | null {
     try {
       // Enhanced parsing with better fallbacks for unconfigured devices
@@ -53,6 +61,7 @@ export class DeviceParser {
         isOnline: true,
         lastSeen: Date.now(),
         supportsFsk: false, // Default to false
+        deviceType: "iWeigh", // Default to iWeigh
       }
 
       // Parse manufacturer data if available
@@ -74,6 +83,7 @@ export class DeviceParser {
           isFskEnabled: advertisementData.isFskEnabled,
           fskCurrentlyConnected: advertisementData.fskCurrentlyConnected,
           trailerConnected: advertisementData.trailerConnected,
+          deviceType: advertisementData.deviceType || "iWeigh", // Set device type from advertisement
         }
 
         // Use friendly name as primary name if available and valid
@@ -93,6 +103,12 @@ export class DeviceParser {
         // For devices without manufacturer data, try to extract info from device name
         const deviceName = device.name || device.localName || ""
 
+        // Determine device type from name
+        if (deviceName.toLowerCase().includes("quickweigh")) {
+          parsedDevice.deviceType = "QuickWeigh"
+          parsedDevice.scaleType = "QuickWeigh"
+        }
+
         // Try to extract serial number from device name if it contains numbers
         const serialMatch = deviceName.match(/(\d{6,})/)
         if (serialMatch) {
@@ -100,7 +116,11 @@ export class DeviceParser {
         }
 
         // Don't override the device name if it's already meaningful
-        if (deviceName && deviceName.trim() !== "" && deviceName.toLowerCase().includes("iweigh")) {
+        if (
+          deviceName &&
+          deviceName.trim() !== "" &&
+          (deviceName.toLowerCase().includes("iweigh") || deviceName.toLowerCase().includes("quickweigh"))
+        ) {
           parsedDevice.name = deviceName.trim()
         }
       }
@@ -114,7 +134,8 @@ export class DeviceParser {
       // Only set fallback name if current name is truly empty or generic
       if (!parsedDevice.name || parsedDevice.name.trim() === "" || parsedDevice.name === "Unknown Device") {
         if (parsedDevice.serialNumber && parsedDevice.serialNumber !== "Unknown") {
-          parsedDevice.name = `iWeigh ${parsedDevice.serialNumber}`
+          const devicePrefix = parsedDevice.deviceType === "QuickWeigh" ? "QuickWeigh" : "iWeigh"
+          parsedDevice.name = `${devicePrefix} ${parsedDevice.serialNumber}`
         } else {
           parsedDevice.name = `Device ${device.id.slice(-6)}`
         }
@@ -129,8 +150,12 @@ export class DeviceParser {
         parsedDevice.serialNumber = device.id.slice(-8).toUpperCase()
       }
 
-      // Check if device supports FSK based on serial number starting with "004"
-      if (parsedDevice.serialNumber && parsedDevice.serialNumber.startsWith("004")) {
+      // Check if device supports FSK based on serial number starting with "004" (iWeigh only)
+      if (
+        parsedDevice.serialNumber &&
+        parsedDevice.serialNumber.startsWith("004") &&
+        parsedDevice.deviceType === "iWeigh"
+      ) {
         parsedDevice.supportsFsk = true
       }
 
@@ -141,18 +166,20 @@ export class DeviceParser {
       // Return a minimal valid device object even if parsing fails
       const fallbackName = device.name || device.localName || `Device ${device.id.slice(-6)}`
       const fallbackSerial = device.id.slice(-8).toUpperCase()
+      const deviceType = fallbackName.toLowerCase().includes("quickweigh") ? "QuickWeigh" : "iWeigh"
 
       return {
         id: device.id,
         name: fallbackName,
         serialNumber: fallbackSerial,
-        scaleType: "iWeigh",
+        scaleType: deviceType,
         rssi: device.rssi || -100,
         isConfigured: false,
         gvw: 0,
         isOnline: true,
         lastSeen: Date.now(),
-        supportsFsk: fallbackSerial.startsWith("004"),
+        supportsFsk: fallbackSerial.startsWith("004") && deviceType === "iWeigh",
+        deviceType: deviceType,
       }
     }
   }
@@ -175,6 +202,7 @@ export class DeviceParser {
       isOnline: true,
       lastSeen: timestamp,
       supportsFsk: false,
+      deviceType: newDevice.deviceType || "iWeigh",
     }
 
     // Create stable device data by prioritizing consistent values
@@ -190,6 +218,7 @@ export class DeviceParser {
     result.name = result.name?.trim() || `Device ${result.serialNumber || result.id.slice(-6)}`
     result.serialNumber = result.serialNumber?.trim() || result.id.slice(-8).toUpperCase()
     result.scaleType = result.scaleType?.trim() || "iWeigh"
+    result.deviceType = result.deviceType || newDevice.deviceType || "iWeigh"
 
     // Update serial number if valid
     if (
@@ -218,13 +247,15 @@ export class DeviceParser {
       result.weightBroadcastEnabled = newDevice.weightBroadcastEnabled
     }
 
-    // Always update FSK-related properties
-    if (newDevice.isFskEnabled !== undefined) {
-      result.isFskEnabled = newDevice.isFskEnabled
-    }
+    // Always update FSK-related properties (iWeigh only)
+    if (result.deviceType === "iWeigh") {
+      if (newDevice.isFskEnabled !== undefined) {
+        result.isFskEnabled = newDevice.isFskEnabled
+      }
 
-    if (newDevice.fskCurrentlyConnected !== undefined) {
-      result.fskCurrentlyConnected = newDevice.fskCurrentlyConnected
+      if (newDevice.fskCurrentlyConnected !== undefined) {
+        result.fskCurrentlyConnected = newDevice.fskCurrentlyConnected
+      }
     }
 
     if (newDevice.trailerConnected !== undefined) {
@@ -247,10 +278,10 @@ export class DeviceParser {
       result.vin = newDevice.vin.trim()
     }
 
-    // Ensure supportsFsk is properly set
+    // Ensure supportsFsk is properly set (iWeigh only)
     if (newDevice.supportsFsk !== undefined) {
       result.supportsFsk = newDevice.supportsFsk
-    } else if (result.serialNumber && result.serialNumber.startsWith("004")) {
+    } else if (result.serialNumber && result.serialNumber.startsWith("004") && result.deviceType === "iWeigh") {
       result.supportsFsk = true
     }
 
@@ -265,13 +296,15 @@ export class DeviceParser {
       return true
     }
 
-    // Check FSK status changes
-    if (oldDevice.isFskEnabled !== newDevice.isFskEnabled) {
-      return true
-    }
+    // Check FSK status changes (iWeigh only)
+    if (oldDevice.deviceType === "iWeigh" && newDevice.deviceType === "iWeigh") {
+      if (oldDevice.isFskEnabled !== newDevice.isFskEnabled) {
+        return true
+      }
 
-    if (oldDevice.fskCurrentlyConnected !== newDevice.fskCurrentlyConnected) {
-      return true
+      if (oldDevice.fskCurrentlyConnected !== newDevice.fskCurrentlyConnected) {
+        return true
+      }
     }
 
     if (oldDevice.trailerConnected !== newDevice.trailerConnected) {
