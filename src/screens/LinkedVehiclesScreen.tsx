@@ -175,7 +175,7 @@ const LinkedVehiclesScreen = () => {
       setConnectionProgress("Scanning for nearby trailers...")
       await loadNearbyTrailers(linkedVehiclesData)
       if (!isMountedRef.current) return
-      setConnectionProgress("Data loaded successfully")
+      setConnectionProgress("Linked vehicles loaded successfully")
       startContinuousMonitoring()
     } catch (error) {
       if (isMountedRef.current) {

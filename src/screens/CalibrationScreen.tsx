@@ -234,7 +234,7 @@ const CalibrationScreen = () => {
 
       setAxleGroups(configuredAxleGroups)
       setSelectedAxleGroup(configuredAxleGroups[0])
-      setConnectionProgress("Data loaded successfully")
+      setConnectionProgress("Calibration loaded successfully")
 
       if (!cachedConfig || cachedConfig.axleGroups.length === 0) {
         const configToCache = {
