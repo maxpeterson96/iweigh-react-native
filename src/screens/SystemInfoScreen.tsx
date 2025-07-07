@@ -370,12 +370,6 @@ const SystemInfoScreen = () => {
                 <Text style={styles.infoValue}>{device.weightBroadcastEnabled === false ? "Disabled" : "Enabled"}</Text>
               </View>
 
-              <View style={styles.infoRow}>
-                <Text style={styles.infoLabel}>Online Status</Text>
-                <Text style={[styles.infoValue, { color: isOnline ? "#41851d" : "#FF4444" }]}>
-                  {isOnline ? "Online" : "Offline"}
-                </Text>
-              </View>
             </View>
 
             <View style={styles.infoCard}>
@@ -410,13 +404,6 @@ const SystemInfoScreen = () => {
                             </View>
                           ))}
                         </View>
-                      </View>
-
-                      <View style={styles.sensorBitfieldContainer}>
-                        <Text style={styles.sensorBitfieldLabel}>Bitfield:</Text>
-                        <Text style={styles.sensorBitfieldValue}>
-                          0x{sensor.sensorBitfield.toString(16).padStart(2, "0").toUpperCase()}
-                        </Text>
                       </View>
                     </View>
                   ))}

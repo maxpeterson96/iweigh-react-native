@@ -410,66 +410,52 @@ const ScanScreen = () => {
 
   // Stable sorting function
   const getStableSortedDevices = useCallback((deviceList: IWeighDevice[]): IWeighDevice[] => {
-    const sorted = [...deviceList]
-    const rssiThreshold = 100
-    const smoothingWindow = 5000
-    const now = Date.now()
-    const smoothedRssiMap = new Map<string, { value: number; lastUpdate: number }>()
+  const sorted = [...deviceList];
+  const rssiThreshold = 5; // Smaller threshold for finer RSSI sorting
+  const smoothingWindow = 5000; // Keep smoothing for stability
+  const now = Date.now();
+  const smoothedRssiMap = new Map<string, { value: number; lastUpdate: number }>();
 
-    sorted.forEach((device) => {
-      const currentRssi = device.rssi || -100
-      const existing = smoothedRssiMap.get(device.id) || { value: currentRssi, lastUpdate: now }
-      if (now - existing.lastUpdate < smoothingWindow) {
-        const smoothedRssi = 0.7 * existing.value + 0.3 * currentRssi
-        smoothedRssiMap.set(device.id, { value: smoothedRssi, lastUpdate: now })
-      } else {
-        smoothedRssiMap.set(device.id, { value: currentRssi, lastUpdate: now })
-      }
-      if (!deviceOrderStabilityRef.current.has(device.id)) {
-        deviceOrderStabilityRef.current.set(device.id, deviceOrderStabilityRef.current.size)
-      }
-    })
+  // Smooth RSSI values to prevent jitter
+  sorted.forEach((device) => {
+    const currentRssi = device.rssi || -100;
+    const existing = smoothedRssiMap.get(device.id) || { value: currentRssi, lastUpdate: now };
+    if (now - existing.lastUpdate < smoothingWindow) {
+      const smoothedRssi = 0.7 * existing.value + 0.3 * currentRssi;
+      smoothedRssiMap.set(device.id, { value: smoothedRssi, lastUpdate: now });
+    } else {
+      smoothedRssiMap.set(device.id, { value: currentRssi, lastUpdate: now });
+    }
+    // Track order stability for devices
+    if (!deviceOrderStabilityRef.current.has(device.id)) {
+      deviceOrderStabilityRef.current.set(device.id, deviceOrderStabilityRef.current.size);
+    }
+  });
 
-    let needsResort = false
-    sorted.forEach((device) => {
-      const smoothedRssi = smoothedRssiMap.get(device.id)?.value ?? -100
-      const lastRssi = deviceOrderStabilityRef.current.get(`${device.id}-rssi`) ?? -100
+  // Sort primarily by smoothed RSSI, using stability index as a tiebreaker
+  sorted.sort((a, b) => {
+    const aRssi = smoothedRssiMap.get(a.id)?.value ?? -100;
+    const bRssi = smoothedRssiMap.get(b.id)?.value ?? -100;
 
-      if (Math.abs(smoothedRssi - lastRssi) > rssiThreshold) {
-        needsResort = true
-      }
-      deviceOrderStabilityRef.current.set(`${device.id}-rssi`, smoothedRssi)
-    })
-
-    if (!needsResort && lastSortOrderRef.current.length === sorted.length) {
-      const currentOrder = sorted.map((d) => d.id)
-      if (lastSortOrderRef.current.every((id, i) => id === currentOrder[i])) {
-        return sorted
-      }
+    // Primary sort: RSSI in descending order (higher RSSI = stronger signal)
+    if (Math.abs(aRssi - bRssi) >= rssiThreshold) {
+      return bRssi - aRssi; // Higher RSSI comes first
     }
 
-    sorted.sort((a, b) => {
-      const aRssi = smoothedRssiMap.get(a.id)?.value ?? -100
-      const bRssi = smoothedRssiMap.get(b.id)?.value ?? -100
-      const aRange = Math.floor(aRssi / rssiThreshold) * rssiThreshold
-      const bRange = Math.floor(bRssi / rssiThreshold) * rssiThreshold
+    // Secondary sort: Use stability index for devices with similar RSSI
+    const aStability = deviceOrderStabilityRef.current.get(a.id) ?? 0;
+    const bStability = deviceOrderStabilityRef.current.get(b.id) ?? 0;
+    return aStability - bStability;
+  });
 
-      if (Math.abs(aRange - bRange) >= rssiThreshold) {
-        return bRange - aRange
-      }
+  // Update stability indices based on new order
+  sorted.forEach((device, index) => {
+    deviceOrderStabilityRef.current.set(device.id, index);
+  });
+  lastSortOrderRef.current = sorted.map((d) => d.id);
 
-      const aStability = deviceOrderStabilityRef.current.get(a.id) ?? 0
-      const bStability = deviceOrderStabilityRef.current.get(b.id) ?? 0
-      return aStability - bStability
-    })
-
-    sorted.forEach((device, index) => {
-      deviceOrderStabilityRef.current.set(device.id, index)
-    })
-    lastSortOrderRef.current = sorted.map((d) => d.id)
-
-    return sorted
-  }, [])
+  return sorted;
+}, []);
 
   const toggleFavorite = useCallback(async (deviceId: string, event: any) => {
     event.stopPropagation()

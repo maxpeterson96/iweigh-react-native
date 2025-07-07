@@ -200,22 +200,6 @@ export const styles = StyleSheet.create({
     fontWeight: "500",
     color: "#1D4185",
   },
-  sensorBitfieldContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  sensorBitfieldLabel: {
-    fontSize: 12,
-    fontWeight: "500",
-    color: "#6A7283",
-  },
-  sensorBitfieldValue: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: "#1D4185",
-    fontFamily: "monospace",
-  },
   emptyState: {
     alignItems: "center",
     padding: 32,
