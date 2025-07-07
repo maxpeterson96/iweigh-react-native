@@ -369,7 +369,6 @@ const SystemInfoScreen = () => {
                 <Text style={styles.infoLabel}>Weight Broadcast</Text>
                 <Text style={styles.infoValue}>{device.weightBroadcastEnabled === false ? "Disabled" : "Enabled"}</Text>
               </View>
-
             </View>
 
             <View style={styles.infoCard}>

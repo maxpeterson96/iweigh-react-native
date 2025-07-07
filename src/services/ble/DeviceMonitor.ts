@@ -26,10 +26,10 @@ export class DeviceMonitor {
   private cleanupInterval: NodeJS.Timeout | null = null
   private statusUpdateInterval: NodeJS.Timeout | null = null
 
-  private readonly HEALTH_CHECK_INTERVAL = 3000
+  private readonly HEALTH_CHECK_INTERVAL = 30000
   private readonly MAX_HEALTH_FAILURES = 2
   private readonly SCAN_TIMEOUT = 30000
-  private readonly FORCE_RESTART_INTERVAL = 180000
+  private readonly FORCE_RESTART_INTERVAL = 300000
   private readonly STATUS_UPDATE_INTERVAL = 10000
 
   constructor(connectionManager: BleConnectionManager, deviceParser: DeviceParser, dataManager: DeviceDataManager) {
