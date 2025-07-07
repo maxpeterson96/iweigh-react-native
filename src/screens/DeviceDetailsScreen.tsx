@@ -168,6 +168,9 @@ const DeviceDetailsScreen = () => {
     navigation.navigate("LinkedVehicles", { device })
   }
 
+  // Convert kg to lbs for display (1 kg = 2.20462 lbs)
+  const kgToLbs = (kg: number) => Math.round(kg * 2.20462)
+
   return (
     <ScrollView
       style={styles.container}
@@ -200,162 +203,101 @@ const DeviceDetailsScreen = () => {
 
       {/* Main Device Card */}
       <View style={[styles.deviceCard, !isOnline && styles.deviceCardOffline]}>
-        {/* Device Header */}
-        <View style={styles.deviceHeader}>
-          <View style={styles.deviceTitleRow}>
-            <View style={styles.deviceNameContainer}>
-              <Text style={[styles.deviceName, !isOnline && styles.deviceNameOffline]}>{displayName}</Text>
-              {/* Signal bars next to device name */}
-              <View style={styles.signalBars}>
-                {getSignalBars(device.rssi).map((active, index) => (
-                  <View
-                    key={index}
-                    style={[
-                      styles.signalBar,
-                      { height: (index + 1) * 2 + 3 },
-                      active && { backgroundColor: isOnline ? getSignalColor(device.rssi) : "#6A7283" },
-                    ]}
-                  />
-                ))}
-              </View>
-            </View>
-            <View style={styles.deviceTitleActions}>
-              {isOnline ? (
-                <View style={styles.onlineIndicator}>
-                  <Text style={styles.onlineText}>ONLINE</Text>
-                </View>
-              ) : (
-                <View style={styles.offlineIndicator}>
-                  <Text style={styles.offlineText}>OFFLINE</Text>
-                </View>
+        {/* Device Header - Dark Blue Section */}
+        <View style={[styles.deviceHeader, !isOnline && styles.deviceHeaderOffline]}>
+          <View style={styles.deviceHeaderContent}>
+            <View style={styles.deviceHeaderLeft}>
+              <Text style={styles.assetIdLabel}>
+                Asset ID: <Text style={styles.assetIdValue}>{device.serialNumber || displayName}</Text>
+              </Text>
+              <Text style={styles.deviceLabel}>
+                Device: <Text style={styles.deviceValue}>{displayName}</Text>
+              </Text>
+              <Text style={styles.assetTypeLabel}>
+                Asset Type: <Text style={styles.assetTypeValue}>{device.scaleType.toUpperCase()}</Text>
+              </Text>
+              <Text style={styles.registrationLabel}>
+                Registration:{" "}
+                <Text style={styles.registrationValue}>{device.isConfigured ? "Registered" : "Unregistered"}</Text>
+              </Text>
+              {isOnline && displayGvw !== undefined && (
+                <Text style={styles.gvwLabel}>
+                  GVW: <Text style={styles.gvwValue}>{displayGvw.toLocaleString()} kg</Text>
+                </Text>
               )}
-              <View
-                style={[
-                  styles.statusBadge,
-                  device.isConfigured ? styles.configuredBadge : styles.unconfiguredBadge,
-                  !isOnline && styles.statusBadgeOffline,
-                ]}
-              >
-                <Text style={styles.statusBadgeText}>{device.isConfigured ? "CONFIGURED" : "SETUP REQUIRED"}</Text>
-              </View>
+              {isOnline && displayGcw !== undefined && displayGcw !== null && (
+                <Text style={styles.gvwLabel}>
+                  GCW: <Text style={styles.gvwValue}>{displayGcw.toLocaleString()} kg</Text>
+                </Text>
+              )}
+            </View>
+            <View style={styles.deviceHeaderRight}>
               <TouchableOpacity style={styles.menuButton} onPress={() => setShowDropdownMenu(true)}>
                 <View style={styles.menuButtonContainer}>
-                  <Text style={styles.menuDots}>⋮</Text>
+                  <Text style={styles.menuIcon}>☰</Text>
                 </View>
               </TouchableOpacity>
             </View>
           </View>
-
-          <View style={styles.deviceMetaRow}>
-            <View style={styles.deviceMetaColumn}>
-              <Text style={[styles.deviceSerial, !isOnline && styles.deviceSerialOffline]}>
-                S/N: {device.serialNumber}
-              </Text>
-              <Text style={[styles.deviceType, !isOnline && styles.deviceTypeOffline]}>
-                {device.scaleType.toUpperCase()}
-              </Text>
-            </View>
-          </View>
         </View>
 
-        {/* Weight Data Section */}
-        {isOnline && (displayGvw !== undefined || displayGcw !== undefined) && (
-          <View style={styles.weightSection}>
-            <View style={styles.weightHeader}>
-              <Text style={styles.weightSectionTitle}>
-                {device.weightBroadcastEnabled === false ? "Weight Data (Broadcast Disabled)" : "Weight Data"}
-              </Text>
-            </View>
-
-            {/* Primary Weight Display - GVW and GCW prominently displayed */}
-            <View style={styles.primaryWeightContainer}>
-              {/* GVW - Always show if available */}
-              {displayGvw !== undefined && (
-                <View style={styles.primaryWeightCard}>
-                  <View style={styles.primaryWeightHeader}>
-                    <Text style={styles.primaryWeightLabel}>GVW</Text>
-                    <Text style={styles.primaryWeightSubLabel}>Gross Vehicle Weight</Text>
-                  </View>
-                  <View style={styles.primaryWeightValueContainer}>
-                    <Text style={[styles.primaryWeightValue, { color: getWeightStatusColor(displayGvw) }]}>
-                      {displayGvw.toLocaleString()}
-                    </Text>
-                    <Text style={styles.primaryWeightUnit}>kg</Text>
-                  </View>
-                </View>
-              )}
-
-              {/* GCW - Always show if available */}
-              {displayGcw !== undefined && displayGcw !== null && (
-                <View style={styles.primaryWeightCard}>
-                  <View style={styles.primaryWeightHeader}>
-                    <Text style={styles.primaryWeightLabel}>GCW</Text>
-                    <Text style={styles.primaryWeightSubLabel}>Gross Combined Weight</Text>
-                  </View>
-                  <View style={styles.primaryWeightValueContainer}>
-                    <Text style={[styles.primaryWeightValue, { color: getWeightStatusColor(displayGcw) }]}>
-                      {displayGcw.toLocaleString()}
-                    </Text>
-                    <Text style={styles.primaryWeightUnit}>kg</Text>
-                  </View>
-                </View>
-              )}
-            </View>
-          </View>
-        )}
-
-        {/* Axle Groups Section - Individual cards like setup screen */}
+        {/* Axle Weights Section */}
         {isOnline && displayAxleGroups && displayAxleGroups.length > 0 && (
-          <View style={styles.axleSection}>
-            {(() => {
-              // Filter to only show configured axle groups (not default "Axle X" or "axle #X" names)
-              const configuredAxleGroups = displayAxleGroups.filter(
-                (axleGroup) =>
-                  axleGroup.name &&
-                  axleGroup.name.trim() &&
-                  !axleGroup.name.match(/^Axle \d+$/i) &&
-                  !axleGroup.name.match(/^axle #\d*$/i),
-              )
+          <>
+            {/* Axle Weights Header - Gray Section */}
+            <View style={styles.axleWeightsHeader}>
+              <Text style={styles.axleWeightsTitle}>Axle Weights</Text>
+            </View>
 
-              if (configuredAxleGroups.length === 0) {
-                return null
-              }
+            {/* Axle Weights List - White Section */}
+            <View style={styles.axleWeightsList}>
+              {(() => {
+                // Filter to only show configured axle groups (not default "Axle X" or "axle #X" names)
+                const configuredAxleGroups = displayAxleGroups.filter(
+                  (axleGroup) =>
+                    axleGroup.name &&
+                    axleGroup.name.trim() &&
+                    !axleGroup.name.match(/^Axle \d+$/i) &&
+                    !axleGroup.name.match(/^axle #\d*$/i),
+                )
 
-              return (
-                <>
-                  <Text style={styles.axleSectionTitle}>
-                    {device.weightBroadcastEnabled === false
-                      ? `Axle Weights (${configuredAxleGroups.length}) - Broadcast Disabled`
-                      : `Axle Weights (${configuredAxleGroups.length})`}
-                  </Text>
-                  <View style={styles.axleGroupsContainer}>
-                    {configuredAxleGroups.map((axleGroup, index) => (
-                      <View key={`${device.id}-axle-${index}`} style={styles.axleGroupCard}>
-                        <View style={styles.axleGroupHeader}>
-                          <View style={styles.axleGroupInfo}>
-                            <Text style={styles.axleGroupTitle}>
-                              Group {index + 1}: {axleGroup.name}
-                            </Text>
-                          </View>
-                          <View style={styles.axleGroupActions}>
-                            <View style={styles.weightIndicator}>
-                              <Text style={styles.weightText}>WEIGHT</Text>
-                            </View>
-                          </View>
-                        </View>
-                        <View style={styles.axleWeightInfo}>
-                          <Text style={[styles.axleWeightValue, { color: getWeightStatusColor(axleGroup.weight) }]}>
-                            {axleGroup.weight.toLocaleString()} kg
-                          </Text>
-                        </View>
-                      </View>
-                    ))}
+                if (configuredAxleGroups.length === 0) {
+                  return (
+                    <View style={styles.axleWeightItem}>
+                      <Text style={styles.axleWeightName}>No configured axles</Text>
+                      <Text style={styles.axleWeightValue}>0 kg</Text>
+                    </View>
+                  )
+                }
+
+                return configuredAxleGroups.map((axleGroup, index) => (
+                  <View key={`${device.id}-axle-${index}`} style={styles.axleWeightItem}>
+                    <Text style={styles.axleWeightName}>{axleGroup.name}</Text>
+                    <Text style={[styles.axleWeightValue, { color: getWeightStatusColor(axleGroup.weight) }]}>
+                      {axleGroup.weight.toLocaleString()} kg
+                    </Text>
                   </View>
-                </>
-              )
-            })()}
-          </View>
+                ))
+              })()}
+            </View>
+          </>
         )}
+
+        {/* Show message when no axle data available */}
+        {isOnline && (!displayAxleGroups || displayAxleGroups.length === 0) && (
+          <>
+            <View style={styles.axleWeightsHeader}>
+              <Text style={styles.axleWeightsTitle}>Axle Weights</Text>
+            </View>
+            <View style={styles.axleWeightsList}>
+              <View style={styles.axleWeightItem}>
+                <Text style={styles.axleWeightName}>No axle data available</Text>
+                <Text style={styles.axleWeightValue}>0 kg</Text>
+              </View>
+            </View>
+          </>
+        )}
+
         {/* Dropdown Menu Modal */}
         <Modal
           visible={showDropdownMenu}

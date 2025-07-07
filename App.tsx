@@ -50,7 +50,7 @@ const App = () => {
             name="Scan"
             component={ScanScreen}
             options={{
-              title: "iWeigh Devices",
+              title: "Devices",
               headerTitleStyle: {
                 fontWeight: "700",
                 fontSize: 20,

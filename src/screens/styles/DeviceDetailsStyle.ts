@@ -1,4 +1,4 @@
-import { StyleSheet } from "react-native";
+import { StyleSheet } from "react-native"
 
 export const styles = StyleSheet.create({
   container: {
@@ -53,16 +53,16 @@ export const styles = StyleSheet.create({
     fontWeight: "600",
   },
   deviceCard: {
-    backgroundColor: "#FFFFFF", // white
+    backgroundColor: "#FFFFFF",
     borderRadius: 12,
-    padding: 20,
     margin: 20,
     marginTop: 20,
-    shadowColor: "#1D4185", // primary
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
-    elevation: 1,
+    shadowColor: "#1D4185",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
+    overflow: "hidden",
   },
   deviceCardOffline: {
     backgroundColor: "#F8F9FA",
@@ -70,25 +70,202 @@ export const styles = StyleSheet.create({
     borderColor: "#E5E5E5",
     opacity: 0.7,
   },
+  // New header styles matching the design
   deviceHeader: {
-    marginBottom: 20,
+    backgroundColor: "#1D4185", // Dark blue background
+    padding: 20,
   },
-  deviceTitleRow: {
+  deviceHeaderOffline: {
+    backgroundColor: "#6A7283",
+  },
+  deviceHeaderContent: {
     flexDirection: "row",
-    alignItems: "center",
     justifyContent: "space-between",
+    alignItems: "flex-start",
+  },
+  deviceHeaderLeft: {
+    flex: 1,
+  },
+  deviceHeaderRight: {
+    alignItems: "flex-end",
+  },
+  // Asset ID and device info styles
+  assetIdLabel: {
+    fontSize: 16,
+    color: "#FFFFFF",
+    fontWeight: "400",
+    marginBottom: 4,
+  },
+  assetIdValue: {
+    fontWeight: "600",
+  },
+  deviceLabel: {
+    fontSize: 16,
+    color: "#FFFFFF",
+    fontWeight: "400",
+    marginBottom: 4,
+  },
+  deviceValue: {
+    fontWeight: "600",
+  },
+  assetTypeLabel: {
+    fontSize: 16,
+    color: "#FFFFFF",
+    fontWeight: "400",
+    marginBottom: 4,
+  },
+  assetTypeValue: {
+    fontWeight: "600",
+  },
+  registrationLabel: {
+    fontSize: 16,
+    color: "#FFFFFF",
+    fontWeight: "400",
     marginBottom: 8,
   },
-  deviceNameContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    flex: 1,
-    gap: 8,
+  registrationValue: {
+    fontWeight: "600",
   },
+  gvwLabel: {
+    fontSize: 18,
+    color: "#FFFFFF",
+    fontWeight: "400",
+  },
+  gvwValue: {
+    fontWeight: "700",
+    fontSize: 20,
+  },
+  // Status badges
+  onlineIndicator: {
+    backgroundColor: "#41851d",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 4,
+  },
+  onlineText: {
+    fontSize: 10,
+    fontWeight: "600",
+    color: "#FFFFFF",
+  },
+  offlineIndicator: {
+    backgroundColor: "#6A7283",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 4,
+  },
+  offlineText: {
+    fontSize: 10,
+    fontWeight: "600",
+    color: "#FFFFFF",
+  },
+  statusBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  configuredBadge: {
+    backgroundColor: "#41851d",
+  },
+  unconfiguredBadge: {
+    backgroundColor: "#d9a322",
+  },
+  statusBadgeOffline: {
+    backgroundColor: "#6A7283",
+  },
+  statusBadgeText: {
+    fontSize: 10,
+    fontWeight: "600",
+    color: "#FFFFFF",
+  },
+  // Menu button
+  menuButton: {
+    padding: 4,
+  },
+  menuButtonContainer: {
+    backgroundColor: "rgba(255, 255, 255, 0.2)",
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.3)",
+  },
+  menuIcon: {
+    fontSize: 16,
+    color: "#FFFFFF",
+    fontWeight: "400",
+  },
+  // Axle Weights Header - Gray section
+  axleWeightsHeader: {
+    backgroundColor: "#E5E7EB",
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    borderTopWidth: 1,
+    borderTopColor: "#D1D5DB",
+  },
+  axleWeightsTitle: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#6B7280",
+    textAlign: "center",
+  },
+  // Axle Weights List - White section
+  axleWeightsList: {
+    backgroundColor: "#FFFFFF",
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+  },
+  axleWeightItem: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F3F4F6",
+  },
+  axleWeightName: {
+    fontSize: 16,
+    fontWeight: "500",
+    color: "#374151",
+  },
+  axleWeightValue: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#1F2937",
+  },
+  // Modal styles
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.3)",
+    justifyContent: "flex-start",
+    alignItems: "flex-end",
+    paddingTop: 120,
+    paddingRight: 20,
+  },
+  dropdownMenu: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 8,
+    shadowColor: "#1D4185",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 4,
+    minWidth: 180,
+  },
+  dropdownItem: {
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F5F5F5",
+  },
+  dropdownItemText: {
+    fontSize: 16,
+    color: "#1D4185",
+    fontWeight: "500",
+  },
+  // Legacy styles (keeping for compatibility)
   deviceName: {
     fontSize: 20,
     fontWeight: "600",
-    color: "#1D4185", // primary
+    color: "#1D4185",
   },
   deviceNameOffline: {
     color: "#6A7283",
@@ -105,57 +282,22 @@ export const styles = StyleSheet.create({
     backgroundColor: "#E5E5E5",
     borderRadius: 1,
   },
+  deviceTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 8,
+  },
+  deviceNameContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    flex: 1,
+    gap: 8,
+  },
   deviceTitleActions: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-  },
-  onlineIndicator: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#41851d",
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-    gap: 4,
-  },
-  onlineText: {
-    fontSize: 10,
-    fontWeight: "600",
-    color: "#FFFFFF",
-  },
-  offlineIndicator: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#6A7283",
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-    gap: 4,
-  },
-  offlineText: {
-    fontSize: 10,
-    fontWeight: "600",
-    color: "#FFFFFF",
-  },
-  statusBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-  },
-  configuredBadge: {
-    backgroundColor: "#41851d", // scan_green
-  },
-  unconfiguredBadge: {
-    backgroundColor: "#d9a322", // scale_badge
-  },
-  statusBadgeOffline: {
-    backgroundColor: "#6A7283",
-  },
-  statusBadgeText: {
-    fontSize: 10,
-    fontWeight: "600",
-    color: "#FFFFFF", // white
   },
   deviceMetaRow: {
     flexDirection: "row",
@@ -164,7 +306,7 @@ export const styles = StyleSheet.create({
   },
   deviceSerial: {
     fontSize: 14,
-    color: "#6A7283", // primary_disabled
+    color: "#6A7283",
     fontWeight: "400",
   },
   deviceSerialOffline: {
@@ -172,9 +314,9 @@ export const styles = StyleSheet.create({
   },
   deviceType: {
     fontSize: 12,
-    color: "#1D4185", // primary
+    color: "#1D4185",
     fontWeight: "500",
-    backgroundColor: "#F5F5F5", // off_white
+    backgroundColor: "#F5F5F5",
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 4,
@@ -183,11 +325,16 @@ export const styles = StyleSheet.create({
     color: "#6A7283",
     backgroundColor: "#E5E5E5",
   },
+  deviceMetaColumn: {
+    flexDirection: "column",
+    alignItems: "flex-start",
+    gap: 4,
+  },
   weightSection: {
     marginBottom: 20,
     paddingTop: 16,
     borderTopWidth: 1,
-    borderTopColor: "#F5F5F5", // off_white
+    borderTopColor: "#F5F5F5",
   },
   weightHeader: {
     flexDirection: "row",
@@ -197,7 +344,7 @@ export const styles = StyleSheet.create({
   },
   weightSectionTitle: {
     fontSize: 16,
-    color: "#1D4185", // primary
+    color: "#1D4185",
     fontWeight: "600",
   },
   weightUpdateTime: {
@@ -207,16 +354,15 @@ export const styles = StyleSheet.create({
   },
   updateTimeText: {
     fontSize: 12,
-    color: "#6A7283", // primary_disabled
+    color: "#6A7283",
     fontWeight: "500",
   },
   liveDot: {
     width: 4,
     height: 4,
     borderRadius: 2,
-    backgroundColor: "#41851d", // scan_green
+    backgroundColor: "#41851d",
   },
-  // Enhanced primary weight display styles
   primaryWeightContainer: {
     flexDirection: "row",
     gap: 12,
@@ -261,19 +407,14 @@ export const styles = StyleSheet.create({
     color: "#6A7283",
     marginLeft: 4,
   },
-  deviceMetaColumn: {
-    flexDirection: "column",
-    alignItems: "flex-start",
-    gap: 4,
-  },
   axleSection: {
     paddingTop: 16,
     borderTopWidth: 1,
-    borderTopColor: "#F5F5F5", // off_white
+    borderTopColor: "#F5F5F5",
   },
   axleSectionTitle: {
     fontSize: 16,
-    color: "#1D4185", // primary
+    color: "#1D4185",
     fontWeight: "600",
     marginBottom: 16,
   },
@@ -281,7 +422,7 @@ export const styles = StyleSheet.create({
     gap: 12,
   },
   axleGroupCard: {
-    backgroundColor: "#F5F5F5", // off_white
+    backgroundColor: "#F5F5F5",
     borderRadius: 12,
     padding: 16,
     position: "relative",
@@ -319,59 +460,15 @@ export const styles = StyleSheet.create({
     fontWeight: "600",
     color: "#FFFFFF",
   },
-  menuButton: {
-    padding: 4,
-  },
-  menuButtonContainer: {
-    backgroundColor: "#F5F5F5",
-    borderRadius: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderWidth: 1,
-    borderColor: "#E5E5E5",
-  },
   menuDots: {
     fontSize: 16,
     color: "#1D4185",
     fontWeight: "700",
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.3)",
-    justifyContent: "flex-start",
-    alignItems: "flex-end",
-    paddingTop: 120,
-    paddingRight: 20,
-  },
-  dropdownMenu: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 8,
-    shadowColor: "#1D4185",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 4,
-    minWidth: 180,
-  },
-  dropdownItem: {
-    padding: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: "#F5F5F5",
-  },
-  dropdownItemText: {
-    fontSize: 16,
-    color: "#1D4185",
-    fontWeight: "500",
   },
   axleWeightInfo: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     marginTop: 8,
-  },
-  axleWeightValue: {
-    fontSize: 18,
-    fontWeight: "600",
-    textAlign: "center",
   },
 })

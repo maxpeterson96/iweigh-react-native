@@ -56,6 +56,11 @@ const ScanScreen = () => {
   const healthCheckIntervalRef = useRef<NodeJS.Timeout | null>(null)
   const autoRestartTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
+  // Debouncing refs
+  const searchDebounceRef = useRef<NodeJS.Timeout | null>(null)
+  const updateDebounceRef = useRef<NodeJS.Timeout | null>(null)
+  const filterDebounceRef = useRef<NodeJS.Timeout | null>(null)
+
   // Initialize favorites on component mount
   useEffect(() => {
     const initializeFavorites = async () => {
@@ -68,54 +73,69 @@ const ScanScreen = () => {
     initializeFavorites()
   }, [])
 
-  // Real-time update callback
-  const handleRealTimeUpdates = useCallback((updatedDevices: IWeighDevice[]) => {
-    // Filter out any completely invalid devices before setting state
-    const validDevices = updatedDevices.filter((device) => {
-      if (!device?.id) {
-        console.warn("Filtering out device with no ID:", device)
-        return false
+  // Debounced real-time update callback
+  const handleRealTimeUpdates = useCallback(
+    (updatedDevices: IWeighDevice[]) => {
+      // Clear existing debounce timer
+      if (updateDebounceRef.current) {
+        clearTimeout(updateDebounceRef.current)
       }
-      
-      // During restart, be more strict about device validation
-      if (isRestarting) {
-        // Ensure device has essential fields during restart
-        if (!device.name || device.name.trim() === "" || 
-            !device.serialNumber || device.serialNumber === "Unknown" ||
-            device.serialNumber.trim() === "") {
-          console.warn("Filtering out incomplete device during restart:", device.id)
-          return false
+
+      // Debounce the updates by 200ms
+      updateDebounceRef.current = setTimeout(() => {
+        // Filter out any completely invalid devices before setting state
+        const validDevices = updatedDevices.filter((device) => {
+          if (!device?.id) {
+            console.warn("Filtering out device with no ID:", device)
+            return false
+          }
+
+          // During restart, be more strict about device validation
+          if (isRestarting) {
+            // Ensure device has essential fields during restart
+            if (
+              !device.name ||
+              device.name.trim() === "" ||
+              !device.serialNumber ||
+              device.serialNumber === "Unknown" ||
+              device.serialNumber.trim() === ""
+            ) {
+              console.warn("Filtering out incomplete device during restart:", device.id)
+              return false
+            }
+          }
+
+          return true
+        })
+
+        setDevices(validDevices)
+        setLastUpdateTime(new Date())
+
+        // Update status occasionally to avoid UI noise
+        const now = Date.now()
+        const lastStatusUpdate = lastStatusUpdateRef.current || 0
+
+        if (now - lastStatusUpdate > 5000) {
+          if (validDevices.length === 0) {
+            setScanStatus("No devices found - monitoring continues")
+          } else {
+            const onlineDevices = validDevices.filter((d) => d.isOnline !== false).length
+            const offlineDevices = validDevices.length - onlineDevices
+
+            if (offlineDevices > 0) {
+              setScanStatus(
+                `Monitoring ${onlineDevices} online, ${offlineDevices} offline device${validDevices.length === 1 ? "" : "s"}`,
+              )
+            } else {
+              setScanStatus(`Monitoring ${validDevices.length} device${validDevices.length === 1 ? "" : "s"}`)
+            }
+          }
+          lastStatusUpdateRef.current = now
         }
-      }
-      
-      return true
-    })
-
-    setDevices(validDevices)
-    setLastUpdateTime(new Date())
-
-    // Update status occasionally to avoid UI noise
-    const now = Date.now()
-    const lastStatusUpdate = lastStatusUpdateRef.current || 0
-
-    if (now - lastStatusUpdate > 5000) {
-      if (validDevices.length === 0) {
-        setScanStatus("No devices found - monitoring continues")
-      } else {
-        const onlineDevices = validDevices.filter((d) => d.isOnline !== false).length
-        const offlineDevices = validDevices.length - onlineDevices
-
-        if (offlineDevices > 0) {
-          setScanStatus(
-            `Monitoring ${onlineDevices} online, ${offlineDevices} offline device${validDevices.length === 1 ? "" : "s"}`,
-          )
-        } else {
-          setScanStatus(`Monitoring ${validDevices.length} device${validDevices.length === 1 ? "" : "s"}`)
-        }
-      }
-      lastStatusUpdateRef.current = now
-    }
-  }, [isRestarting])
+      }, 200)
+    },
+    [isRestarting],
+  )
 
   // Focus effect to register/unregister for real-time updates
   useFocusEffect(
@@ -145,6 +165,16 @@ const ScanScreen = () => {
 
       return () => {
         BleManager.unregisterGlobalUpdateCallback(handleRealTimeUpdates)
+        // Clean up debounce timers
+        if (searchDebounceRef.current) {
+          clearTimeout(searchDebounceRef.current)
+        }
+        if (updateDebounceRef.current) {
+          clearTimeout(updateDebounceRef.current)
+        }
+        if (filterDebounceRef.current) {
+          clearTimeout(filterDebounceRef.current)
+        }
       }
     }, [handleRealTimeUpdates]),
   )
@@ -225,6 +255,19 @@ const ScanScreen = () => {
         clearTimeout(autoRestartTimeoutRef.current)
         autoRestartTimeoutRef.current = null
       }
+      // Clean up debounce timers
+      if (searchDebounceRef.current) {
+        clearTimeout(searchDebounceRef.current)
+        searchDebounceRef.current = null
+      }
+      if (updateDebounceRef.current) {
+        clearTimeout(updateDebounceRef.current)
+        updateDebounceRef.current = null
+      }
+      if (filterDebounceRef.current) {
+        clearTimeout(filterDebounceRef.current)
+        filterDebounceRef.current = null
+      }
     }
   }, [isMonitoring])
 
@@ -296,12 +339,14 @@ const ScanScreen = () => {
       const freshDevices = BleManager.getDiscoveredDevices()
       const validDevices = freshDevices.filter((device) => {
         // Be extra strict during restart
-        return device?.id && 
-               device.name && 
-               device.name.trim() !== "" && 
-               device.serialNumber && 
-               device.serialNumber !== "Unknown" &&
-               device.serialNumber.trim() !== ""
+        return (
+          device?.id &&
+          device.name &&
+          device.name.trim() !== "" &&
+          device.serialNumber &&
+          device.serialNumber !== "Unknown" &&
+          device.serialNumber.trim() !== ""
+        )
       })
 
       setDevices(validDevices)
@@ -333,12 +378,14 @@ const ScanScreen = () => {
 
         const existingDevices = BleManager.getDiscoveredDevices()
         const validDevices = existingDevices.filter((device) => {
-          return device?.id && 
-                 device.name && 
-                 device.name.trim() !== "" && 
-                 device.serialNumber && 
-                 device.serialNumber !== "Unknown" &&
-                 device.serialNumber.trim() !== ""
+          return (
+            device?.id &&
+            device.name &&
+            device.name.trim() !== "" &&
+            device.serialNumber &&
+            device.serialNumber !== "Unknown" &&
+            device.serialNumber.trim() !== ""
+          )
         })
         setDevices(validDevices)
       } catch (restartError) {
@@ -364,11 +411,12 @@ const ScanScreen = () => {
   // Stable sorting function
   const getStableSortedDevices = useCallback((deviceList: IWeighDevice[]): IWeighDevice[] => {
     const sorted = [...deviceList]
-    const rssiThreshold = 100
-    const smoothingWindow = 5000
+    const rssiThreshold = 5 // Smaller threshold for finer RSSI sorting
+    const smoothingWindow = 5000 // Keep smoothing for stability
     const now = Date.now()
     const smoothedRssiMap = new Map<string, { value: number; lastUpdate: number }>()
 
+    // Smooth RSSI values to prevent jitter
     sorted.forEach((device) => {
       const currentRssi = device.rssi || -100
       const existing = smoothedRssiMap.get(device.id) || { value: currentRssi, lastUpdate: now }
@@ -378,44 +426,29 @@ const ScanScreen = () => {
       } else {
         smoothedRssiMap.set(device.id, { value: currentRssi, lastUpdate: now })
       }
+      // Track order stability for devices
       if (!deviceOrderStabilityRef.current.has(device.id)) {
         deviceOrderStabilityRef.current.set(device.id, deviceOrderStabilityRef.current.size)
       }
     })
 
-    let needsResort = false
-    sorted.forEach((device) => {
-      const smoothedRssi = smoothedRssiMap.get(device.id)?.value ?? -100
-      const lastRssi = deviceOrderStabilityRef.current.get(`${device.id}-rssi`) ?? -100
-
-      if (Math.abs(smoothedRssi - lastRssi) > rssiThreshold) {
-        needsResort = true
-      }
-      deviceOrderStabilityRef.current.set(`${device.id}-rssi`, smoothedRssi)
-    })
-
-    if (!needsResort && lastSortOrderRef.current.length === sorted.length) {
-      const currentOrder = sorted.map((d) => d.id)
-      if (lastSortOrderRef.current.every((id, i) => id === currentOrder[i])) {
-        return sorted
-      }
-    }
-
+    // Sort primarily by smoothed RSSI, using stability index as a tiebreaker
     sorted.sort((a, b) => {
       const aRssi = smoothedRssiMap.get(a.id)?.value ?? -100
       const bRssi = smoothedRssiMap.get(b.id)?.value ?? -100
-      const aRange = Math.floor(aRssi / rssiThreshold) * rssiThreshold
-      const bRange = Math.floor(bRssi / rssiThreshold) * rssiThreshold
 
-      if (Math.abs(aRange - bRange) >= rssiThreshold) {
-        return bRange - aRange
+      // Primary sort: RSSI in descending order (higher RSSI = stronger signal)
+      if (Math.abs(aRssi - bRssi) >= rssiThreshold) {
+        return bRssi - aRssi // Higher RSSI comes first
       }
 
+      // Secondary sort: Use stability index for devices with similar RSSI
       const aStability = deviceOrderStabilityRef.current.get(a.id) ?? 0
       const bStability = deviceOrderStabilityRef.current.get(b.id) ?? 0
       return aStability - bStability
     })
 
+    // Update stability indices based on new order
     sorted.forEach((device, index) => {
       deviceOrderStabilityRef.current.set(device.id, index)
     })
@@ -445,10 +478,30 @@ const ScanScreen = () => {
   }, [])
 
   const toggleFilter = useCallback((filterType: keyof typeof filterOptions) => {
-    setFilterOptions((prev) => {
-      const newOptions = { ...prev, [filterType]: !prev[filterType] }
-      return newOptions
-    })
+    // Clear existing debounce timer
+    if (filterDebounceRef.current) {
+      clearTimeout(filterDebounceRef.current)
+    }
+
+    // Debounce the filter changes by 200ms
+    filterDebounceRef.current = setTimeout(() => {
+      setFilterOptions((prev) => {
+        const newOptions = { ...prev, [filterType]: !prev[filterType] }
+        return newOptions
+      })
+    }, 200)
+  }, [])
+
+  const debouncedSetSearchQuery = useCallback((query: string) => {
+    // Clear existing debounce timer
+    if (searchDebounceRef.current) {
+      clearTimeout(searchDebounceRef.current)
+    }
+
+    // Debounce the search by 200ms
+    searchDebounceRef.current = setTimeout(() => {
+      setSearchQuery(query)
+    }, 200)
   }, [])
 
   const filteredAndSortedDevices = useMemo(() => {
@@ -555,84 +608,107 @@ const ScanScreen = () => {
   }, [])
 
   // Enhanced device validation function - always returns a complete IWeighDevice
-  const validateAndNormalizeDevice = useCallback((item: IWeighDevice): IWeighDevice => {
-    // Always return a valid device object, even for incomplete data
-    if (!item) {
-      return {
-        id: `unknown-${Date.now()}-${Math.random()}`,
-        name: "Unknown Device",
-        serialNumber: "Unknown",
-        scaleType: "iWeigh",
-        rssi: -100,
-        gvw: 0,
-        gcw: undefined,
-        isConfigured: false,
-        isOnline: false,
-        friendlyName: undefined,
-        vin: undefined,
-        axleGroups: [],
-        weightBroadcastEnabled: undefined,
-        isFskEnabled: undefined,
-        fskCurrentlyConnected: undefined,
-        trailerConnected: undefined,
-        linkedDevices: [],
-        supportsFsk: false,
-        lastSeen: Date.now(),
+  const validateAndNormalizeDevice = useCallback(
+    (item: IWeighDevice): IWeighDevice => {
+      // Always return a valid device object, even for incomplete data
+      if (!item) {
+        return {
+          id: `unknown-${Date.now()}-${Math.random()}`,
+          name: "Unknown Device",
+          serialNumber: "Unknown",
+          scaleType: "iWeigh",
+          rssi: -100,
+          gvw: 0,
+          gcw: undefined,
+          isConfigured: false,
+          isOnline: false,
+          friendlyName: undefined,
+          vin: undefined,
+          axleGroups: [],
+          weightBroadcastEnabled: undefined,
+          isFskEnabled: undefined,
+          fskCurrentlyConnected: undefined,
+          trailerConnected: undefined,
+          linkedDevices: [],
+          supportsFsk: false,
+          lastSeen: Date.now(),
+        }
       }
-    }
 
-    // Use device ID or generate a stable one
-    const deviceId = item.id || `device-${item.serialNumber || Date.now()}`
+      // Use device ID or generate a stable one
+      const deviceId = item.id || `device-${item.serialNumber || Date.now()}`
 
-    const normalizedDevice: IWeighDevice = {
-      ...item,
-      id: deviceId,
-      name:
-        item.name?.trim() ||
-        item.friendlyName?.trim() ||
-        `Device ${item.serialNumber || deviceId.slice(-6) || "Unknown"}`,
-      serialNumber: item.serialNumber?.trim() || deviceId.slice(-8)?.toUpperCase() || "Unknown",
-      scaleType: item.scaleType?.trim() || "iWeigh",
-      rssi: typeof item.rssi === "number" && !isNaN(item.rssi) ? item.rssi : -100,
-      gvw: typeof item.gvw === "number" && !isNaN(item.gvw) ? item.gvw : 0,
-      gcw: typeof item.gcw === "number" && !isNaN(item.gcw) ? item.gcw : undefined,
-      isConfigured: Boolean(item.isConfigured),
-      isOnline: item.isOnline !== false,
-      friendlyName: item.friendlyName?.trim() || undefined,
-      vin: item.vin?.trim() || undefined,
-      axleGroups: Array.isArray(item.axleGroups) ? item.axleGroups : [],
-      weightBroadcastEnabled: item.weightBroadcastEnabled,
-      isFskEnabled: item.isFskEnabled,
-      fskCurrentlyConnected: item.fskCurrentlyConnected,
-      trailerConnected: item.trailerConnected,
-      linkedDevices: Array.isArray(item.linkedDevices) ? item.linkedDevices : [],
-      supportsFsk: item.supportsFsk || (item.serialNumber?.startsWith("004") ?? false),
-      lastSeen: item.lastSeen || Date.now(),
-    }
+      // Get existing device data from the devices state to preserve information
+      const existingDevice = devices.find((d) => d.id === deviceId)
 
-    // Ensure name is never empty
-    if (!normalizedDevice.name || normalizedDevice.name.trim() === "") {
-      normalizedDevice.name = `Device ${normalizedDevice.serialNumber}`
-    }
+      const normalizedDevice: IWeighDevice = {
+        ...item,
+        id: deviceId,
+        // Preserve existing name if current name is empty/invalid, otherwise use current name
+        name:
+          item.name?.trim() && item.name.trim() !== ""
+            ? item.name.trim()
+            : existingDevice?.name?.trim() && existingDevice.name.trim() !== ""
+              ? existingDevice.name.trim()
+              : item.friendlyName?.trim()
+                ? item.friendlyName.trim()
+                : `Device ${item.serialNumber || deviceId.slice(-6) || "Unknown"}`,
 
-    // Ensure serial number is never "Unknown" if we have device ID
-    if (!normalizedDevice.serialNumber || normalizedDevice.serialNumber === "Unknown") {
-      normalizedDevice.serialNumber = normalizedDevice.id.slice(-8).toUpperCase()
-    }
+        // Preserve existing serial number if current is invalid
+        serialNumber:
+          item.serialNumber?.trim() && item.serialNumber.trim() !== "" && item.serialNumber !== "Unknown"
+            ? item.serialNumber.trim()
+            : existingDevice?.serialNumber?.trim() &&
+                existingDevice.serialNumber.trim() !== "" &&
+                existingDevice.serialNumber !== "Unknown"
+              ? existingDevice.serialNumber.trim()
+              : deviceId.slice(-8)?.toUpperCase() || "Unknown",
 
-    // During restart, ensure we have minimum viable data
-    if (isRestarting) {
-      if (!normalizedDevice.name || normalizedDevice.name.trim() === "" ||
-          !normalizedDevice.serialNumber || normalizedDevice.serialNumber === "Unknown" ||
-          normalizedDevice.serialNumber.trim() === "") {
-        // Return a more complete fallback during restart
-        normalizedDevice.name = `Device ${normalizedDevice.id.slice(-6)}`
-        normalizedDevice.serialNumber = normalizedDevice.id.slice(-8).toUpperCase()
+        scaleType: item.scaleType?.trim() || existingDevice?.scaleType?.trim() || "iWeigh",
+        rssi: typeof item.rssi === "number" && !isNaN(item.rssi) ? item.rssi : -100,
+        gvw: typeof item.gvw === "number" && !isNaN(item.gvw) ? item.gvw : existingDevice?.gvw || 0,
+        gcw: typeof item.gcw === "number" && !isNaN(item.gcw) ? item.gcw : existingDevice?.gcw,
+        isConfigured: Boolean(item.isConfigured ?? existingDevice?.isConfigured ?? false),
+        isOnline: item.isOnline !== false,
+        friendlyName: item.friendlyName?.trim() || existingDevice?.friendlyName?.trim() || undefined,
+        vin: item.vin?.trim() || existingDevice?.vin?.trim() || undefined,
+        axleGroups: Array.isArray(item.axleGroups) ? item.axleGroups : existingDevice?.axleGroups || [],
+        weightBroadcastEnabled: item.weightBroadcastEnabled ?? existingDevice?.weightBroadcastEnabled,
+        isFskEnabled: item.isFskEnabled ?? existingDevice?.isFskEnabled,
+        fskCurrentlyConnected: item.fskCurrentlyConnected ?? existingDevice?.fskCurrentlyConnected,
+        trailerConnected: item.trailerConnected ?? existingDevice?.trailerConnected,
+        linkedDevices: Array.isArray(item.linkedDevices) ? item.linkedDevices : existingDevice?.linkedDevices || [],
+        supportsFsk: item.supportsFsk ?? existingDevice?.supportsFsk ?? item.serialNumber?.startsWith("004") ?? false,
+        lastSeen: item.lastSeen || Date.now(),
       }
-    }
 
-    return normalizedDevice
-  }, [isRestarting])
+      // Final validation - ensure we never have empty essential fields
+      if (!normalizedDevice.name || normalizedDevice.name.trim() === "") {
+        normalizedDevice.name = existingDevice?.name?.trim() || `Device ${normalizedDevice.serialNumber}`
+      }
+
+      if (
+        !normalizedDevice.serialNumber ||
+        normalizedDevice.serialNumber === "Unknown" ||
+        normalizedDevice.serialNumber.trim() === ""
+      ) {
+        normalizedDevice.serialNumber =
+          existingDevice?.serialNumber?.trim() || normalizedDevice.id.slice(-8).toUpperCase()
+      }
+
+      // Ensure name is never just "Device Unknown"
+      if (
+        normalizedDevice.name === "Device Unknown" &&
+        existingDevice?.name &&
+        existingDevice.name !== "Device Unknown"
+      ) {
+        normalizedDevice.name = existingDevice.name
+      }
+
+      return normalizedDevice
+    },
+    [devices], // Add devices as dependency to access existing device data
+  )
 
   // Memoized device item component with enhanced error handling
   const DeviceItem = useCallback(
@@ -654,45 +730,60 @@ const ScanScreen = () => {
       const showWeightData = isOnline && hasWeights && normalizedDevice.weightBroadcastEnabled !== false
 
       const ribbonWidth = isSmallScreen ? 80 : 100
-      const contentPadding = isSmallScreen ? 100 : 120
 
       const showFskRibbon = normalizedDevice.supportsFsk === true
 
+      // Get configured axle groups for display
+      const configuredAxleGroups =
+        normalizedDevice.axleGroups?.filter(
+          (axleGroup: any) =>
+            axleGroup &&
+            axleGroup.name &&
+            typeof axleGroup.name === "string" &&
+            axleGroup.name.trim() &&
+            !axleGroup.name.match(/^Axle \d+$/i) &&
+            !axleGroup.name.match(/^axle #\d*$/i),
+        ) || []
+
       return (
         <TouchableOpacity
-          style={[
-            styles.deviceCard,
-            !isOnline && styles.deviceCardOffline,
-            isFavorite && styles.deviceCardFavorite,
-            { minHeight: 120 },
-          ]}
+          style={[styles.deviceCard, !isOnline && styles.deviceCardOffline, isFavorite && styles.deviceCardFavorite]}
           onPress={() => handleDevicePress(normalizedDevice)}
         >
+          {/* Left Ribbon */}
           <View style={[styles.deviceRibbon, { width: ribbonWidth }]}>
-            <Text style={[styles.ribbonText, styles.ribbonBrand]}>
-              {showFskRibbon
-                ? `iWeigh® FSK ${scaleType.toUpperCase() || ""}`
-                : `iWeigh® ${scaleType.toUpperCase() || ""}`}
-            </Text>
-          </View>
+  <Text style={[styles.ribbonText, styles.ribbonBrand]}>
+    {showFskRibbon
+      ? `iWeigh® FSK ${scaleType.toUpperCase() || ""}`
+      : normalizedDevice.deviceType === "QuickWeigh"
+        ? `QuickWeigh®`
+        : `iWeigh® ${scaleType.toUpperCase() || ""}`}
+  </Text>
+</View>
 
-          <View style={[styles.deviceHeader, { paddingLeft: contentPadding }]}>
-            <View style={styles.deviceInfo}>
-              <View style={styles.deviceTitleRow}>
-                <View style={styles.deviceNameContainer}>
-                  <Text style={[styles.deviceName, !isOnline && styles.deviceNameOffline]}>{deviceName}</Text>
-                  <View style={styles.signalBars}>
-                    {getSignalBars(rssi).map((active, index) => (
-                      <View
-                        key={index}
-                        style={[
-                          styles.signalBar,
-                          { height: (index + 1) * 2 + 3 },
-                          active && { backgroundColor: isOnline ? getSignalColor(rssi) : "#6A7283" },
-                        ]}
-                      />
-                    ))}
-                  </View>
+          {/* Main Content */}
+          <View style={[styles.deviceContent, { paddingLeft: ribbonWidth + 16 }]}>
+            {/* Header Row */}
+            <View style={styles.deviceHeader}>
+              <View style={styles.deviceTitleSection}>
+                <Text style={[styles.deviceName, !isOnline && styles.deviceNameOffline]}>
+                  {friendlyName || deviceName}
+                </Text>
+                <Text style={[styles.deviceSerial, !isOnline && styles.deviceSerialOffline]}>S/N: {serialNumber}</Text>
+              </View>
+
+              <View style={styles.deviceHeaderRight}>
+                <View style={styles.signalBars}>
+                  {getSignalBars(rssi).map((active, index) => (
+                    <View
+                      key={index}
+                      style={[
+                        styles.signalBar,
+                        { height: (index + 1) * 2 + 3 },
+                        active && { backgroundColor: isOnline ? getSignalColor(rssi) : "#6A7283" },
+                      ]}
+                    />
+                  ))}
                 </View>
                 <TouchableOpacity
                   style={styles.favoriteButton}
@@ -703,145 +794,80 @@ const ScanScreen = () => {
                   </View>
                 </TouchableOpacity>
               </View>
+            </View>
 
-              {friendlyName && friendlyName !== deviceName && (
-                <Text style={[styles.friendlyName, !isOnline && styles.friendlyNameOffline]}>{friendlyName}</Text>
-              )}
+            {/* Weight Information */}
+            {showWeightData && normalizedDevice.isConfigured && (
+              <View style={styles.weightInfo}>
+                {/* GVW Display */}
+                {gvw !== undefined && gvw !== null && (
+                  <View style={styles.gvwSection}>
+                    <Text style={styles.gvwLabel}>GVW: </Text>
+                    <Text style={[styles.gvwValue, { color: getWeightStatusColor(gvw) }]}>
+                      {gvw.toLocaleString()} kg
+                    </Text>
+                  </View>
+                )}
 
-              <View style={styles.deviceMetaColumn}>
-                <Text style={[styles.deviceSerial, !isOnline && styles.deviceSerialOffline]}>S/N: {serialNumber}</Text>
-                <Text style={[styles.deviceType, !isOnline && styles.deviceTypeOffline]}>
-                  {scaleType.toUpperCase()}
-                </Text>
+                {/* GCW Display */}
+                {gcw !== undefined && gcw !== null && (
+                  <View style={styles.gcwSection}>
+                    <Text style={styles.gcwLabel}>GCW: </Text>
+                    <Text style={[styles.gcwValue, { color: getWeightStatusColor(gcw) }]}>
+                      {gcw.toLocaleString()} kg
+                    </Text>
+                  </View>
+                )}
+
+                {/* Axle Weights */}
+                {configuredAxleGroups.length > 0 && (
+                  <View style={styles.axleWeights}>
+                    {configuredAxleGroups.slice(0, 3).map((axleGroup: any, index: number) => {
+                      const axleName = axleGroup.name?.trim() || `Axle ${index + 1}`
+                      const axleWeight =
+                        typeof axleGroup.weight === "number" && !isNaN(axleGroup.weight) ? axleGroup.weight : 0
+                      const axleQuality =
+                        typeof axleGroup.weightQuality === "number" && !isNaN(axleGroup.weightQuality)
+                          ? axleGroup.weightQuality
+                          : 0
+
+                      return (
+                        <View key={`${normalizedDevice.id}-axle-${index}`} style={styles.axleWeightItem}>
+                          <Text style={styles.axleWeightLabel}>{axleName}: </Text>
+                          <Text style={styles.axleWeightValue}>
+                            {axleWeight > 0 ? `${axleWeight.toLocaleString()} kg` : "0 kg"}
+                          </Text>
+                          <View style={[styles.qualityIndicator, { backgroundColor: getQualityColor(axleQuality) }]} />
+                        </View>
+                      )
+                    })}
+                    {configuredAxleGroups.length > 3 && (
+                      <Text style={styles.moreAxlesText}>+{configuredAxleGroups.length - 3} more</Text>
+                    )}
+                  </View>
+                )}
               </View>
+            )}
 
-              <View style={styles.deviceActions}>
-                <View
-                  style={[
-                    styles.statusBadge,
-                    normalizedDevice.isConfigured ? styles.configuredBadge : styles.unconfiguredBadge,
-                    !isOnline && styles.statusBadgeOffline,
-                  ]}
-                >
-                  <Text style={styles.statusBadgeText}>
-                    {normalizedDevice.isConfigured ? "CONFIGURED" : "SETUP REQUIRED"}
-                  </Text>
-                </View>
+            {/* Status and Actions */}
+            <View style={styles.deviceFooter}>
+              <View
+                style={[
+                  styles.statusBadge,
+                  normalizedDevice.isConfigured ? styles.configuredBadge : styles.unconfiguredBadge,
+                  !isOnline && styles.statusBadgeOffline,
+                ]}
+              >
+                <Text style={styles.statusBadgeText}>
+                  {normalizedDevice.isConfigured ? "CONFIGURED" : "SETUP REQUIRED"}
+                </Text>
               </View>
 
               {!isOnline && (
-                <View style={styles.offlineMessage}>
-                  <Text style={styles.offlineMessageText}>
-                    Device offline - last seen {getTimeSinceLastSeen(normalizedDevice.lastSeen)}
-                  </Text>
-                </View>
+                <Text style={styles.offlineText}>Offline - {getTimeSinceLastSeen(normalizedDevice.lastSeen)}</Text>
               )}
             </View>
           </View>
-
-          {showWeightData && normalizedDevice.isConfigured && (
-            <View style={[styles.weightSection, { paddingLeft: contentPadding }]}>
-              <View style={styles.weightHeader}>
-                <Text style={styles.weightSectionTitle}>
-                  {normalizedDevice.weightBroadcastEnabled === false
-                    ? "Weight Data (Broadcast Disabled)"
-                    : "Weight Data"}
-                </Text>
-              </View>
-
-              <View style={styles.primaryWeightContainer}>
-                {gvw !== undefined && gvw !== null && (
-                  <View style={styles.primaryWeightCard}>
-                    <View style={styles.primaryWeightHeader}>
-                      <Text style={styles.primaryWeightLabel}>GVW</Text>
-                      <Text style={styles.primaryWeightSubLabel}>Gross Vehicle Weight</Text>
-                    </View>
-                    <View style={styles.primaryWeightValueContainer}>
-                      <Text style={[styles.primaryWeightValue, { color: getWeightStatusColor(gvw) }]}>
-                        {gvw.toLocaleString()}
-                      </Text>
-                      <Text style={styles.primaryWeightUnit}>kg</Text>
-                    </View>
-                  </View>
-                )}
-
-                {gcw !== undefined && gcw !== null && (
-                  <View style={styles.primaryWeightCard}>
-                    <View style={styles.primaryWeightHeader}>
-                      <Text style={styles.primaryWeightLabel}>GCW</Text>
-                      <Text style={styles.primaryWeightSubLabel}>Gross Combined Weight</Text>
-                    </View>
-                    <View style={styles.primaryWeightValueContainer}>
-                      <Text style={[styles.primaryWeightValue, { color: getWeightStatusColor(gcw) }]}>
-                        {gcw.toLocaleString()}
-                      </Text>
-                      <Text style={styles.primaryWeightUnit}>kg</Text>
-                    </View>
-                  </View>
-                )}
-              </View>
-            </View>
-          )}
-
-          {isOnline &&
-            normalizedDevice.isConfigured &&
-            normalizedDevice.axleGroups &&
-            Array.isArray(normalizedDevice.axleGroups) &&
-            normalizedDevice.axleGroups.length > 0 && (
-              <View style={[styles.axleSection, { paddingLeft: contentPadding }]}>
-                {(() => {
-                  const configuredAxleGroups = normalizedDevice.axleGroups.filter(
-                    (axleGroup: any) =>
-                      axleGroup &&
-                      axleGroup.name &&
-                      typeof axleGroup.name === "string" &&
-                      axleGroup.name.trim() &&
-                      !axleGroup.name.match(/^Axle \d+$/i) &&
-                      !axleGroup.name.match(/^axle #\d*$/i),
-                  )
-
-                  if (configuredAxleGroups.length === 0) {
-                    return null
-                  }
-
-                  return (
-                    <>
-                      <Text style={styles.axleSectionTitle}>
-                        {normalizedDevice.weightBroadcastEnabled === false
-                          ? `Axle Weights (${configuredAxleGroups.length}) - Broadcast Disabled`
-                          : `Axle Weights (${configuredAxleGroups.length})`}
-                      </Text>
-                      <View style={styles.axleGrid}>
-                        {configuredAxleGroups.slice(0, 4).map((axleGroup: any, index: number) => {
-                          const axleName = axleGroup.name?.trim().toUpperCase() || `Axle ${index + 1}`
-                          const axleWeight =
-                            typeof axleGroup.weight === "number" && !isNaN(axleGroup.weight) ? axleGroup.weight : 0
-                          const axleQuality =
-                            typeof axleGroup.weightQuality === "number" && !isNaN(axleGroup.weightQuality)
-                              ? axleGroup.weightQuality
-                              : 0
-
-                          return (
-                            <View key={`${normalizedDevice.id}-axle-${index}`} style={styles.axleItem}>
-                              <Text style={styles.axleName}>{axleName}</Text>
-                              <Text style={styles.axleWeight}>
-                                {axleWeight > 0 ? `${axleWeight.toLocaleString()}` : "0"}
-                              </Text>
-                              <View style={[styles.qualityDot, { backgroundColor: getQualityColor(axleQuality) }]} />
-                            </View>
-                          )
-                        })}
-                        {configuredAxleGroups.length > 4 && (
-                          <View style={styles.axleItem}>
-                            <Text style={styles.axleMore}>+{configuredAxleGroups.length - 4} more</Text>
-                          </View>
-                        )}
-                      </View>
-                    </>
-                  )
-                })()}
-              </View>
-            )}
         </TouchableOpacity>
       )
     },
@@ -873,7 +899,7 @@ const ScanScreen = () => {
               placeholder="Search devices..."
               placeholderTextColor="#6A7283"
               value={searchQuery}
-              onChangeText={setSearchQuery}
+              onChangeText={debouncedSetSearchQuery}
             />
             {searchQuery.length > 0 && (
               <TouchableOpacity onPress={() => setSearchQuery("")} style={styles.clearButton}>
@@ -920,15 +946,10 @@ const ScanScreen = () => {
         ]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         showsVerticalScrollIndicator={false}
-        removeClippedSubviews={true}
+        removeClippedSubviews={false}
         maxToRenderPerBatch={10}
         windowSize={10}
         initialNumToRender={5}
-        getItemLayout={(data, index) => ({
-          length: 200,
-          offset: 200 * index,
-          index,
-        })}
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
             <Text style={styles.emptyTitle}>No devices found</Text>
