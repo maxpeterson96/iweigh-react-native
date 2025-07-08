@@ -7,7 +7,7 @@ const FilterOption = ({ active, label, onPress }: { active: boolean; label: stri
     <Text style={[{ fontSize: 18, marginRight: 12 }, active && { color: "#1D4185", fontWeight: "bold" }]}> 
       {active ? "✓" : "○"}
     </Text>
-    <Text style={{ fontSize: 16 }}>{label}</Text>
+    <Text style={{ color: "#1D4185", fontSize: 16 }}>{label}</Text>
   </TouchableOpacity>
 )
 
