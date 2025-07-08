@@ -11,6 +11,8 @@ import {
   ActivityIndicator,
   TextInput,
   Dimensions,
+  Modal,
+  Platform,
 } from "react-native"
 import { useNavigation, useFocusEffect } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
@@ -25,6 +27,44 @@ type ScanScreenNavigationProp = StackNavigationProp<RootStackParamList, "Scan">
 
 const { width: screenWidth } = Dimensions.get("window")
 const isSmallScreen = screenWidth < 600
+
+const BottomSheet = ({ visible, onClose, children }: any) => {
+  const insets = useSafeAreaInsets()
+  return (
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+      <TouchableOpacity
+        style={{
+          flex: 1,
+          backgroundColor: "rgba(0,0,0,0.3)",
+        }}
+        activeOpacity={1}
+        onPress={onClose}
+      />
+      <View
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: "#fff",
+          borderTopLeftRadius: 16,
+          borderTopRightRadius: 16,
+          paddingBottom: insets.bottom + 16,
+          paddingHorizontal: 24,
+          paddingTop: 16,
+          minHeight: 400,
+          shadowColor: "#000",
+          shadowOffset: { width: 0, height: -2 },
+          shadowOpacity: 0.2,
+          shadowRadius: 8,
+          elevation: 10,
+        }}
+      >
+        {children}
+      </View>
+    </Modal>
+  )
+}
 
 const ScanScreen = () => {
   const navigation = useNavigation<ScanScreenNavigationProp>()
@@ -43,6 +83,9 @@ const ScanScreen = () => {
     tractor: false,
     configured: false,
     unconfigured: false,
+    iWeigh: false,
+    iWeighFsk: false,
+    quickWeigh: false,
   })
   const [showFilterModal, setShowFilterModal] = useState(false)
   const [isRestarting, setIsRestarting] = useState(false)
@@ -532,7 +575,14 @@ const ScanScreen = () => {
         (device.isConfigured && filterOptions.configured) ||
         (!device.isConfigured && filterOptions.unconfigured)
 
-      return matchesSearch && deviceTypeMatch && configMatch
+      const hasProductTypeFilter = filterOptions.iWeigh || filterOptions.iWeighFsk || filterOptions.quickWeigh
+      const productTypeMatch =
+        !hasProductTypeFilter ||
+        (filterOptions.iWeigh && device.deviceType !== "QuickWeigh" && !device.supportsFsk) ||
+        (filterOptions.iWeighFsk && device.supportsFsk === true) ||
+        (filterOptions.quickWeigh && device.deviceType === "QuickWeigh")
+
+      return matchesSearch && deviceTypeMatch && configMatch && productTypeMatch
     })
 
     const sortedDevices = getStableSortedDevices(filtered)
@@ -752,14 +802,14 @@ const ScanScreen = () => {
         >
           {/* Left Ribbon */}
           <View style={[styles.deviceRibbon, { width: ribbonWidth }]}>
-  <Text style={[styles.ribbonText, styles.ribbonBrand]}>
-    {showFskRibbon
-      ? `iWeigh® FSK ${scaleType.toUpperCase() || ""}`
-      : normalizedDevice.deviceType === "QuickWeigh"
-        ? `QuickWeigh®`
-        : `iWeigh® ${scaleType.toUpperCase() || ""}`}
-  </Text>
-</View>
+            <Text style={[styles.ribbonText, styles.ribbonBrand]}>
+              {showFskRibbon
+                ? `iWeigh® FSK ${scaleType.toUpperCase() || ""}`
+                : normalizedDevice.deviceType === "QuickWeigh"
+                  ? `QuickWeigh®`
+                  : `iWeigh® ${scaleType.toUpperCase() || ""}`}
+            </Text>
+          </View>
 
           {/* Main Content */}
           <View style={[styles.deviceContent, { paddingLeft: ribbonWidth + 16 }]}>
@@ -965,80 +1015,117 @@ const ScanScreen = () => {
       />
 
       {showFilterModal && (
-        <View style={styles.modalOverlay}>
-          <View style={styles.filterModal}>
-            <Text style={styles.filterModalTitle}>Filter Devices</Text>
+        <BottomSheet visible={showFilterModal} onClose={() => setShowFilterModal(false)}>
+          <Text style={styles.filterModalTitle}>Filter Devices</Text>
 
-            <Text style={styles.filterSectionTitle}>Device Type</Text>
-            <TouchableOpacity
-              style={styles.filterOption}
-              onPress={() => setFilterOptions((prev) => ({ ...prev, truck: false, trailer: false, tractor: false }))}
+          <Text style={styles.filterSectionTitle}>Device Type</Text>
+          <TouchableOpacity
+            style={styles.filterOption}
+            onPress={() => setFilterOptions((prev) => ({ ...prev, truck: false, trailer: false, tractor: false }))}
+          >
+            <Text
+              style={[
+                styles.filterCheckbox,
+                !filterOptions.truck &&
+                  !filterOptions.trailer &&
+                  !filterOptions.tractor &&
+                  styles.filterCheckboxActive,
+              ]}
             >
-              <Text
-                style={[
-                  styles.filterCheckbox,
-                  !filterOptions.truck &&
-                    !filterOptions.trailer &&
-                    !filterOptions.tractor &&
-                    styles.filterCheckboxActive,
-                ]}
-              >
-                {!filterOptions.truck && !filterOptions.trailer && !filterOptions.tractor ? "✓" : "○"}
-              </Text>
-              <Text style={styles.filterOptionText}>ALL</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.filterOption} onPress={() => toggleFilter("truck")}>
-              <Text style={[styles.filterCheckbox, filterOptions.truck && styles.filterCheckboxActive]}>
-                {filterOptions.truck ? "✓" : "○"}
-              </Text>
-              <Text style={styles.filterOptionText}>TRUCK</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.filterOption} onPress={() => toggleFilter("trailer")}>
-              <Text style={[styles.filterCheckbox, filterOptions.trailer && styles.filterCheckboxActive]}>
-                {filterOptions.trailer ? "✓" : "○"}
-              </Text>
-              <Text style={styles.filterOptionText}>TRAILER</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.filterOption} onPress={() => toggleFilter("tractor")}>
-              <Text style={[styles.filterCheckbox, filterOptions.tractor && styles.filterCheckboxActive]}>
-                {filterOptions.tractor ? "✓" : "○"}
-              </Text>
-              <Text style={styles.filterOptionText}>TRACTOR</Text>
-            </TouchableOpacity>
+              {!filterOptions.truck && !filterOptions.trailer && !filterOptions.tractor ? "✓" : "○"}
+            </Text>
+            <Text style={styles.filterOptionText}>ALL</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.filterOption} onPress={() => toggleFilter("truck")}>
+            <Text style={[styles.filterCheckbox, filterOptions.truck && styles.filterCheckboxActive]}>
+              {filterOptions.truck ? "✓" : "○"}
+            </Text>
+            <Text style={styles.filterOptionText}>TRUCK</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.filterOption} onPress={() => toggleFilter("trailer")}>
+            <Text style={[styles.filterCheckbox, filterOptions.trailer && styles.filterCheckboxActive]}>
+              {filterOptions.trailer ? "✓" : "○"}
+            </Text>
+            <Text style={styles.filterOptionText}>TRAILER</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.filterOption} onPress={() => toggleFilter("tractor")}>
+            <Text style={[styles.filterCheckbox, filterOptions.tractor && styles.filterCheckboxActive]}>
+              {filterOptions.tractor ? "✓" : "○"}
+            </Text>
+            <Text style={styles.filterOptionText}>TRACTOR</Text>
+          </TouchableOpacity>
 
-            <Text style={styles.filterSectionTitle}>Configuration</Text>
-            <TouchableOpacity
-              style={styles.filterOption}
-              onPress={() => setFilterOptions((prev) => ({ ...prev, configured: false, unconfigured: false }))}
+          <Text style={styles.filterSectionTitle}>Configuration</Text>
+          <TouchableOpacity
+            style={styles.filterOption}
+            onPress={() => setFilterOptions((prev) => ({ ...prev, configured: false, unconfigured: false }))}
+          >
+            <Text
+              style={[
+                styles.filterCheckbox,
+                !filterOptions.configured && !filterOptions.unconfigured && styles.filterCheckboxActive,
+              ]}
             >
-              <Text
-                style={[
-                  styles.filterCheckbox,
-                  !filterOptions.configured && !filterOptions.unconfigured && styles.filterCheckboxActive,
-                ]}
-              >
-                {!filterOptions.configured && !filterOptions.unconfigured ? "✓" : "○"}
-              </Text>
-              <Text style={styles.filterOptionText}>ALL</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.filterOption} onPress={() => toggleFilter("configured")}>
-              <Text style={[styles.filterCheckbox, filterOptions.configured && styles.filterCheckboxActive]}>
-                {filterOptions.configured ? "✓" : "○"}
-              </Text>
-              <Text style={styles.filterOptionText}>CONFIGURED</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.filterOption} onPress={() => toggleFilter("unconfigured")}>
-              <Text style={[styles.filterCheckbox, filterOptions.unconfigured && styles.filterCheckboxActive]}>
-                {filterOptions.unconfigured ? "✓" : "○"}
-              </Text>
-              <Text style={styles.filterOptionText}>UNCONFIGURED</Text>
-            </TouchableOpacity>
+              {!filterOptions.configured && !filterOptions.unconfigured ? "✓" : "○"}
+            </Text>
+            <Text style={styles.filterOptionText}>ALL</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.filterOption} onPress={() => toggleFilter("configured")}>
+            <Text style={[styles.filterCheckbox, filterOptions.configured && styles.filterCheckboxActive]}>
+              {filterOptions.configured ? "✓" : "○"}
+            </Text>
+            <Text style={styles.filterOptionText}>CONFIGURED</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.filterOption} onPress={() => toggleFilter("unconfigured")}>
+            <Text style={[styles.filterCheckbox, filterOptions.unconfigured && styles.filterCheckboxActive]}>
+              {filterOptions.unconfigured ? "✓" : "○"}
+            </Text>
+            <Text style={styles.filterOptionText}>UNCONFIGURED</Text>
+          </TouchableOpacity>
 
-            <TouchableOpacity style={styles.filterCloseButton} onPress={() => setShowFilterModal(false)}>
-              <Text style={styles.filterCloseText}>Done</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
+          <Text style={styles.filterSectionTitle}>Product Type</Text>
+          <TouchableOpacity
+            style={styles.filterOption}
+            onPress={() =>
+              setFilterOptions((prev) => ({ ...prev, iWeigh: false, iWeighFsk: false, quickWeigh: false }))
+            }
+          >
+            <Text
+              style={[
+                styles.filterCheckbox,
+                !filterOptions.iWeigh &&
+                  !filterOptions.iWeighFsk &&
+                  !filterOptions.quickWeigh &&
+                  styles.filterCheckboxActive,
+              ]}
+            >
+              {!filterOptions.iWeigh && !filterOptions.iWeighFsk && !filterOptions.quickWeigh ? "✓" : "○"}
+            </Text>
+            <Text style={styles.filterOptionText}>ALL</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.filterOption} onPress={() => toggleFilter("iWeigh")}>
+            <Text style={[styles.filterCheckbox, filterOptions.iWeigh && styles.filterCheckboxActive]}>
+              {filterOptions.iWeigh ? "✓" : "○"}
+            </Text>
+            <Text style={styles.filterOptionText}>iWEIGH</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.filterOption} onPress={() => toggleFilter("iWeighFsk")}>
+            <Text style={[styles.filterCheckbox, filterOptions.iWeighFsk && styles.filterCheckboxActive]}>
+              {filterOptions.iWeighFsk ? "✓" : "○"}
+            </Text>
+            <Text style={styles.filterOptionText}>iWEIGH FSK</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.filterOption} onPress={() => toggleFilter("quickWeigh")}>
+            <Text style={[styles.filterCheckbox, filterOptions.quickWeigh && styles.filterCheckboxActive]}>
+              {filterOptions.quickWeigh ? "✓" : "○"}
+            </Text>
+            <Text style={styles.filterOptionText}>QUICKWEIGH</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.filterCloseButton} onPress={() => setShowFilterModal(false)}>
+            <Text style={styles.filterCloseText}>Done</Text>
+          </TouchableOpacity>
+        </BottomSheet>
       )}
 
       <TouchableOpacity
