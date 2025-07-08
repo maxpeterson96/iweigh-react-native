@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { styles } from "./styles/SensorSetupStyle"
 import AppModal from "../components/AppModal"
 import ModalOption from "../components/ModalOption"
+import AxleGroupCard from "../components/AxleGroupCard"
 
 // SensorSetupScreen: Configure sensors and axle groups for a device
 // Imports and setup
@@ -744,32 +745,14 @@ const SensorSetupScreen = () => {
               {setupData.axleGroups
                 .sort((a, b) => a.groupNumber - b.groupNumber)
                 .map((axleGroup: AxleGroupConfig) => (
-                  <View key={axleGroup.groupNumber} style={styles.axleGroupCard}>
-                    <View style={styles.axleGroupHeader}>
-                      <View style={styles.axleGroupInfo}>
-                        <Text style={styles.axleGroupTitle}>Axle Group {axleGroup.groupNumber}</Text>
-                        <Text style={styles.axleGroupName}>{axleGroup.name}</Text>
-                      </View>
-                      <View style={styles.axleGroupActions}>
-                        <TouchableOpacity style={styles.editButton} onPress={() => editAxleGroup(axleGroup)}>
-                          <Text style={styles.editButtonText}>Edit</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          style={styles.removeButton}
-                          onPress={() => removeAxleGroup(axleGroup.groupNumber)}
-                        >
-                          <Text style={styles.removeButtonText}>×</Text>
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                    <View style={styles.sensorInfo}>
-                      <Text style={styles.sensorLabel}>Sensors:</Text>
-                      <Text style={styles.sensorText}>{getSensorDisplayText(axleGroup.sensors)}</Text>
-                      <Text style={styles.sensorBitfield}>
-                        (0x{axleGroup.sensorBitfield.toString(16).padStart(2, "0")})
-                      </Text>
-                    </View>
-                  </View>
+                  <AxleGroupCard
+                    key={axleGroup.groupNumber}
+                    axleGroup={axleGroup}
+                    onEdit={() => editAxleGroup(axleGroup)}
+                    onRemove={() => removeAxleGroup(axleGroup.groupNumber)}
+                    getSensorDisplayText={getSensorDisplayText}
+                    styles={styles}
+                  />
                 ))}
               <TouchableOpacity
                 style={[styles.addAxleButton, isAddingAxleGroup && styles.addAxleButtonDisabled]}

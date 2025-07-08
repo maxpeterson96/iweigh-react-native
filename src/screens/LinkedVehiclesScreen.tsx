@@ -20,6 +20,8 @@ import type { RouteProp } from "@react-navigation/native"
 import { styles } from "./styles/LinkedVehiclesStyle"
 import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
+import LinkedVehicleCard from "../components/LinkedVehicleCard"
+import NearbyTrailerCard from "../components/NearbyTrailerCard"
 
 type LinkedVehiclesScreenRouteProp = RouteProp<RootStackParamList, "LinkedVehicles">
 type LinkedVehiclesNavigationProp = StackNavigationProp<RootStackParamList, "LinkedVehicles">
@@ -486,51 +488,13 @@ const LinkedVehiclesScreen = () => {
             ) : (
               <View style={styles.linkedVehiclesContainer}>
                 {linkedVehicles.map((linkedVehicle, index) => (
-                  <View key={`linked-${index}`} style={styles.linkedVehicleCard}>
-                    <View style={styles.linkedVehicleHeader}>
-                      <View style={styles.linkedVehicleInfo}>
-                        <Text style={styles.linkedVehicleName}>
-                          {linkedVehicle.device?.name || `Trailer ${linkedVehicle.serialNumber}`}
-                        </Text>
-                        <Text style={styles.linkedVehicleSerial}>S/N: {linkedVehicle.serialNumber}</Text>
-                      </View>
-                      <View style={styles.linkedVehicleActions}>
-                        <View
-                          style={[
-                            styles.statusBadge,
-                            linkedVehicle.isConnected ? styles.statusOnline : styles.statusOffline,
-                          ]}
-                        >
-                          <Text
-                            style={[styles.statusText, { color: linkedVehicle.isConnected ? "#FFFFFF" : "#FFFFFF" }]}
-                          >
-                            {linkedVehicle.isConnected ? "ONLINE" : "OFFLINE"}
-                          </Text>
-                        </View>
-                        <TouchableOpacity
-                          style={[styles.unlinkButton, isUnlinking && styles.unlinkButtonDisabled]}
-                          onPress={() => handleUnlinkTrailer(linkedVehicle)}
-                          disabled={isUnlinking}
-                        >
-                          {isUnlinking ? (
-                            <ActivityIndicator size="small" color="#FFFFFF" />
-                          ) : (
-                            <Text style={styles.unlinkButtonText}>UNLINK</Text>
-                          )}
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                    {linkedVehicle.device && (
-                      <View style={styles.linkedVehicleDetails}>
-                        <Text style={styles.linkedVehicleType}>{linkedVehicle.device.scaleType.toUpperCase()}</Text>
-                        {linkedVehicle.device.gvw > 0 && (
-                          <Text style={styles.linkedVehicleWeight}>
-                            Weight: {linkedVehicle.device.gvw.toLocaleString()} kg
-                          </Text>
-                        )}
-                      </View>
-                    )}
-                  </View>
+                  <LinkedVehicleCard
+                    key={`linked-${index}`}
+                    linkedVehicle={linkedVehicle}
+                    isUnlinking={isUnlinking}
+                    onUnlink={() => handleUnlinkTrailer(linkedVehicle)}
+                    styles={styles}
+                  />
                 ))}
               </View>
             )}
@@ -554,48 +518,15 @@ const LinkedVehiclesScreen = () => {
             ) : (
               <View style={styles.nearbyTrailersContainer}>
                 {nearbyTrailers.map((trailer, index) => (
-                  <TouchableOpacity
+                  <NearbyTrailerCard
                     key={`nearby-${trailer.id}`}
-                    style={[styles.nearbyTrailerCard, isLinking && styles.nearbyTrailerCardDisabled]}
-                    onPress={() => handleLinkTrailer(trailer)}
-                    disabled={isLinking}
-                  >
-                    <View style={styles.nearbyTrailerHeader}>
-                      <View style={styles.nearbyTrailerInfo}>
-                        <Text style={styles.nearbyTrailerName}>{trailer.name}</Text>
-                        <Text style={styles.nearbyTrailerSerial}>S/N: {trailer.serialNumber}</Text>
-                        <Text style={styles.nearbyTrailerType}>{trailer.scaleType.toUpperCase()}</Text>
-                      </View>
-                      <View style={styles.nearbyTrailerActions}>
-                        <View style={styles.signalBars}>
-                          {getSignalBars(trailer.rssi || -100).map((active, barIndex) => (
-                            <View
-                              key={barIndex}
-                              style={[
-                                styles.signalBar,
-                                { height: (barIndex + 1) * 2 + 3 },
-                                active && { backgroundColor: getSignalColor(trailer.rssi || -100) },
-                              ]}
-                            />
-                          ))}
-                        </View>
-                        <View style={[styles.linkButton, isLinking && styles.linkButtonDisabled]}>
-                          {isLinking ? (
-                            <ActivityIndicator size="small" color="#FFFFFF" />
-                          ) : (
-                            <Text style={styles.linkButtonText}>LINK</Text>
-                          )}
-                        </View>
-                      </View>
-                    </View>
-                    {trailer.gvw > 0 && (
-                      <View style={styles.nearbyTrailerDetails}>
-                        <Text style={styles.nearbyTrailerWeight}>
-                          Current Weight: {trailer.gvw.toLocaleString()} kg
-                        </Text>
-                      </View>
-                    )}
-                  </TouchableOpacity>
+                    trailer={trailer}
+                    isLinking={isLinking}
+                    onLink={() => handleLinkTrailer(trailer)}
+                    getSignalBars={getSignalBars}
+                    getSignalColor={getSignalColor}
+                    styles={styles}
+                  />
                 ))}
               </View>
             )}

@@ -11,6 +11,7 @@ import type { RouteProp } from "@react-navigation/native"
 import { styles } from "./styles/DeviceDetailsStyle"
 import DropdownMenu from "../components/DropdownMenu"
 import { View as RNView } from "react-native"
+import AxleWeightItem from "../components/AxleWeightItem"
 
 type DeviceDetailsScreenRouteProp = RouteProp<RootStackParamList, "DeviceDetails">
 type DeviceDetailsNavigationProp = StackNavigationProp<RootStackParamList, "DeviceDetails">
@@ -298,23 +299,23 @@ const DeviceDetailsScreen = () => {
                     !axleGroup.name.match(/^Axle \d+$/i) &&
                     !axleGroup.name.match(/^axle #\d*$/i),
                 )
-
                 if (configuredAxleGroups.length === 0) {
                   return (
-                    <View style={styles.axleWeightItem}>
-                      <Text style={styles.axleWeightName}>No configured axles</Text>
-                      <Text style={styles.axleWeightValue}>0 kg</Text>
-                    </View>
+                    <AxleWeightItem
+                      name="No configured axles"
+                      value="0 kg"
+                      styles={styles}
+                    />
                   )
                 }
-
                 return configuredAxleGroups.map((axleGroup, index) => (
-                  <View key={`${device.id}-axle-${index}`} style={styles.axleWeightItem}>
-                    <Text style={styles.axleWeightName}>{axleGroup.name}</Text>
-                    <Text style={[styles.axleWeightValue, { color: getWeightStatusColor(axleGroup.weight) }]}>
-                      {axleGroup.weight.toLocaleString()} kg
-                    </Text>
-                  </View>
+                  <AxleWeightItem
+                    key={`${device.id}-axle-${index}`}
+                    name={axleGroup.name}
+                    value={`${axleGroup.weight.toLocaleString()} kg`}
+                    valueColor={getWeightStatusColor(axleGroup.weight)}
+                    styles={styles}
+                  />
                 ))
               })()}
             </View>
@@ -328,10 +329,11 @@ const DeviceDetailsScreen = () => {
               <Text style={styles.axleWeightsTitle}>Axle Weights</Text>
             </View>
             <View style={styles.axleWeightsList}>
-              <View style={styles.axleWeightItem}>
-                <Text style={styles.axleWeightName}>No axle data available</Text>
-                <Text style={styles.axleWeightValue}>0 kg</Text>
-              </View>
+              <AxleWeightItem
+                name="No axle data available"
+                value="0 kg"
+                styles={styles}
+              />
             </View>
           </>
         )}

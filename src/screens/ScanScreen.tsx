@@ -22,6 +22,9 @@ import type { IWeighDevice } from "../types/Device"
 import type { RootStackParamList } from "../../App"
 import { styles } from "./styles/ScanStyle"
 import BottomSheetModal from "../components/BottomSheetModal"
+import FilterOption from "../components/FilterOption"
+import SignalBars from "../components/SignalBars"
+import DeviceCard from "../components/DeviceCard"
 
 // ScanScreen: Main screen for scanning and monitoring BLE devices
 // Imports and setup
@@ -777,15 +780,10 @@ const ScanScreen = () => {
       const rssi = normalizedDevice.rssi || -100
       const isOnline = normalizedDevice.isOnline !== false
       const isFavorite = favoriteDevices.has(normalizedDevice.id)
-
       const hasWeights = hasWeightData(normalizedDevice)
       const showWeightData = isOnline && hasWeights && normalizedDevice.weightBroadcastEnabled !== false
-
       const ribbonWidth = isSmallScreen ? 80 : 100
-
       const showFskRibbon = normalizedDevice.supportsFsk === true
-
-      // Get configured axle groups for display
       const configuredAxleGroups =
         normalizedDevice.axleGroups?.filter(
           (axleGroup: any) =>
@@ -797,130 +795,122 @@ const ScanScreen = () => {
             !axleGroup.name.match(/^axle #\d*$/i),
         ) || []
 
+      // Compose ribbon text
+      const ribbon = showFskRibbon
+        ? `iWeigh® FSK ${scaleType.toUpperCase() || ""}`
+        : normalizedDevice.deviceType === "QuickWeigh"
+        ? `QuickWeigh®`
+        : `iWeigh® ${scaleType.toUpperCase() || ""}`
+
       return (
-        <TouchableOpacity
-          style={[styles.deviceCard, !isOnline && styles.deviceCardOffline, isFavorite && styles.deviceCardFavorite]}
+        <DeviceCard
+          device={normalizedDevice}
+          isFavorite={isFavorite}
+          isOnline={isOnline}
+          ribbon={ribbon}
+          ribbonWidth={ribbonWidth}
           onPress={() => handleDevicePress(normalizedDevice)}
+          onToggleFavorite={(event) => toggleFavorite(normalizedDevice.id, event)}
+          styles={styles}
+          getSignalBars={getSignalBars}
+          getSignalColor={getSignalColor}
+          getWeightStatusColor={getWeightStatusColor}
+          getQualityColor={getQualityColor}
+          getTimeSinceLastSeen={getTimeSinceLastSeen}
         >
-          {/* Left Ribbon */}
-          <View style={[styles.deviceRibbon, { width: ribbonWidth }]}>
-            <Text style={[styles.ribbonText, styles.ribbonBrand]}>
-              {showFskRibbon
-                ? `iWeigh® FSK ${scaleType.toUpperCase() || ""}`
-                : normalizedDevice.deviceType === "QuickWeigh"
-                  ? `QuickWeigh®`
-                  : `iWeigh® ${scaleType.toUpperCase() || ""}`}
-            </Text>
+          {/* Header Row */}
+          <View style={styles.deviceHeader}>
+            <View style={styles.deviceTitleSection}>
+              <Text style={[styles.deviceName, !isOnline && styles.deviceNameOffline]}>
+                {friendlyName || deviceName}
+              </Text>
+              <Text style={[styles.deviceSerial, !isOnline && styles.deviceSerialOffline]}>S/N: {serialNumber}</Text>
+            </View>
+            <View style={styles.deviceHeaderRight}>
+              <SignalBars bars={getSignalBars(rssi)} color={isOnline ? getSignalColor(rssi) : "#6A7283"} />
+              <TouchableOpacity
+                style={styles.favoriteButton}
+                onPress={(event) => toggleFavorite(normalizedDevice.id, event)}
+              >
+                <View style={[styles.favoriteButtonContainer, isFavorite && styles.favoriteButtonContainerActive]}>
+                  <Text style={[styles.favoriteIcon, isFavorite && styles.favoriteIconActive]}>★</Text>
+                </View>
+              </TouchableOpacity>
+            </View>
           </View>
 
-          {/* Main Content */}
-          <View style={[styles.deviceContent, { paddingLeft: ribbonWidth + 16 }]}>
-            {/* Header Row */}
-            <View style={styles.deviceHeader}>
-              <View style={styles.deviceTitleSection}>
-                <Text style={[styles.deviceName, !isOnline && styles.deviceNameOffline]}>
-                  {friendlyName || deviceName}
-                </Text>
-                <Text style={[styles.deviceSerial, !isOnline && styles.deviceSerialOffline]}>S/N: {serialNumber}</Text>
-              </View>
-
-              <View style={styles.deviceHeaderRight}>
-                <View style={styles.signalBars}>
-                  {getSignalBars(rssi).map((active, index) => (
-                    <View
-                      key={index}
-                      style={[
-                        styles.signalBar,
-                        { height: (index + 1) * 2 + 3 },
-                        active && { backgroundColor: isOnline ? getSignalColor(rssi) : "#6A7283" },
-                      ]}
-                    />
-                  ))}
+          {/* Weight Information */}
+          {showWeightData && normalizedDevice.isConfigured && (
+            <View style={styles.weightInfo}>
+              {/* GVW Display */}
+              {gvw !== undefined && gvw !== null && (
+                <View style={styles.gvwSection}>
+                  <Text style={styles.gvwLabel}>GVW: </Text>
+                  <Text style={[styles.gvwValue, { color: getWeightStatusColor(gvw) }]}>
+                    {gvw.toLocaleString()} kg
+                  </Text>
                 </View>
-                <TouchableOpacity
-                  style={styles.favoriteButton}
-                  onPress={(event) => toggleFavorite(normalizedDevice.id, event)}
-                >
-                  <View style={[styles.favoriteButtonContainer, isFavorite && styles.favoriteButtonContainerActive]}>
-                    <Text style={[styles.favoriteIcon, isFavorite && styles.favoriteIconActive]}>★</Text>
-                  </View>
-                </TouchableOpacity>
-              </View>
-            </View>
+              )}
 
-            {/* Weight Information */}
-            {showWeightData && normalizedDevice.isConfigured && (
-              <View style={styles.weightInfo}>
-                {/* GVW Display */}
-                {gvw !== undefined && gvw !== null && (
-                  <View style={styles.gvwSection}>
-                    <Text style={styles.gvwLabel}>GVW: </Text>
-                    <Text style={[styles.gvwValue, { color: getWeightStatusColor(gvw) }]}>
-                      {gvw.toLocaleString()} kg
-                    </Text>
-                  </View>
-                )}
+              {/* GCW Display */}
+              {gcw !== undefined && gcw !== null && (
+                <View style={styles.gcwSection}>
+                  <Text style={styles.gcwLabel}>GCW: </Text>
+                  <Text style={[styles.gcwValue, { color: getWeightStatusColor(gcw) }]}>
+                    {gcw.toLocaleString()} kg
+                  </Text>
+                </View>
+              )}
 
-                {/* GCW Display */}
-                {gcw !== undefined && gcw !== null && (
-                  <View style={styles.gcwSection}>
-                    <Text style={styles.gcwLabel}>GCW: </Text>
-                    <Text style={[styles.gcwValue, { color: getWeightStatusColor(gcw) }]}>
-                      {gcw.toLocaleString()} kg
-                    </Text>
-                  </View>
-                )}
+              {/* Axle Weights */}
+              {configuredAxleGroups.length > 0 && (
+                <View style={styles.axleWeights}>
+                  {configuredAxleGroups.slice(0, 3).map((axleGroup: any, index: number) => {
+                    const axleName = axleGroup.name?.trim() || `Axle ${index + 1}`
+                    const axleWeight =
+                      typeof axleGroup.weight === "number" && !isNaN(axleGroup.weight) ? axleGroup.weight : 0
+                    const axleQuality =
+                      typeof axleGroup.weightQuality === "number" && !isNaN(axleGroup.weightQuality)
+                        ? axleGroup.weightQuality
+                        : 0
 
-                {/* Axle Weights */}
-                {configuredAxleGroups.length > 0 && (
-                  <View style={styles.axleWeights}>
-                    {configuredAxleGroups.slice(0, 3).map((axleGroup: any, index: number) => {
-                      const axleName = axleGroup.name?.trim() || `Axle ${index + 1}`
-                      const axleWeight =
-                        typeof axleGroup.weight === "number" && !isNaN(axleGroup.weight) ? axleGroup.weight : 0
-                      const axleQuality =
-                        typeof axleGroup.weightQuality === "number" && !isNaN(axleGroup.weightQuality)
-                          ? axleGroup.weightQuality
-                          : 0
-
-                      return (
-                        <View key={`${normalizedDevice.id}-axle-${index}`} style={styles.axleWeightItem}>
-                          <Text style={styles.axleWeightLabel}>{axleName}: </Text>
-                          <Text style={styles.axleWeightValue}>
-                            {axleWeight > 0 ? `${axleWeight.toLocaleString()} kg` : "0 kg"}
-                          </Text>
-                          <View style={[styles.qualityIndicator, { backgroundColor: getQualityColor(axleQuality) }]} />
-                        </View>
-                      )
-                    })}
-                    {configuredAxleGroups.length > 3 && (
-                      <Text style={styles.moreAxlesText}>+{configuredAxleGroups.length - 3} more</Text>
-                    )}
-                  </View>
-                )}
-              </View>
-            )}
-
-            {/* Status and Actions */}
-            <View style={styles.deviceFooter}>
-              <View
-                style={[
-                  styles.statusBadge,
-                  normalizedDevice.isConfigured ? styles.configuredBadge : styles.unconfiguredBadge,
-                  !isOnline && styles.statusBadgeOffline,
-                ]}
-              >
-                <Text style={styles.statusBadgeText}>
-                  {normalizedDevice.isConfigured ? "CONFIGURED" : "SETUP REQUIRED"}
-                </Text>
-              </View>
-
-              {!isOnline && (
-                <Text style={styles.offlineText}>Offline - {getTimeSinceLastSeen(normalizedDevice.lastSeen)}</Text>
+                    return (
+                      <View key={`${normalizedDevice.id}-axle-${index}`} style={styles.axleWeightItem}>
+                        <Text style={styles.axleWeightLabel}>{axleName}: </Text>
+                        <Text style={styles.axleWeightValue}>
+                          {axleWeight > 0 ? `${axleWeight.toLocaleString()} kg` : "0 kg"}
+                        </Text>
+                        <View style={[styles.qualityIndicator, { backgroundColor: getQualityColor(axleQuality) }]} />
+                      </View>
+                    )
+                  })}
+                  {configuredAxleGroups.length > 3 && (
+                    <Text style={styles.moreAxlesText}>+{configuredAxleGroups.length - 3} more</Text>
+                  )}
+                </View>
               )}
             </View>
+          )}
+
+          {/* Status and Actions */}
+          <View style={styles.deviceFooter}>
+            <View
+              style={[
+                styles.statusBadge,
+                normalizedDevice.isConfigured ? styles.configuredBadge : styles.unconfiguredBadge,
+                !isOnline && styles.statusBadgeOffline,
+              ]}
+            >
+              <Text style={styles.statusBadgeText}>
+                {normalizedDevice.isConfigured ? "CONFIGURED" : "SETUP REQUIRED"}
+              </Text>
+            </View>
+
+            {!isOnline && (
+              <Text style={styles.offlineText}>Offline - {getTimeSinceLastSeen(normalizedDevice.lastSeen)}</Text>
+            )}
           </View>
-        </TouchableOpacity>
+        </DeviceCard>
       )
     },
     [
@@ -1019,111 +1009,64 @@ const ScanScreen = () => {
       {showFilterModal && (
         <BottomSheet visible={showFilterModal} onClose={() => setShowFilterModal(false)}>
           <Text style={styles.filterModalTitle}>Filter Devices</Text>
-
           <Text style={styles.filterSectionTitle}>Device Type</Text>
-          <TouchableOpacity
-            style={styles.filterOption}
+          <FilterOption
+            active={!filterOptions.truck && !filterOptions.trailer && !filterOptions.tractor}
+            label="ALL"
             onPress={() => setFilterOptions((prev) => ({ ...prev, truck: false, trailer: false, tractor: false }))}
-          >
-            <Text
-              style={[
-                styles.filterCheckbox,
-                !filterOptions.truck &&
-                  !filterOptions.trailer &&
-                  !filterOptions.tractor &&
-                  styles.filterCheckboxActive,
-              ]}
-            >
-              {!filterOptions.truck && !filterOptions.trailer && !filterOptions.tractor ? "✓" : "○"}
-            </Text>
-            <Text style={styles.filterOptionText}>ALL</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.filterOption} onPress={() => toggleFilter("truck")}>
-            <Text style={[styles.filterCheckbox, filterOptions.truck && styles.filterCheckboxActive]}>
-              {filterOptions.truck ? "✓" : "○"}
-            </Text>
-            <Text style={styles.filterOptionText}>TRUCK</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.filterOption} onPress={() => toggleFilter("trailer")}>
-            <Text style={[styles.filterCheckbox, filterOptions.trailer && styles.filterCheckboxActive]}>
-              {filterOptions.trailer ? "✓" : "○"}
-            </Text>
-            <Text style={styles.filterOptionText}>TRAILER</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.filterOption} onPress={() => toggleFilter("tractor")}>
-            <Text style={[styles.filterCheckbox, filterOptions.tractor && styles.filterCheckboxActive]}>
-              {filterOptions.tractor ? "✓" : "○"}
-            </Text>
-            <Text style={styles.filterOptionText}>TRACTOR</Text>
-          </TouchableOpacity>
-
+          />
+          <FilterOption
+            active={filterOptions.truck}
+            label="TRUCK"
+            onPress={() => toggleFilter("truck")}
+          />
+          <FilterOption
+            active={filterOptions.trailer}
+            label="TRAILER"
+            onPress={() => toggleFilter("trailer")}
+          />
+          <FilterOption
+            active={filterOptions.tractor}
+            label="TRACTOR"
+            onPress={() => toggleFilter("tractor")}
+          />
           <Text style={styles.filterSectionTitle}>Configuration</Text>
-          <TouchableOpacity
-            style={styles.filterOption}
+          <FilterOption
+            active={!filterOptions.configured && !filterOptions.unconfigured}
+            label="ALL"
             onPress={() => setFilterOptions((prev) => ({ ...prev, configured: false, unconfigured: false }))}
-          >
-            <Text
-              style={[
-                styles.filterCheckbox,
-                !filterOptions.configured && !filterOptions.unconfigured && styles.filterCheckboxActive,
-              ]}
-            >
-              {!filterOptions.configured && !filterOptions.unconfigured ? "✓" : "○"}
-            </Text>
-            <Text style={styles.filterOptionText}>ALL</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.filterOption} onPress={() => toggleFilter("configured")}>
-            <Text style={[styles.filterCheckbox, filterOptions.configured && styles.filterCheckboxActive]}>
-              {filterOptions.configured ? "✓" : "○"}
-            </Text>
-            <Text style={styles.filterOptionText}>CONFIGURED</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.filterOption} onPress={() => toggleFilter("unconfigured")}>
-            <Text style={[styles.filterCheckbox, filterOptions.unconfigured && styles.filterCheckboxActive]}>
-              {filterOptions.unconfigured ? "✓" : "○"}
-            </Text>
-            <Text style={styles.filterOptionText}>UNCONFIGURED</Text>
-          </TouchableOpacity>
-
+          />
+          <FilterOption
+            active={filterOptions.configured}
+            label="CONFIGURED"
+            onPress={() => toggleFilter("configured")}
+          />
+          <FilterOption
+            active={filterOptions.unconfigured}
+            label="UNCONFIGURED"
+            onPress={() => toggleFilter("unconfigured")}
+          />
           <Text style={styles.filterSectionTitle}>Product Type</Text>
-          <TouchableOpacity
-            style={styles.filterOption}
-            onPress={() =>
-              setFilterOptions((prev) => ({ ...prev, iWeigh: false, iWeighFsk: false, quickWeigh: false }))
-            }
-          >
-            <Text
-              style={[
-                styles.filterCheckbox,
-                !filterOptions.iWeigh &&
-                  !filterOptions.iWeighFsk &&
-                  !filterOptions.quickWeigh &&
-                  styles.filterCheckboxActive,
-              ]}
-            >
-              {!filterOptions.iWeigh && !filterOptions.iWeighFsk && !filterOptions.quickWeigh ? "✓" : "○"}
-            </Text>
-            <Text style={styles.filterOptionText}>ALL</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.filterOption} onPress={() => toggleFilter("iWeigh")}>
-            <Text style={[styles.filterCheckbox, filterOptions.iWeigh && styles.filterCheckboxActive]}>
-              {filterOptions.iWeigh ? "✓" : "○"}
-            </Text>
-            <Text style={styles.filterOptionText}>iWEIGH</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.filterOption} onPress={() => toggleFilter("iWeighFsk")}>
-            <Text style={[styles.filterCheckbox, filterOptions.iWeighFsk && styles.filterCheckboxActive]}>
-              {filterOptions.iWeighFsk ? "✓" : "○"}
-            </Text>
-            <Text style={styles.filterOptionText}>iWEIGH FSK</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.filterOption} onPress={() => toggleFilter("quickWeigh")}>
-            <Text style={[styles.filterCheckbox, filterOptions.quickWeigh && styles.filterCheckboxActive]}>
-              {filterOptions.quickWeigh ? "✓" : "○"}
-            </Text>
-            <Text style={styles.filterOptionText}>QUICKWEIGH</Text>
-          </TouchableOpacity>
-
+          <FilterOption
+            active={!filterOptions.iWeigh && !filterOptions.iWeighFsk && !filterOptions.quickWeigh}
+            label="ALL"
+            onPress={() => setFilterOptions((prev) => ({ ...prev, iWeigh: false, iWeighFsk: false, quickWeigh: false }))}
+          />
+          <FilterOption
+            active={filterOptions.iWeigh}
+            label="iWEIGH"
+            onPress={() => toggleFilter("iWeigh")}
+          />
+          <FilterOption
+            active={filterOptions.iWeighFsk}
+            label="iWEIGH FSK"
+            onPress={() => toggleFilter("iWeighFsk")}
+          />
+          <FilterOption
+            active={filterOptions.quickWeigh}
+            label="QUICKWEIGH"
+            onPress={() => toggleFilter("quickWeigh")}
+          />
           <TouchableOpacity style={styles.filterCloseButton} onPress={() => setShowFilterModal(false)}>
             <Text style={styles.filterCloseText}>Done</Text>
           </TouchableOpacity>

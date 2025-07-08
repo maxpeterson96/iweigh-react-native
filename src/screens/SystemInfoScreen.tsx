@@ -15,6 +15,8 @@ import AppModal from "../components/AppModal"
 import ModalActions from "../components/ModalActions"
 import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
+import InfoRow from "../components/InfoRow"
+import SensorCard from "../components/SensorCard"
 
 type SystemInfoScreenRouteProp = RouteProp<RootStackParamList, "SystemInfo">
 type SystemInfoNavigationProp = StackNavigationProp<RootStackParamList, "SystemInfo">
@@ -319,60 +321,43 @@ const SystemInfoScreen = () => {
             <View style={styles.infoCard}>
               <Text style={styles.cardTitle}>Device Information</Text>
 
-              <View style={styles.infoRow}>
-                <Text style={styles.infoLabel}>Device Name</Text>
-                <Text style={styles.infoValue}>{device.name}</Text>
-              </View>
-
-              <View style={styles.infoRow}>
-                <Text style={styles.infoLabel}>Serial Number</Text>
-                <Text style={styles.infoValue}>{device.serialNumber}</Text>
-              </View>
-
-              <View style={styles.infoRow}>
-                <Text style={styles.infoLabel}>Scale Type</Text>
-                <Text style={styles.infoValue}>{device.scaleType.toUpperCase()}</Text>
-              </View>
-
+              <InfoRow label="Device Name" value={device.name} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
+              <InfoRow label="Serial Number" value={device.serialNumber} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
+              <InfoRow label="Scale Type" value={device.scaleType.toUpperCase()} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               {deviceDetails?.firmwareVersion && (
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Firmware Version</Text>
-                  <Text style={styles.infoValue}>{deviceDetails.firmwareVersion}</Text>
-                </View>
+                <InfoRow label="Firmware Version" value={deviceDetails.firmwareVersion} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               )}
-
               {(deviceDetails?.vin || device.vin) && (
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>VIN</Text>
-                  <Text style={styles.infoValue}>{deviceDetails?.vin || device.vin}</Text>
-                </View>
+                <InfoRow label="VIN" value={deviceDetails?.vin || device.vin} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               )}
-
               {device.friendlyName && (
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Asset ID</Text>
-                  <Text style={styles.infoValue}>{device.friendlyName}</Text>
-                </View>
+                <InfoRow label="Asset ID" value={device.friendlyName} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               )}
-
-              <View style={styles.infoRow}>
-                <Text style={styles.infoLabel}>Configuration Status</Text>
-                <View style={styles.statusBadgeContainer}>
-                  <View
-                    style={[
-                      styles.statusBadge,
-                      device.isConfigured ? styles.configuredBadge : styles.unconfiguredBadge,
-                    ]}
-                  >
-                    <Text style={styles.statusBadgeText}>{device.isConfigured ? "CONFIGURED" : "SETUP REQUIRED"}</Text>
+              <InfoRow
+                label="Configuration Status"
+                value={
+                  <View style={styles.statusBadgeContainer}>
+                    <View
+                      style={[
+                        styles.statusBadge,
+                        device.isConfigured ? styles.configuredBadge : styles.unconfiguredBadge,
+                      ]}
+                    >
+                      <Text style={styles.statusBadgeText}>{device.isConfigured ? "CONFIGURED" : "SETUP REQUIRED"}</Text>
+                    </View>
                   </View>
-                </View>
-              </View>
-
-              <View style={styles.infoRow}>
-                <Text style={styles.infoLabel}>Weight Broadcast</Text>
-                <Text style={styles.infoValue}>{device.weightBroadcastEnabled === false ? "Disabled" : "Enabled"}</Text>
-              </View>
+                }
+                rowStyle={styles.infoRow}
+                labelStyle={styles.infoLabel}
+                valueStyle={styles.infoValue}
+              />
+              <InfoRow
+                label="Weight Broadcast"
+                value={device.weightBroadcastEnabled === false ? "Disabled" : "Enabled"}
+                rowStyle={styles.infoRow}
+                labelStyle={styles.infoLabel}
+                valueStyle={styles.infoValue}
+              />
             </View>
 
             <View style={styles.infoCard}>
@@ -392,23 +377,13 @@ const SystemInfoScreen = () => {
                   </Text>
 
                   {sensorInfo.map((sensor) => (
-                    <View key={sensor.groupNumber} style={styles.sensorCard}>
-                      <View style={styles.sensorHeader}>
-                        <Text style={styles.sensorTitle}>Group {sensor.groupNumber}</Text>
-                        <Text style={styles.sensorName}>{sensor.name}</Text>
-                      </View>
-
-                      <View style={styles.sensorDetails}>
-                        <Text style={styles.sensorLabel}>Sensors:</Text>
-                        <View style={styles.sensorList}>
-                          {sensor.sensors.map((sensorName, index) => (
-                            <View key={index} style={styles.sensorChip}>
-                              <Text style={styles.sensorChipText}>{sensorName}</Text>
-                            </View>
-                          ))}
-                        </View>
-                      </View>
-                    </View>
+                    <SensorCard
+                      key={sensor.groupNumber}
+                      groupNumber={sensor.groupNumber}
+                      name={sensor.name}
+                      sensors={sensor.sensors}
+                      styles={styles}
+                    />
                   ))}
                 </>
               )}

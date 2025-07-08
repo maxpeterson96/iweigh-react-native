@@ -24,6 +24,9 @@ import AppModal from "../components/AppModal"
 import ModalOption from "../components/ModalOption"
 import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
+import SettingInput from "../components/SettingInput"
+import SettingSwitch from "../components/SettingSwitch"
+import SettingSelect from "../components/SettingSelect"
 
 type SettingsScreenRouteProp = RouteProp<RootStackParamList, "Settings">
 type SettingsNavigationProp = StackNavigationProp<RootStackParamList, "Settings">
@@ -485,95 +488,62 @@ const SettingsScreen = () => {
       {connectionState === "connected" && (
         <View style={styles.settingsCard}>
           <Text style={styles.settingsTitle}>Device Settings</Text>
-
-          {/* Asset ID (Device Name) */}
-          <View style={styles.settingItem}>
-            <Text style={styles.settingLabel}>Asset ID</Text>
-            <Text style={styles.settingDescription}>Friendly name to help identify this device</Text>
-            <TextInput
-              style={styles.textInput}
-              value={settings.assetId}
-              onChangeText={(value) => handleSettingChange("assetId", value)}
-              placeholder="Enter device name"
-              placeholderTextColor="#6A7283"
-              maxLength={15}
-              autoCapitalize="words"
-            />
-          </View>
-
-          {/* Weight Broadcast */}
-          <View style={styles.settingItem}>
-            <View style={styles.settingRow}>
-              <View style={styles.settingInfo}>
-                <Text style={styles.settingLabel}>Weight Broadcast</Text>
-                <Text style={styles.settingDescription}>Enable real-time weight data in BLE advertisements</Text>
-              </View>
-              <Switch
-                value={settings.weightBroadcast}
-                onValueChange={(value) => handleSettingChange("weightBroadcast", value)}
-                trackColor={{ false: "#E5E5E5", true: "#41851d" }}
-                thumbColor={settings.weightBroadcast ? "#FFFFFF" : "#6A7283"}
-              />
-            </View>
-          </View>
-
-          {/* J1939 Baudrate */}
-          <View style={styles.settingItem}>
-            <Text style={styles.settingLabel}>J1939 Baudrate</Text>
-            <Text style={styles.settingDescription}>Communication speed for J1939 CAN bus</Text>
-            <TouchableOpacity style={styles.selectButton} onPress={() => setShowBaudrateModal(true)}>
-              <Text style={styles.selectButtonText}>{getBaudrateDisplayText(settings.j1939Baudrate)}</Text>
-              <Text style={styles.selectButtonArrow}>▼</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* FSK Settings - only show if device supports FSK */}
+          <SettingInput
+            label="Asset ID"
+            description="Friendly name to help identify this device"
+            value={settings.assetId}
+            onChangeText={(value) => handleSettingChange("assetId", value)}
+            placeholder="Enter device name"
+            maxLength={15}
+            autoCapitalize="words"
+            styles={styles}
+          />
+          <SettingSwitch
+            label="Weight Broadcast"
+            description="Enable real-time weight data in BLE advertisements"
+            value={settings.weightBroadcast}
+            onValueChange={(value) => handleSettingChange("weightBroadcast", value)}
+            trackColor={{ false: "#E5E5E5", true: "#41851d" }}
+            thumbColor="#FFFFFF"
+            styles={styles}
+          />
+          <SettingSelect
+            label="J1939 Baudrate"
+            description="Communication speed for J1939 CAN bus"
+            value={settings.j1939Baudrate}
+            onPress={() => setShowBaudrateModal(true)}
+            displayValue={getBaudrateDisplayText(settings.j1939Baudrate)}
+            styles={styles}
+          />
           {device.supportsFsk && (
             <>
-              {/* FSK Enabled */}
-              <View style={styles.settingItem}>
-                <View style={styles.settingRow}>
-                  <View style={styles.settingInfo}>
-                    <Text style={styles.settingLabel}>FSK Communication</Text>
-                    <Text style={styles.settingDescription}>Enable FSK radio communication between vehicles</Text>
-                  </View>
-                  <Switch
-                    value={settings.fskEnabled}
-                    onValueChange={(value) => handleSettingChange("fskEnabled", value)}
-                    trackColor={{ false: "#E5E5E5", true: "#41851d" }}
-                    thumbColor={settings.fskEnabled ? "#FFFFFF" : "#6A7283"}
-                  />
-                </View>
-              </View>
-
-              {/* Datastream Enabled */}
-              <View style={styles.settingItem}>
-                <View style={styles.settingRow}>
-                  <View style={styles.settingInfo}>
-                    <Text style={styles.settingLabel}>Datastream Output</Text>
-                    <Text style={styles.settingDescription}>Enable RS-232 datastream output</Text>
-                  </View>
-                  <Switch
-                    value={settings.datastreamEnabled}
-                    onValueChange={(value) => handleSettingChange("datastreamEnabled", value)}
-                    trackColor={{ false: "#E5E5E5", true: "#41851d" }}
-                    thumbColor={settings.datastreamEnabled ? "#FFFFFF" : "#6A7283"}
-                  />
-                </View>
-              </View>
-
-              {/* Datastream Mode */}
+              <SettingSwitch
+                label="FSK Communication"
+                description="Enable FSK radio communication between vehicles"
+                value={!!settings.fskEnabled}
+                onValueChange={(value) => handleSettingChange("fskEnabled", value)}
+                trackColor={{ false: "#E5E5E5", true: "#41851d" }}
+                thumbColor="#FFFFFF"
+                styles={styles}
+              />
+              <SettingSwitch
+                label="Datastream Output"
+                description="Enable RS-232 datastream output"
+                value={!!settings.datastreamEnabled}
+                onValueChange={(value) => handleSettingChange("datastreamEnabled", value)}
+                trackColor={{ false: "#E5E5E5", true: "#41851d" }}
+                thumbColor="#FFFFFF"
+                styles={styles}
+              />
               {settings.datastreamEnabled && (
-                <View style={styles.settingItem}>
-                  <Text style={styles.settingLabel}>Datastream Mode</Text>
-                  <Text style={styles.settingDescription}>Output packet type for datastream</Text>
-                  <TouchableOpacity style={styles.selectButton} onPress={() => setShowDatastreamModeModal(true)}>
-                    <Text style={styles.selectButtonText}>
-                      {getDatastreamModeDisplayText(settings.datastreamMode ?? "RES10")}
-                    </Text>
-                    <Text style={styles.selectButtonArrow}>▼</Text>
-                  </TouchableOpacity>
-                </View>
+                <SettingSelect
+                  label="Datastream Mode"
+                  description="Output packet type for datastream"
+                  value={settings.datastreamMode || "RES10"}
+                  onPress={() => setShowDatastreamModeModal(true)}
+                  displayValue={getDatastreamModeDisplayText(settings.datastreamMode ?? "RES10")}
+                  styles={styles}
+                />
               )}
             </>
           )}

@@ -20,10 +20,10 @@ import { BleConstants } from "../constants/BleConstants"
 import { DeviceConfigCache } from "../services/DeviceConfigCache"
 import { styles } from "./styles/CalibrationStyle"
 import type { IWeighDevice } from "../types/Device"
-import AppModal from "../components/AppModal"
-import ModalActions from "../components/ModalActions"
 import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
+import CalibrationCard from "../components/CalibrationCard"
+import AxleGroupListItem from "../components/AxleGroupListItem"
 
 // CalibrationScreen: Handles calibration of axle groups for a device
 
@@ -526,7 +526,10 @@ const CalibrationScreen = () => {
                       </Text>
                       <View style={styles.calibrationStatus}>
                         <View
-                          style={[styles.statusDot, { backgroundColor: getCalibrationStatusColor(selectedAxleGroup) }]}
+                          style={[
+                            styles.statusDot,
+                            { backgroundColor: getCalibrationStatusColor(selectedAxleGroup) },
+                          ]}
                         />
                         <Text style={styles.statusText}>{getCalibrationStatus(selectedAxleGroup)}</Text>
                       </View>
@@ -534,59 +537,34 @@ const CalibrationScreen = () => {
 
                     {/* Calibration controls for heavy and empty weights */}
                     <View style={styles.calibrationControls}>
-                      {/* Heavy weight calibration card */}
-                      <View style={styles.calibrationCard}>
-                        <View style={styles.calibrationCardHeader}>
-                          <Text style={styles.calibrationCardTitle}>Heavy Weight</Text>
-                        </View>
-                        <View style={styles.calibrationCardContent}>
-                          <Text style={styles.calibrationCardValue}>
-                            {selectedAxleGroup.heavyWeight > 0
-                              ? `${selectedAxleGroup.heavyWeight.toLocaleString()} kg`
-                              : "Not Set"}
-                          </Text>
-                          <TouchableOpacity
-                            style={[
-                              styles.calibrateButton,
-                              (activeCalibrationType === "empty" || selectedAxleGroup.isCalibrating) &&
-                                styles.calibrateButtonDisabled,
-                            ]}
-                            onPress={() => startCalibration("heavy")}
-                            disabled={activeCalibrationType === "empty" || selectedAxleGroup.isCalibrating}
-                          >
-                            <Text style={styles.calibrateButtonText}>
-                              {selectedAxleGroup.heavyWeight > 0 ? "Recalibrate" : "Calibrate"}
-                            </Text>
-                          </TouchableOpacity>
-                        </View>
-                      </View>
-
-                      {/* Empty weight calibration card */}
-                      <View style={styles.calibrationCard}>
-                        <View style={styles.calibrationCardHeader}>
-                          <Text style={styles.calibrationCardTitle}>Empty Weight</Text>
-                        </View>
-                        <View style={styles.calibrationCardContent}>
-                          <Text style={styles.calibrationCardValue}>
-                            {selectedAxleGroup.emptyWeight > 0
-                              ? `${selectedAxleGroup.emptyWeight.toLocaleString()} kg`
-                              : "Not Set"}
-                          </Text>
-                          <TouchableOpacity
-                            style={[
-                              styles.calibrateButton,
-                              (activeCalibrationType === "heavy" || selectedAxleGroup.isCalibrating) &&
-                                styles.calibrateButtonDisabled,
-                            ]}
-                            onPress={() => startCalibration("empty")}
-                            disabled={activeCalibrationType === "heavy" || selectedAxleGroup.isCalibrating}
-                          >
-                            <Text style={styles.calibrateButtonText}>
-                              {selectedAxleGroup.emptyWeight > 0 ? "Recalibrate" : "Calibrate"}
-                            </Text>
-                          </TouchableOpacity>
-                        </View>
-                      </View>
+                      <CalibrationCard
+                        title="Heavy Weight"
+                        value={selectedAxleGroup.heavyWeight > 0 ? `${selectedAxleGroup.heavyWeight.toLocaleString()} kg` : "Not Set"}
+                        onPress={() => startCalibration("heavy")}
+                        disabled={activeCalibrationType === "empty" || selectedAxleGroup.isCalibrating}
+                        buttonText={selectedAxleGroup.heavyWeight > 0 ? "Recalibrate" : "Calibrate"}
+                        buttonStyle={[
+                          styles.calibrateButton,
+                          (activeCalibrationType === "empty" || selectedAxleGroup.isCalibrating) && styles.calibrateButtonDisabled,
+                        ]}
+                        buttonTextStyle={styles.calibrateButtonText}
+                        isCalibrating={selectedAxleGroup.isCalibrating && activeCalibrationType === "heavy"}
+                        styles={styles}
+                      />
+                      <CalibrationCard
+                        title="Empty Weight"
+                        value={selectedAxleGroup.emptyWeight > 0 ? `${selectedAxleGroup.emptyWeight.toLocaleString()} kg` : "Not Set"}
+                        onPress={() => startCalibration("empty")}
+                        disabled={activeCalibrationType === "heavy" || selectedAxleGroup.isCalibrating}
+                        buttonText={selectedAxleGroup.emptyWeight > 0 ? "Recalibrate" : "Calibrate"}
+                        buttonStyle={[
+                          styles.calibrateButton,
+                          (activeCalibrationType === "heavy" || selectedAxleGroup.isCalibrating) && styles.calibrateButtonDisabled,
+                        ]}
+                        buttonTextStyle={styles.calibrateButtonText}
+                        isCalibrating={selectedAxleGroup.isCalibrating && activeCalibrationType === "empty"}
+                        styles={styles}
+                      />
                     </View>
 
                     {/* Warning if calibration is in progress */}
@@ -610,28 +588,16 @@ const CalibrationScreen = () => {
                     <Text style={styles.sectionTitle}>Configured ({axleGroups.length})</Text>
                     <ScrollView style={styles.groupList} showsVerticalScrollIndicator={false}>
                       {axleGroups.map((group) => (
-                        <TouchableOpacity
+                        <AxleGroupListItem
                           key={group.groupNumber}
-                          style={[
-                            styles.axleGroupItem,
-                            selectedAxleGroup?.groupNumber === group.groupNumber && styles.axleGroupItemSelected,
-                          ]}
+                          group={group}
+                          selected={selectedAxleGroup?.groupNumber === group.groupNumber}
                           onPress={() => handleAxleGroupSelect(group)}
                           disabled={activeCalibrationType !== null}
-                        >
-                          <View style={styles.axleGroupItemHeader}>
-                            <Text style={styles.axleGroupItemTitle}>Group {group.groupNumber}</Text>
-                            <View style={[styles.statusDot, { backgroundColor: getCalibrationStatusColor(group) }]} />
-                          </View>
-                          <Text style={styles.axleGroupItemName}>{group.name}</Text>
-                          <Text style={styles.axleGroupItemStatus}>{getCalibrationStatus(group)}</Text>
-                          {group.isCalibrating && (
-                            <View style={styles.calibratingBadge}>
-                              <ActivityIndicator size="small" color="#1D4185" />
-                              <Text style={styles.calibratingText}>Calibrating</Text>
-                            </View>
-                          )}
-                        </TouchableOpacity>
+                          getCalibrationStatus={getCalibrationStatus}
+                          getCalibrationStatusColor={getCalibrationStatusColor}
+                          styles={styles}
+                        />
                       ))}
                     </ScrollView>
                   </View>
@@ -657,59 +623,34 @@ const CalibrationScreen = () => {
                       </View>
 
                       <View style={styles.calibrationControls}>
-                        {/* Heavy weight calibration card */}
-                        <View style={styles.calibrationCard}>
-                          <View style={styles.calibrationCardHeader}>
-                            <Text style={styles.calibrationCardTitle}>Heavy Weight</Text>
-                          </View>
-                          <View style={styles.calibrationCardContent}>
-                            <Text style={styles.calibrationCardValue}>
-                              {selectedAxleGroup.heavyWeight > 0
-                                ? `${selectedAxleGroup.heavyWeight.toLocaleString()} kg`
-                                : "Not Set"}
-                            </Text>
-                            <TouchableOpacity
-                              style={[
-                                styles.calibrateButton,
-                                (activeCalibrationType === "empty" || selectedAxleGroup.isCalibrating) &&
-                                  styles.calibrateButtonDisabled,
-                              ]}
-                              onPress={() => startCalibration("heavy")}
-                              disabled={activeCalibrationType === "empty" || selectedAxleGroup.isCalibrating}
-                            >
-                              <Text style={styles.calibrateButtonText}>
-                                {selectedAxleGroup.heavyWeight > 0 ? "Recalibrate" : "Calibrate"}
-                              </Text>
-                            </TouchableOpacity>
-                          </View>
-                        </View>
-
-                        {/* Empty weight calibration card */}
-                        <View style={styles.calibrationCard}>
-                          <View style={styles.calibrationCardHeader}>
-                            <Text style={styles.calibrationCardTitle}>Empty Weight</Text>
-                          </View>
-                          <View style={styles.calibrationCardContent}>
-                            <Text style={styles.calibrationCardValue}>
-                              {selectedAxleGroup.emptyWeight > 0
-                                ? `${selectedAxleGroup.emptyWeight.toLocaleString()} kg`
-                                : "Not Set"}
-                            </Text>
-                            <TouchableOpacity
-                              style={[
-                                styles.calibrateButton,
-                                (activeCalibrationType === "heavy" || selectedAxleGroup.isCalibrating) &&
-                                  styles.calibrateButtonDisabled,
-                              ]}
-                              onPress={() => startCalibration("empty")}
-                              disabled={activeCalibrationType === "heavy" || selectedAxleGroup.isCalibrating}
-                            >
-                              <Text style={styles.calibrateButtonText}>
-                                {selectedAxleGroup.emptyWeight > 0 ? "Recalibrate" : "Calibrate"}
-                              </Text>
-                            </TouchableOpacity>
-                          </View>
-                        </View>
+                        <CalibrationCard
+                          title="Heavy Weight"
+                          value={selectedAxleGroup.heavyWeight > 0 ? `${selectedAxleGroup.heavyWeight.toLocaleString()} kg` : "Not Set"}
+                          onPress={() => startCalibration("heavy")}
+                          disabled={activeCalibrationType === "empty" || selectedAxleGroup.isCalibrating}
+                          buttonText={selectedAxleGroup.heavyWeight > 0 ? "Recalibrate" : "Calibrate"}
+                          buttonStyle={[
+                            styles.calibrateButton,
+                            (activeCalibrationType === "empty" || selectedAxleGroup.isCalibrating) && styles.calibrateButtonDisabled,
+                          ]}
+                          buttonTextStyle={styles.calibrateButtonText}
+                          isCalibrating={selectedAxleGroup.isCalibrating && activeCalibrationType === "heavy"}
+                          styles={styles}
+                        />
+                        <CalibrationCard
+                          title="Empty Weight"
+                          value={selectedAxleGroup.emptyWeight > 0 ? `${selectedAxleGroup.emptyWeight.toLocaleString()} kg` : "Not Set"}
+                          onPress={() => startCalibration("empty")}
+                          disabled={activeCalibrationType === "heavy" || selectedAxleGroup.isCalibrating}
+                          buttonText={selectedAxleGroup.emptyWeight > 0 ? "Recalibrate" : "Calibrate"}
+                          buttonStyle={[
+                            styles.calibrateButton,
+                            (activeCalibrationType === "heavy" || selectedAxleGroup.isCalibrating) && styles.calibrateButtonDisabled,
+                          ]}
+                          buttonTextStyle={styles.calibrateButtonText}
+                          isCalibrating={selectedAxleGroup.isCalibrating && activeCalibrationType === "empty"}
+                          styles={styles}
+                        />
                       </View>
 
                       {/* Warning if calibration is in progress */}
