@@ -18,6 +18,8 @@ import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
 import type { RouteProp } from "@react-navigation/native"
 import { styles } from "./styles/LinkedVehiclesStyle"
+import LoadingScreen from "../components/LoadingScreen"
+import StatusCard from "../components/StatusCard"
 
 type LinkedVehiclesScreenRouteProp = RouteProp<RootStackParamList, "LinkedVehicles">
 type LinkedVehiclesNavigationProp = StackNavigationProp<RootStackParamList, "LinkedVehicles">
@@ -396,11 +398,14 @@ const LinkedVehiclesScreen = () => {
 
   if (isLoading) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#1D4185" />
-        <Text style={styles.loadingText}>Loading linked vehicles...</Text>
-        {connectionProgress && <Text style={styles.loadingSubtext}>{connectionProgress}</Text>}
-      </View>
+      <LoadingScreen
+        loadingText="Loading linked vehicles..."
+        subtext={connectionProgress}
+        containerStyle={styles.loadingContainer}
+        textStyle={styles.loadingText}
+        subtextStyle={styles.loadingSubtext}
+        indicatorColor="#1D4185"
+      />
     )
   }
 
@@ -417,22 +422,13 @@ const LinkedVehiclesScreen = () => {
       showsVerticalScrollIndicator={false}
     >
       {/* Connection Status Card */}
-      <View style={styles.statusCard}>
-        <View style={styles.statusHeader}>
-          <Text style={styles.statusTitle}>Connection Status</Text>
-          <View
-            style={[
-              styles.statusIndicator,
-              connectionState === "connected" && styles.statusIndicatorConnected,
-              connectionState === "connecting" && styles.statusIndicatorConnecting,
-              connectionState === "failed" && styles.statusIndicatorFailed,
-            ]}
-          />
-        </View>
-        <Text style={styles.deviceName}>{device.name}</Text>
-        <Text style={styles.deviceSerial}>S/N: {device.serialNumber}</Text>
-        {connectionProgress && <Text style={styles.progressText}>{connectionProgress}</Text>}
-      </View>
+      <StatusCard
+        connectionState={connectionState}
+        deviceName={device.name}
+        deviceSerial={device.serialNumber}
+        connectionProgress={connectionProgress}
+        styles={styles}
+      />
 
       {connectionState === "connected" && (
         <>

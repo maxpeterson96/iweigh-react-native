@@ -20,6 +20,10 @@ import { BleConstants } from "../constants/BleConstants"
 import { DeviceConfigCache } from "../services/DeviceConfigCache"
 import { styles } from "./styles/CalibrationStyle"
 import type { IWeighDevice } from "../types/Device"
+import AppModal from "../components/AppModal"
+import ModalActions from "../components/ModalActions"
+import LoadingScreen from "../components/LoadingScreen"
+import StatusCard from "../components/StatusCard"
 
 type CalibrationScreenRouteProp = RouteProp<RootStackParamList, "Calibration">
 type CalibrationScreenNavigationProp = StackNavigationProp<RootStackParamList, "Calibration">
@@ -402,11 +406,14 @@ const CalibrationScreen = () => {
 
   if (isLoading) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#1D4185" />
-        <Text style={styles.loadingText}>Loading calibration data...</Text>
-        {connectionProgress && <Text style={styles.loadingSubtext}>{connectionProgress}</Text>}
-      </View>
+      <LoadingScreen
+        loadingText="Loading calibration data..."
+        subtext={connectionProgress}
+        containerStyle={styles.loadingContainer}
+        textStyle={styles.loadingText}
+        subtextStyle={styles.loadingSubtext}
+        indicatorColor="#1D4185"
+      />
     )
   }
 
@@ -418,22 +425,13 @@ const CalibrationScreen = () => {
         showsVerticalScrollIndicator={false}
       >
         {/* Connection Status */}
-        <View style={styles.statusCard}>
-          <View style={styles.statusHeader}>
-            <Text style={styles.statusTitle}>Connection Status</Text>
-            <View
-              style={[
-                styles.statusIndicator,
-                connectionState === "connected" && styles.statusIndicatorConnected,
-                connectionState === "connecting" && styles.statusIndicatorConnecting,
-                connectionState === "failed" && styles.statusIndicatorFailed,
-              ]}
-            />
-          </View>
-          <Text style={styles.deviceName}>{device?.name || "Unknown Device"}</Text>
-          <Text style={styles.deviceSerial}>S/N: {device?.serialNumber}</Text>
-          {connectionProgress && <Text style={styles.progressText}>{connectionProgress}</Text>}
-        </View>
+        <StatusCard
+          connectionState={connectionState}
+          deviceName={device?.name || "Unknown Device"}
+          deviceSerial={device?.serialNumber}
+          connectionProgress={connectionProgress}
+          styles={styles}
+        />
 
         {/* Main Content */}
         {connectionState === "connected" && (
@@ -716,56 +714,50 @@ const CalibrationScreen = () => {
         )}
       </ScrollView>
 
-      <Modal visible={showCalibrationModal} transparent animationType="slide" onRequestClose={cancelCalibration}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                {activeCalibrationType === "heavy" ? "Heavy" : "Empty"} Weight Calibration
-              </Text>
-              <TouchableOpacity style={styles.modalClose} onPress={cancelCalibration}>
-                <Text style={styles.modalCloseText}>×</Text>
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.modalBody}>
-              <Text style={styles.modalDescription}>
-                Enter the {activeCalibrationType} weight for {selectedAxleGroup?.name}:
-              </Text>
-
-              <View style={styles.inputContainer}>
-                <TextInput
-                  style={styles.weightInput}
-                  value={calibrationWeight}
-                  onChangeText={setCalibrationWeight}
-                  placeholder="Enter weight in kg"
-                  placeholderTextColor="#6A7283"
-                  keyboardType="numeric"
-                  selectTextOnFocus
-                />
-                <Text style={styles.inputUnit}>kg</Text>
-              </View>
-            </View>
-
-            <View style={styles.modalActions}>
-              <TouchableOpacity style={styles.cancelButton} onPress={cancelCalibration}>
-                <Text style={styles.cancelButtonText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.saveButton, isSaving && styles.saveButtonDisabled]}
-                onPress={saveCalibration}
-                disabled={isSaving}
-              >
-                {isSaving ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <Text style={styles.saveButtonText}>Save Calibration</Text>
-                )}
-              </TouchableOpacity>
-            </View>
+      <AppModal
+        visible={showCalibrationModal}
+        onRequestClose={cancelCalibration}
+        overlayStyle={styles.modalOverlay}
+        contentStyle={styles.modalContent}
+      >
+        <View style={styles.modalHeader}>
+          <Text style={styles.modalTitle}>
+            {activeCalibrationType === "heavy" ? "Heavy" : "Empty"} Weight Calibration
+          </Text>
+          <TouchableOpacity style={styles.modalClose} onPress={cancelCalibration}>
+            <Text style={styles.modalCloseText}>×</Text>
+          </TouchableOpacity>
+        </View>
+        <View style={styles.modalBody}>
+          <Text style={styles.modalDescription}>
+            Enter the {activeCalibrationType} weight for {selectedAxleGroup?.name}:
+          </Text>
+          <View style={styles.inputContainer}>
+            <TextInput
+              style={styles.weightInput}
+              value={calibrationWeight}
+              onChangeText={setCalibrationWeight}
+              placeholder="Enter weight in kg"
+              placeholderTextColor="#6A7283"
+              keyboardType="numeric"
+              selectTextOnFocus
+            />
+            <Text style={styles.inputUnit}>kg</Text>
           </View>
         </View>
-      </Modal>
+        <ModalActions
+          cancelText="Cancel"
+          confirmText="Save Calibration"
+          onCancel={cancelCalibration}
+          onConfirm={saveCalibration}
+          isConfirming={isSaving}
+          cancelButtonStyle={styles.cancelButton}
+          confirmButtonStyle={[styles.saveButton, isSaving && styles.saveButtonDisabled]}
+          cancelButtonTextStyle={styles.cancelButtonText}
+          confirmButtonTextStyle={styles.saveButtonText}
+          disabled={isSaving}
+        />
+      </AppModal>
     </View>
   )
 }

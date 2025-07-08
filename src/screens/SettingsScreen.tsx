@@ -20,6 +20,10 @@ import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
 import type { RouteProp } from "@react-navigation/native"
 import { styles } from "./styles/SettingStyle"
+import AppModal from "../components/AppModal"
+import ModalOption from "../components/ModalOption"
+import LoadingScreen from "../components/LoadingScreen"
+import StatusCard from "../components/StatusCard"
 
 type SettingsScreenRouteProp = RouteProp<RootStackParamList, "Settings">
 type SettingsNavigationProp = StackNavigationProp<RootStackParamList, "Settings">
@@ -448,33 +452,27 @@ const SettingsScreen = () => {
 
   if (isLoading) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#1D4185" />
-        <Text style={styles.loadingText}>Loading device settings...</Text>
-        {connectionProgress && <Text style={styles.loadingSubtext}>{connectionProgress}</Text>}
-      </View>
+      <LoadingScreen
+        loadingText="Loading device settings..."
+        subtext={connectionProgress}
+        containerStyle={styles.loadingContainer}
+        textStyle={styles.loadingText}
+        subtextStyle={styles.loadingSubtext}
+        indicatorColor="#1D4185"
+      />
     )
   }
 
   return (
     <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
       {/* Connection Status */}
-      <View style={styles.statusCard}>
-        <View style={styles.statusHeader}>
-          <Text style={styles.statusTitle}>Connection Status</Text>
-          <View
-            style={[
-              styles.statusIndicator,
-              connectionState === "connected" && styles.statusIndicatorConnected,
-              connectionState === "connecting" && styles.statusIndicatorConnecting,
-              connectionState === "failed" && styles.statusIndicatorFailed,
-            ]}
-          />
-        </View>
-        <Text style={styles.deviceName}>{device.name}</Text>
-        <Text style={styles.deviceSerial}>S/N: {device.serialNumber}</Text>
-        {connectionProgress && <Text style={styles.progressText}>{connectionProgress}</Text>}
-      </View>
+      <StatusCard
+        connectionState={connectionState}
+        deviceName={device.name}
+        deviceSerial={device.serialNumber}
+        connectionProgress={connectionProgress}
+        styles={styles}
+      />
 
       {/* Settings Form */}
       {connectionState === "connected" && (
@@ -608,137 +606,108 @@ const SettingsScreen = () => {
       )}
 
       {/* Baudrate Selection Modal */}
-      <Modal
+      <AppModal
         visible={showBaudrateModal}
-        transparent
-        animationType="fade"
         onRequestClose={() => setShowBaudrateModal(false)}
+        overlayStyle={styles.modalOverlay}
+        contentStyle={styles.modalContent}
       >
-        <TouchableOpacity style={styles.modalOverlay} onPress={() => setShowBaudrateModal(false)}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Select J1939 Baudrate</Text>
-
-            <TouchableOpacity
-              style={[styles.modalOption, settings.j1939Baudrate === "auto" && styles.modalOptionSelected]}
-              onPress={() => {
-                handleSettingChange("j1939Baudrate", "auto")
-                setShowBaudrateModal(false)
-              }}
-            >
-              <Text
-                style={[styles.modalOptionText, settings.j1939Baudrate === "auto" && styles.modalOptionTextSelected]}
-              >
-                Auto Detect
-              </Text>
-              <Text style={styles.modalOptionDescription}>Automatically detect the optimal baudrate</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.modalOption, settings.j1939Baudrate === "250kbps" && styles.modalOptionSelected]}
-              onPress={() => {
-                handleSettingChange("j1939Baudrate", "250kbps")
-                setShowBaudrateModal(false)
-              }}
-            >
-              <Text
-                style={[styles.modalOptionText, settings.j1939Baudrate === "250kbps" && styles.modalOptionTextSelected]}
-              >
-                250 kbps
-              </Text>
-              <Text style={styles.modalOptionDescription}>Standard baudrate for most applications</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.modalOption, settings.j1939Baudrate === "500kbps" && styles.modalOptionSelected]}
-              onPress={() => {
-                handleSettingChange("j1939Baudrate", "500kbps")
-                setShowBaudrateModal(false)
-              }}
-            >
-              <Text
-                style={[styles.modalOptionText, settings.j1939Baudrate === "500kbps" && styles.modalOptionTextSelected]}
-              >
-                500 kbps
-              </Text>
-              <Text style={styles.modalOptionDescription}>High-speed baudrate for advanced systems</Text>
-            </TouchableOpacity>
-          </View>
-        </TouchableOpacity>
-      </Modal>
+        <Text style={styles.modalTitle}>Select J1939 Baudrate</Text>
+        <ModalOption
+          label="Auto Detect"
+          description="Automatically detect the optimal baudrate"
+          selected={settings.j1939Baudrate === "auto"}
+          onPress={() => {
+            handleSettingChange("j1939Baudrate", "auto")
+            setShowBaudrateModal(false)
+          }}
+          optionStyle={[styles.modalOption, settings.j1939Baudrate === "auto" && styles.modalOptionSelected]}
+          optionTextStyle={[styles.modalOptionText, settings.j1939Baudrate === "auto" && styles.modalOptionTextSelected]}
+          optionDescriptionStyle={styles.modalOptionDescription}
+        />
+        <ModalOption
+          label="250 kbps"
+          description="Standard baudrate for most applications"
+          selected={settings.j1939Baudrate === "250kbps"}
+          onPress={() => {
+            handleSettingChange("j1939Baudrate", "250kbps")
+            setShowBaudrateModal(false)
+          }}
+          optionStyle={[styles.modalOption, settings.j1939Baudrate === "250kbps" && styles.modalOptionSelected]}
+          optionTextStyle={[styles.modalOptionText, settings.j1939Baudrate === "250kbps" && styles.modalOptionTextSelected]}
+          optionDescriptionStyle={styles.modalOptionDescription}
+        />
+        <ModalOption
+          label="500 kbps"
+          description="High-speed baudrate for advanced systems"
+          selected={settings.j1939Baudrate === "500kbps"}
+          onPress={() => {
+            handleSettingChange("j1939Baudrate", "500kbps")
+            setShowBaudrateModal(false)
+          }}
+          optionStyle={[styles.modalOption, settings.j1939Baudrate === "500kbps" && styles.modalOptionSelected]}
+          optionTextStyle={[styles.modalOptionText, settings.j1939Baudrate === "500kbps" && styles.modalOptionTextSelected]}
+          optionDescriptionStyle={styles.modalOptionDescription}
+        />
+      </AppModal>
 
       {/* Datastream Mode Selection Modal */}
-      <Modal
+      <AppModal
         visible={showDatastreamModeModal}
-        transparent
-        animationType="fade"
         onRequestClose={() => setShowDatastreamModeModal(false)}
+        overlayStyle={styles.modalOverlay}
+        contentStyle={styles.modalContent}
       >
-        <TouchableOpacity style={styles.modalOverlay} onPress={() => setShowDatastreamModeModal(false)}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Select Datastream Mode</Text>
-
-            <TouchableOpacity
-              style={[styles.modalOption, settings.datastreamMode === "RES10" && styles.modalOptionSelected]}
-              onPress={() => {
-                handleSettingChange("datastreamMode", "RES10")
-                setShowDatastreamModeModal(false)
-              }}
-            >
-              <Text
-                style={[styles.modalOptionText, settings.datastreamMode === "RES10" && styles.modalOptionTextSelected]}
-              >
-                RES 10
-              </Text>
-              <Text style={styles.modalOptionDescription}>RES format with 10 resolution</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.modalOption, settings.datastreamMode === "RES20" && styles.modalOptionSelected]}
-              onPress={() => {
-                handleSettingChange("datastreamMode", "RES20")
-                setShowDatastreamModeModal(false)
-              }}
-            >
-              <Text
-                style={[styles.modalOptionText, settings.datastreamMode === "RES20" && styles.modalOptionTextSelected]}
-              >
-                RES 20
-              </Text>
-              <Text style={styles.modalOptionDescription}>RES format with 20 resolution</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.modalOption, settings.datastreamMode === "OBM10" && styles.modalOptionSelected]}
-              onPress={() => {
-                handleSettingChange("datastreamMode", "OBM10")
-                setShowDatastreamModeModal(false)
-              }}
-            >
-              <Text
-                style={[styles.modalOptionText, settings.datastreamMode === "OBM10" && styles.modalOptionTextSelected]}
-              >
-                OBM 10
-              </Text>
-              <Text style={styles.modalOptionDescription}>OBM format with 10 resolution</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.modalOption, settings.datastreamMode === "OBM20" && styles.modalOptionSelected]}
-              onPress={() => {
-                handleSettingChange("datastreamMode", "OBM20")
-                setShowDatastreamModeModal(false)
-              }}
-            >
-              <Text
-                style={[styles.modalOptionText, settings.datastreamMode === "OBM20" && styles.modalOptionTextSelected]}
-              >
-                OBM 20
-              </Text>
-              <Text style={styles.modalOptionDescription}>OBM format with 20 resolution</Text>
-            </TouchableOpacity>
-          </View>
-        </TouchableOpacity>
-      </Modal>
+        <Text style={styles.modalTitle}>Select Datastream Mode</Text>
+        <ModalOption
+          label="RES 10"
+          description="RES format with 10 resolution"
+          selected={settings.datastreamMode === "RES10"}
+          onPress={() => {
+            handleSettingChange("datastreamMode", "RES10")
+            setShowDatastreamModeModal(false)
+          }}
+          optionStyle={[styles.modalOption, settings.datastreamMode === "RES10" && styles.modalOptionSelected]}
+          optionTextStyle={[styles.modalOptionText, settings.datastreamMode === "RES10" && styles.modalOptionTextSelected]}
+          optionDescriptionStyle={styles.modalOptionDescription}
+        />
+        <ModalOption
+          label="RES 20"
+          description="RES format with 20 resolution"
+          selected={settings.datastreamMode === "RES20"}
+          onPress={() => {
+            handleSettingChange("datastreamMode", "RES20")
+            setShowDatastreamModeModal(false)
+          }}
+          optionStyle={[styles.modalOption, settings.datastreamMode === "RES20" && styles.modalOptionSelected]}
+          optionTextStyle={[styles.modalOptionText, settings.datastreamMode === "RES20" && styles.modalOptionTextSelected]}
+          optionDescriptionStyle={styles.modalOptionDescription}
+        />
+        <ModalOption
+          label="OBM 10"
+          description="OBM format with 10 resolution"
+          selected={settings.datastreamMode === "OBM10"}
+          onPress={() => {
+            handleSettingChange("datastreamMode", "OBM10")
+            setShowDatastreamModeModal(false)
+          }}
+          optionStyle={[styles.modalOption, settings.datastreamMode === "OBM10" && styles.modalOptionSelected]}
+          optionTextStyle={[styles.modalOptionText, settings.datastreamMode === "OBM10" && styles.modalOptionTextSelected]}
+          optionDescriptionStyle={styles.modalOptionDescription}
+        />
+        <ModalOption
+          label="OBM 20"
+          description="OBM format with 20 resolution"
+          selected={settings.datastreamMode === "OBM20"}
+          onPress={() => {
+            handleSettingChange("datastreamMode", "OBM20")
+            setShowDatastreamModeModal(false)
+          }}
+          optionStyle={[styles.modalOption, settings.datastreamMode === "OBM20" && styles.modalOptionSelected]}
+          optionTextStyle={[styles.modalOptionText, settings.datastreamMode === "OBM20" && styles.modalOptionTextSelected]}
+          optionDescriptionStyle={styles.modalOptionDescription}
+        />
+      </AppModal>
     </ScrollView>
   )
 }

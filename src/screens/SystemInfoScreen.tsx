@@ -1,6 +1,6 @@
 "use client"
 import { useState, useEffect, useCallback, useRef } from "react"
-import { View, Text, ScrollView, Alert, TouchableOpacity, ActivityIndicator, Modal, Dimensions } from "react-native"
+import { View, Text, ScrollView, Alert, TouchableOpacity, ActivityIndicator, Dimensions } from "react-native"
 import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
@@ -11,6 +11,10 @@ import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
 import type { RouteProp } from "@react-navigation/native"
 import { styles } from "./styles/SystemInfoStyle"
+import AppModal from "../components/AppModal"
+import ModalActions from "../components/ModalActions"
+import LoadingScreen from "../components/LoadingScreen"
+import StatusCard from "../components/StatusCard"
 
 type SystemInfoScreenRouteProp = RouteProp<RootStackParamList, "SystemInfo">
 type SystemInfoNavigationProp = StackNavigationProp<RootStackParamList, "SystemInfo">
@@ -273,11 +277,14 @@ const SystemInfoScreen = () => {
 
   if (isLoading) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#1D4185" />
-        <Text style={styles.loadingText}>Loading system information...</Text>
-        {connectionProgress && <Text style={styles.loadingSubtext}>{connectionProgress}</Text>}
-      </View>
+      <LoadingScreen
+        loadingText="Loading system information..."
+        subtext={connectionProgress}
+        containerStyle={styles.loadingContainer}
+        textStyle={styles.loadingText}
+        subtextStyle={styles.loadingSubtext}
+        indicatorColor="#1D4185"
+      />
     )
   }
 
@@ -293,22 +300,13 @@ const SystemInfoScreen = () => {
         ]}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.statusCard}>
-          <View style={styles.statusHeader}>
-            <Text style={styles.statusTitle}>Connection Status</Text>
-            <View
-              style={[
-                styles.statusIndicator,
-                connectionState === "connected" && styles.statusIndicatorConnected,
-                connectionState === "connecting" && styles.statusIndicatorConnecting,
-                connectionState === "failed" && styles.statusIndicatorFailed,
-              ]}
-            />
-          </View>
-          <Text style={styles.deviceName}>{device.name}</Text>
-          <Text style={styles.deviceSerial}>S/N: {device.serialNumber}</Text>
-          {connectionProgress && <Text style={styles.progressText}>{connectionProgress}</Text>}
-        </View>
+        <StatusCard
+          connectionState={connectionState}
+          deviceName={device.name}
+          deviceSerial={device.serialNumber}
+          connectionProgress={connectionProgress}
+          styles={styles}
+        />
 
         {connectionState === "connected" && (
           <>
@@ -441,45 +439,35 @@ const SystemInfoScreen = () => {
         )}
       </ScrollView>
 
-      <Modal
+      <AppModal
         visible={showFactoryResetModal}
-        transparent
-        animationType="fade"
         onRequestClose={() => setShowFactoryResetModal(false)}
+        overlayStyle={styles.modalOverlay}
+        contentStyle={styles.modalContent}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>⚠️ Final Confirmation</Text>
-            </View>
-
-            <View style={styles.modalBody}>
-              <Text style={styles.modalText}>You are about to perform a factory reset on:</Text>
-              <Text style={styles.modalDeviceInfo}>
-                {device.name} (S/N: {device.serialNumber})
-              </Text>
-              <Text style={styles.modalWarning}>This will permanently erase ALL data and cannot be undone.</Text>
-            </View>
-
-            <View style={styles.modalActions}>
-              <TouchableOpacity style={styles.modalCancelButton} onPress={() => setShowFactoryResetModal(false)}>
-                <Text style={styles.modalCancelButtonText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.modalConfirmButton, isResetting && styles.modalConfirmButtonDisabled]}
-                onPress={handleFactoryReset}
-                disabled={isResetting}
-              >
-                {isResetting ? (
-                  <ActivityIndicator color="#FFFFFF" size="small" />
-                ) : (
-                  <Text style={styles.modalConfirmButtonText}>Reset Device</Text>
-                )}
-              </TouchableOpacity>
-            </View>
-          </View>
+        <View style={styles.modalHeader}>
+          <Text style={styles.modalTitle}>⚠️ Final Confirmation</Text>
         </View>
-      </Modal>
+        <View style={styles.modalBody}>
+          <Text style={styles.modalText}>You are about to perform a factory reset on:</Text>
+          <Text style={styles.modalDeviceInfo}>
+            {device.name} (S/N: {device.serialNumber})
+          </Text>
+          <Text style={styles.modalWarning}>This will permanently erase ALL data and cannot be undone.</Text>
+        </View>
+        <ModalActions
+          cancelText="Cancel"
+          confirmText="Reset Device"
+          onCancel={() => setShowFactoryResetModal(false)}
+          onConfirm={handleFactoryReset}
+          isConfirming={isResetting}
+          cancelButtonStyle={styles.modalCancelButton}
+          confirmButtonStyle={[styles.modalConfirmButton, isResetting && styles.modalConfirmButtonDisabled]}
+          cancelButtonTextStyle={styles.modalCancelButtonText}
+          confirmButtonTextStyle={styles.modalConfirmButtonText}
+          disabled={isResetting}
+        />
+      </AppModal>
     </View>
   )
 }

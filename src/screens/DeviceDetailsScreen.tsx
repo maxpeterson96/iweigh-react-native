@@ -9,6 +9,7 @@ import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
 import type { RouteProp } from "@react-navigation/native"
 import { styles } from "./styles/DeviceDetailsStyle"
+import DropdownMenu from "../components/DropdownMenu"
 
 type DeviceDetailsScreenRouteProp = RouteProp<RootStackParamList, "DeviceDetails">
 type DeviceDetailsNavigationProp = StackNavigationProp<RootStackParamList, "DeviceDetails">
@@ -299,34 +300,30 @@ const DeviceDetailsScreen = () => {
         )}
 
         {/* Dropdown Menu Modal */}
-        <Modal
+        <DropdownMenu
           visible={showDropdownMenu}
-          transparent
-          animationType="fade"
           onRequestClose={() => setShowDropdownMenu(false)}
+          overlayStyle={styles.modalOverlay}
+          menuStyle={styles.dropdownMenu}
         >
-          <TouchableOpacity style={styles.modalOverlay} onPress={() => setShowDropdownMenu(false)}>
-            <View style={styles.dropdownMenu}>
-              <TouchableOpacity style={styles.dropdownItem} onPress={handleConfigureSensors}>
-                <Text style={styles.dropdownItemText}>Configure Sensors</Text>
-              </TouchableOpacity>
-              {device.scaleType === "truck" && (
-                <TouchableOpacity style={styles.dropdownItem} onPress={handleLinkedVehicles}>
-                  <Text style={styles.dropdownItemText}>Linked Vehicles</Text>
-                </TouchableOpacity>
-              )}
-              <TouchableOpacity style={styles.dropdownItem} onPress={handleCalibrate}>
-                <Text style={styles.dropdownItemText}>Calibrate Weights</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.dropdownItem} onPress={handleDeviceSettings}>
-                <Text style={styles.dropdownItemText}>Device Settings</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.dropdownItem} onPress={handleSystemInfo}>
-                <Text style={styles.dropdownItemText}>System Information</Text>
-              </TouchableOpacity>
-            </View>
+          <TouchableOpacity style={styles.dropdownItem} onPress={handleConfigureSensors}>
+            <Text style={styles.dropdownItemText}>Configure Sensors</Text>
           </TouchableOpacity>
-        </Modal>
+          {device.scaleType === "truck" && (
+            <TouchableOpacity style={styles.dropdownItem} onPress={handleLinkedVehicles}>
+              <Text style={styles.dropdownItemText}>Linked Vehicles</Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity style={styles.dropdownItem} onPress={handleCalibrate}>
+            <Text style={styles.dropdownItemText}>Calibrate Weights</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.dropdownItem} onPress={handleDeviceSettings}>
+            <Text style={styles.dropdownItemText}>Device Settings</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.dropdownItem} onPress={handleSystemInfo}>
+            <Text style={styles.dropdownItemText}>System Information</Text>
+          </TouchableOpacity>
+        </DropdownMenu>
       </View>
     </ScrollView>
   )

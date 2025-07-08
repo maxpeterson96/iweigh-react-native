@@ -11,7 +11,6 @@ import {
   ActivityIndicator,
   TextInput,
   Dimensions,
-  Modal,
   Platform,
 } from "react-native"
 import { useNavigation, useFocusEffect } from "@react-navigation/native"
@@ -22,6 +21,7 @@ import { FavoriteManager } from "../services/FavoriteManager"
 import type { IWeighDevice } from "../types/Device"
 import type { RootStackParamList } from "../../App"
 import { styles } from "./styles/ScanStyle"
+import BottomSheetModal from "../components/BottomSheetModal"
 
 type ScanScreenNavigationProp = StackNavigationProp<RootStackParamList, "Scan">
 
@@ -31,38 +31,30 @@ const isSmallScreen = screenWidth < 600
 const BottomSheet = ({ visible, onClose, children }: any) => {
   const insets = useSafeAreaInsets()
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <TouchableOpacity
-        style={{
-          flex: 1,
-          backgroundColor: "rgba(0,0,0,0.3)",
-        }}
-        activeOpacity={1}
-        onPress={onClose}
-      />
-      <View
-        style={{
-          position: "absolute",
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: "#fff",
-          borderTopLeftRadius: 16,
-          borderTopRightRadius: 16,
-          paddingBottom: insets.bottom + 16,
-          paddingHorizontal: 24,
-          paddingTop: 16,
-          minHeight: 400,
-          shadowColor: "#000",
-          shadowOffset: { width: 0, height: -2 },
-          shadowOpacity: 0.2,
-          shadowRadius: 8,
-          elevation: 10,
-        }}
-      >
-        {children}
-      </View>
-    </Modal>
+    <BottomSheetModal
+      visible={visible}
+      onClose={onClose}
+      contentStyle={{
+        position: "absolute",
+        left: 0,
+        right: 0,
+        bottom: 0,
+        backgroundColor: "#fff",
+        borderTopLeftRadius: 16,
+        borderTopRightRadius: 16,
+        paddingBottom: insets.bottom + 16,
+        paddingHorizontal: 24,
+        paddingTop: 16,
+        minHeight: 400,
+        shadowColor: "#000",
+        shadowOffset: { width: 0, height: -2 },
+        shadowOpacity: 0.2,
+        shadowRadius: 8,
+        elevation: 10,
+      }}
+    >
+      {children}
+    </BottomSheetModal>
   )
 }
 

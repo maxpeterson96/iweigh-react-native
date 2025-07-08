@@ -12,6 +12,8 @@ import { BleConstants } from "../constants/BleConstants"
 import { DeviceConfigCache, type CachedDeviceConfig } from "../services/DeviceConfigCache"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { styles } from "./styles/SensorSetupStyle"
+import AppModal from "../components/AppModal"
+import ModalOption from "../components/ModalOption"
 
 // Types defined inline
 interface SensorSetupData {
@@ -625,33 +627,30 @@ const SensorSetupScreen = () => {
           )}
         </>,
       )}
-      <Modal
+      <AppModal
         visible={showDeviceTypeModal}
-        transparent
-        animationType="fade"
         onRequestClose={() => setShowDeviceTypeModal(false)}
+        overlayStyle={styles.modalOverlay}
+        contentStyle={styles.modalContent}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Select Device Type</Text>
-            {["truck", "trailer", "tractor"].map((type) => (
-              <TouchableOpacity
-                key={type}
-                style={styles.modalOption}
-                onPress={() => {
-                  setSetupData((prev: SensorSetupData) => ({
-                    ...prev,
-                    deviceType: type as "truck" | "trailer" | "tractor",
-                  }))
-                  setShowDeviceTypeModal(false)
-                }}
-              >
-                <Text style={styles.modalOptionText}>{type.charAt(0).toUpperCase() + type.slice(1)}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
-      </Modal>
+        <Text style={styles.modalTitle}>Select Device Type</Text>
+        {["truck", "trailer", "tractor"].map((type) => (
+          <ModalOption
+            key={type}
+            label={type.charAt(0).toUpperCase() + type.slice(1)}
+            selected={setupData.deviceType === type}
+            onPress={() => {
+              setSetupData((prev: SensorSetupData) => ({
+                ...prev,
+                deviceType: type as "truck" | "trailer" | "tractor",
+              }))
+              setShowDeviceTypeModal(false)
+            }}
+            optionStyle={styles.modalOption}
+            optionTextStyle={styles.modalOptionText}
+          />
+        ))}
+      </AppModal>
     </ScrollView>
   )
 
