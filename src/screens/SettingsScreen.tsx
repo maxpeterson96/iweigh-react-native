@@ -31,12 +31,15 @@ type SettingsNavigationProp = StackNavigationProp<RootStackParamList, "Settings"
 type ConnectionState = "disconnected" | "connecting" | "connected" | "failed"
 type SaveState = "idle" | "saving" | "success" | "error"
 
+// SettingsScreen: View and update device settings
 const SettingsScreen = () => {
+  // Imports and setup
   const route = useRoute<SettingsScreenRouteProp>()
   const navigation = useNavigation<SettingsNavigationProp>()
   const { device: initialDevice } = route.params
   const isMountedRef = useRef(true)
 
+  // State and refs for device connection and settings
   const [device, setDevice] = useState<IWeighDevice>(initialDevice)
   const [connectionState, setConnectionState] = useState<ConnectionState>("disconnected")
   const [saveState, setSaveState] = useState<SaveState>("idle")
@@ -59,7 +62,7 @@ const SettingsScreen = () => {
   const [showDatastreamModeModal, setShowDatastreamModeModal] = useState(false)
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
 
-  // Register for device updates when focused
+  // Register/unregister for BLE device updates on focus
   useFocusEffect(
     useCallback(() => {
       console.log(`SettingsScreen focused for device ${device.name}`)
@@ -257,6 +260,7 @@ const SettingsScreen = () => {
     }
   }
 
+  // Update local settings state when user changes a value
   const handleSettingChange = (key: keyof DeviceSettings, value: any) => {
     setSettings((prev) => ({
       ...prev,
@@ -265,6 +269,7 @@ const SettingsScreen = () => {
     setHasUnsavedChanges(true)
   }
 
+  // Save updated settings to device and cache
   const handleSaveSettings = async () => {
     if (connectionState !== "connected") {
       Alert.alert("Error", "Device not connected. Please reconnect and try again.")
@@ -420,6 +425,7 @@ const SettingsScreen = () => {
     }
   }
 
+  // Helpers for displaying baudrate and datastream mode
   const getBaudrateDisplayText = (baudrate: string) => {
     switch (baudrate) {
       case "auto":
@@ -463,6 +469,7 @@ const SettingsScreen = () => {
     )
   }
 
+  // Render loading, settings form, save button, and modals
   return (
     <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
       {/* Connection Status */}

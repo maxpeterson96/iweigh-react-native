@@ -1,6 +1,6 @@
 "use client"
-import { useState, useEffect, useCallback } from "react"
-import { View, Text, ScrollView, Alert, RefreshControl, TouchableOpacity, Modal } from "react-native"
+import { useState, useEffect, useCallback, useRef } from "react"
+import { View, Text, ScrollView, Alert, RefreshControl, TouchableOpacity, Modal, findNodeHandle, Dimensions } from "react-native"
 import { useRoute, useFocusEffect, useNavigation } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
@@ -10,6 +10,7 @@ import type { StackNavigationProp } from "@react-navigation/stack"
 import type { RouteProp } from "@react-navigation/native"
 import { styles } from "./styles/DeviceDetailsStyle"
 import DropdownMenu from "../components/DropdownMenu"
+import { View as RNView } from "react-native"
 
 type DeviceDetailsScreenRouteProp = RouteProp<RootStackParamList, "DeviceDetails">
 type DeviceDetailsNavigationProp = StackNavigationProp<RootStackParamList, "DeviceDetails">
@@ -17,11 +18,13 @@ type DeviceDetailsNavigationProp = StackNavigationProp<RootStackParamList, "Devi
 type ConnectionState = "disconnected" | "connecting" | "connected" | "failed"
 
 const DeviceDetailsScreen = () => {
+  // Navigation and route hooks
   const route = useRoute<DeviceDetailsScreenRouteProp>()
   const navigation = useNavigation<DeviceDetailsNavigationProp>()
   const insets = useSafeAreaInsets()
   const { device: initialDevice } = route.params
 
+  // State for device, connection, dropdown, etc.
   const [device, setDevice] = useState<IWeighDevice>(initialDevice)
   const [deviceDetails, setDeviceDetails] = useState<DeviceDetails | null>(null)
   const [connectionState, setConnectionState] = useState<ConnectionState>("disconnected")
@@ -29,8 +32,12 @@ const DeviceDetailsScreen = () => {
   const [backgroundConnectionAttempted, setBackgroundConnectionAttempted] = useState(false)
   const [lastWeightUpdate, setLastWeightUpdate] = useState<Date>(new Date())
   const [showDropdownMenu, setShowDropdownMenu] = useState(false)
+  const menuButtonRef = useRef<RNView | null>(null)
+  const [dropdownPosition, setDropdownPosition] = useState<{ top: number; left?: number } | null>(null)
 
-  // Focus effect to start/stop real-time monitoring for this specific device
+  const DROPDOWN_MENU_WIDTH = 200
+
+  // Register/unregister BLE device update callback on focus
   useFocusEffect(
     useCallback(() => {
       console.log(`DeviceDetailsScreen focused for device ${device.name}`)
@@ -46,7 +53,7 @@ const DeviceDetailsScreen = () => {
   )
 
   useEffect(() => {
-    // Check if we need additional data that requires connection
+    // Attempt background connection if needed, and clean up on unmount
     const needsConnection = shouldAttemptConnection()
 
     if (needsConnection && !backgroundConnectionAttempted) {
@@ -62,18 +69,21 @@ const DeviceDetailsScreen = () => {
     }
   }, [])
 
+  // BLE device update handler
   const handleDeviceUpdate = useCallback((updatedDevice: IWeighDevice) => {
     console.log(`Real-time weight update for ${updatedDevice.name}: GVW=${updatedDevice.gvw}kg`)
     setDevice(updatedDevice)
     setLastWeightUpdate(new Date())
   }, [])
 
+  // Determine if a background connection is needed
   const shouldAttemptConnection = (): boolean => {
     // Only attempt connection if we're missing critical data that's not in extended broadcast
     const hasBasicData = device.gvw > 0 || (device.axleGroups && device.axleGroups.length > 0)
     return !hasBasicData
   }
 
+  // Attempt to connect in the background and fetch details
   const attemptBackgroundConnection = async () => {
     setBackgroundConnectionAttempted(true)
     setConnectionState("connecting")
@@ -95,6 +105,7 @@ const DeviceDetailsScreen = () => {
     }
   }
 
+  // Pull-to-refresh handler
   const onRefresh = async () => {
     setRefreshing(true)
     try {
@@ -112,24 +123,27 @@ const DeviceDetailsScreen = () => {
     }
   }
 
-  // Determine data sources - prefer connected data over broadcast data
+  // Prefer connected data, fallback to broadcast
   const displayName = device.name || "Unknown"
   const displayGvw = deviceDetails?.gvw ?? device.gvw
   const displayGcw = deviceDetails?.gcw ?? device.gcw
   const displayAxleGroups = deviceDetails?.axleGroups?.length ? deviceDetails.axleGroups : device.axleGroups
 
+  // Utility: color for weight value
   const getWeightStatusColor = (weight: number) => {
     if (weight === 0) return "#6A7283"
     if (weight > 0) return "#1D4185"
     return "#FF4444"
   }
 
+  // Utility: color for signal strength
   const getSignalColor = (rssi: number) => {
     if (rssi > -50) return "#41851d"
     if (rssi > -70) return "#d9a322"
     return "#FF0000"
   }
 
+  // Utility: signal bars for RSSI
   const getSignalBars = (rssi: number) => {
     if (rssi > -50) return [true, true, true, true]
     if (rssi > -60) return [true, true, true, false]
@@ -138,8 +152,10 @@ const DeviceDetailsScreen = () => {
     return [false, false, false, false]
   }
 
+  // Is the device currently online?
   const isOnline = device.isOnline !== false
 
+  // Navigation handlers for dropdown menu actions
   const handleConfigureSensors = () => {
     setShowDropdownMenu(false)
     navigation.navigate("SensorSetup", { device })
@@ -169,7 +185,24 @@ const DeviceDetailsScreen = () => {
     navigation.navigate("LinkedVehicles", { device })
   }
 
-  // Convert kg to lbs for display (1 kg = 2.20462 lbs)
+  // Open the dropdown menu below the hamburger button
+  const openDropdownMenu = () => {
+    if (menuButtonRef.current) {
+      menuButtonRef.current?.measureInWindow((x: number, y: number, width: number, height: number) => {
+        const windowWidth = Dimensions.get("window").width
+        let left = x
+        if (x + DROPDOWN_MENU_WIDTH > windowWidth) {
+          left = windowWidth - DROPDOWN_MENU_WIDTH - 8 // 8px margin from right
+        }
+        setDropdownPosition({ top: y + height, left: Math.max(0, left) })
+        setShowDropdownMenu(true)
+      })
+    } else {
+      setShowDropdownMenu(true)
+    }
+  }
+
+  // Utility: convert kg to lbs
   const kgToLbs = (kg: number) => Math.round(kg * 2.20462)
 
   return (
@@ -184,7 +217,7 @@ const DeviceDetailsScreen = () => {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       showsVerticalScrollIndicator={false}
     >
-      {/* Warning Card for Unconfigured Device */}
+      {/* Show warning if device is not configured */}
       {!device.isConfigured && (
         <TouchableOpacity style={styles.warningCard} onPress={handleSetupDevice}>
           <View style={styles.warningIcon}>
@@ -202,9 +235,9 @@ const DeviceDetailsScreen = () => {
         </TouchableOpacity>
       )}
 
-      {/* Main Device Card */}
+      {/* Main device card with header and axle weights */}
       <View style={[styles.deviceCard, !isOnline && styles.deviceCardOffline]}>
-        {/* Device Header - Dark Blue Section */}
+        {/* Device header with asset info and hamburger menu */}
         <View style={[styles.deviceHeader, !isOnline && styles.deviceHeaderOffline]}>
           <View style={styles.deviceHeaderContent}>
             <View style={styles.deviceHeaderLeft}>
@@ -233,7 +266,11 @@ const DeviceDetailsScreen = () => {
               )}
             </View>
             <View style={styles.deviceHeaderRight}>
-              <TouchableOpacity style={styles.menuButton} onPress={() => setShowDropdownMenu(true)}>
+              <TouchableOpacity
+                ref={menuButtonRef}
+                style={styles.menuButton}
+                onPress={openDropdownMenu}
+              >
                 <View style={styles.menuButtonContainer}>
                   <Text style={styles.menuIcon}>☰</Text>
                 </View>
@@ -242,7 +279,7 @@ const DeviceDetailsScreen = () => {
           </View>
         </View>
 
-        {/* Axle Weights Section */}
+        {/* Axle weights section, only if online and data available */}
         {isOnline && displayAxleGroups && displayAxleGroups.length > 0 && (
           <>
             {/* Axle Weights Header - Gray Section */}
@@ -284,7 +321,7 @@ const DeviceDetailsScreen = () => {
           </>
         )}
 
-        {/* Show message when no axle data available */}
+        {/* Show message if no axle data available */}
         {isOnline && (!displayAxleGroups || displayAxleGroups.length === 0) && (
           <>
             <View style={styles.axleWeightsHeader}>
@@ -299,12 +336,19 @@ const DeviceDetailsScreen = () => {
           </>
         )}
 
-        {/* Dropdown Menu Modal */}
+        {/* Dropdown menu for device actions */}
         <DropdownMenu
           visible={showDropdownMenu}
           onRequestClose={() => setShowDropdownMenu(false)}
           overlayStyle={styles.modalOverlay}
-          menuStyle={styles.dropdownMenu}
+          menuStyle={[
+            styles.dropdownMenu,
+            dropdownPosition && {
+              position: "absolute",
+              top: dropdownPosition.top,
+              left: dropdownPosition.left,
+            },
+          ]}
         >
           <TouchableOpacity style={styles.dropdownItem} onPress={handleConfigureSensors}>
             <Text style={styles.dropdownItemText}>Configure Sensors</Text>
@@ -329,6 +373,7 @@ const DeviceDetailsScreen = () => {
   )
 }
 
+// Utility: get time since last seen for device
 const getTimeSinceLastSeen = (lastSeen?: number) => {
   if (!lastSeen) return "unknown"
 

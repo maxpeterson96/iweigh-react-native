@@ -47,6 +47,7 @@ const SystemInfoScreen = () => {
   const [showFactoryResetModal, setShowFactoryResetModal] = useState(false)
   const [isResetting, setIsResetting] = useState(false)
 
+  // Register/unregister for BLE device updates on focus
   useFocusEffect(
     useCallback(() => {
       console.log(`SystemInfoScreen focused for device ${device.name}`)
@@ -79,6 +80,7 @@ const SystemInfoScreen = () => {
     setDevice(updatedDevice)
   }, [])
 
+  // Connect to device and load system information
   const connectAndLoadSystemInfo = async () => {
     setConnectionState("connecting")
     setConnectionProgress("Connecting to device...")
@@ -125,6 +127,7 @@ const SystemInfoScreen = () => {
     }
   }
 
+  // Read and display sensor configuration
   const loadSensorConfiguration = async () => {
     try {
       const sensorConfigs: SensorInfo[] = []
@@ -189,6 +192,7 @@ const SystemInfoScreen = () => {
     }
   }
 
+  // Decode sensor bitfield to readable names
   const decodeSensorBitfield = (bitfield: number): string[] => {
     const sensors: string[] = []
 
@@ -207,6 +211,7 @@ const SystemInfoScreen = () => {
     return sensors
   }
 
+  // Handle factory reset action and confirmation
   const handleFactoryReset = async () => {
     if (connectionState !== "connected") {
       Alert.alert("Error", "Device not connected. Please reconnect and try again.")
@@ -288,6 +293,7 @@ const SystemInfoScreen = () => {
     )
   }
 
+  // Render loading, device info, sensor config, and actions
   return (
     <View style={styles.container}>
       <ScrollView

@@ -23,6 +23,8 @@ import type { RootStackParamList } from "../../App"
 import { styles } from "./styles/ScanStyle"
 import BottomSheetModal from "../components/BottomSheetModal"
 
+// ScanScreen: Main screen for scanning and monitoring BLE devices
+// Imports and setup
 type ScanScreenNavigationProp = StackNavigationProp<RootStackParamList, "Scan">
 
 const { width: screenWidth } = Dimensions.get("window")
@@ -96,7 +98,7 @@ const ScanScreen = () => {
   const updateDebounceRef = useRef<NodeJS.Timeout | null>(null)
   const filterDebounceRef = useRef<NodeJS.Timeout | null>(null)
 
-  // Initialize favorites on component mount
+  // Initialize favorites when component mounts
   useEffect(() => {
     const initializeFavorites = async () => {
       await FavoriteManager.initialize()
@@ -108,7 +110,7 @@ const ScanScreen = () => {
     initializeFavorites()
   }, [])
 
-  // Debounced real-time update callback
+  // Handle real-time BLE device updates with debouncing
   const handleRealTimeUpdates = useCallback(
     (updatedDevices: IWeighDevice[]) => {
       // Clear existing debounce timer
@@ -172,7 +174,7 @@ const ScanScreen = () => {
     [isRestarting],
   )
 
-  // Focus effect to register/unregister for real-time updates
+  // Register/unregister for BLE updates when screen is focused
   useFocusEffect(
     useCallback(() => {
       // Register for continuous real-time updates
@@ -214,11 +216,12 @@ const ScanScreen = () => {
     }, [handleRealTimeUpdates]),
   )
 
+  // Start BLE initialization on mount
   useEffect(() => {
     initializeBle()
   }, [])
 
-  // Enhanced monitor health check with automatic recovery
+  // Monitor BLE health and auto-recover if needed
   useEffect(() => {
     const startHealthMonitoring = () => {
       if (healthCheckIntervalRef.current) {
@@ -306,6 +309,7 @@ const ScanScreen = () => {
     }
   }, [isMonitoring])
 
+  // Request BLE permissions and start monitoring if allowed
   const initializeBle = async () => {
     try {
       setScanStatus("Checking permissions...")
@@ -353,6 +357,7 @@ const ScanScreen = () => {
     }
   }
 
+  // Refresh device list and restart monitoring
   const onRefresh = useCallback(async () => {
     setRefreshing(true)
     setIsRestarting(true)
@@ -436,6 +441,7 @@ const ScanScreen = () => {
     }
   }, [])
 
+  // Navigate to device details when a device is pressed
   const handleDevicePress = useCallback(
     (device: IWeighDevice) => {
       navigation.navigate("DeviceDetails", { device })
@@ -443,7 +449,7 @@ const ScanScreen = () => {
     [navigation],
   )
 
-  // Stable sorting function
+  // Sort devices by signal strength and stability
   const getStableSortedDevices = useCallback((deviceList: IWeighDevice[]): IWeighDevice[] => {
     const sorted = [...deviceList]
     const rssiThreshold = 5 // Smaller threshold for finer RSSI sorting
@@ -492,6 +498,7 @@ const ScanScreen = () => {
     return sorted
   }, [])
 
+  // Toggle favorite status for a device
   const toggleFavorite = useCallback(async (deviceId: string, event: any) => {
     event.stopPropagation()
 
@@ -512,6 +519,7 @@ const ScanScreen = () => {
     }
   }, [])
 
+  // Toggle filter options with debounce
   const toggleFilter = useCallback((filterType: keyof typeof filterOptions) => {
     // Clear existing debounce timer
     if (filterDebounceRef.current) {
@@ -527,6 +535,7 @@ const ScanScreen = () => {
     }, 200)
   }, [])
 
+  // Debounced search query update
   const debouncedSetSearchQuery = useCallback((query: string) => {
     // Clear existing debounce timer
     if (searchDebounceRef.current) {
@@ -539,6 +548,7 @@ const ScanScreen = () => {
     }, 200)
   }, [])
 
+  // Filter and sort devices for display
   const filteredAndSortedDevices = useMemo(() => {
     const filtered = devices.filter((device) => {
       if (!device?.id) {

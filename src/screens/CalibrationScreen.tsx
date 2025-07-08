@@ -25,6 +25,9 @@ import ModalActions from "../components/ModalActions"
 import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
 
+// CalibrationScreen: Handles calibration of axle groups for a device
+
+// Types for navigation and axle group calibration
 type CalibrationScreenRouteProp = RouteProp<RootStackParamList, "Calibration">
 type CalibrationScreenNavigationProp = StackNavigationProp<RootStackParamList, "Calibration">
 
@@ -43,11 +46,14 @@ type ConnectionState = "disconnected" | "connecting" | "connected" | "failed"
 const { width: screenWidth, height: screenHeight } = Dimensions.get("window")
 const isSmallScreen = screenWidth < 600
 
+// Main functional component for calibration
 const CalibrationScreen = () => {
+  // Navigation and route hooks
   const navigation = useNavigation<CalibrationScreenNavigationProp>()
   const route = useRoute<CalibrationScreenRouteProp>()
   const { device } = route.params || {}
 
+  // State for axle groups, calibration, and UI
   const [axleGroups, setAxleGroups] = useState<AxleGroupCalibration[]>([])
   const [selectedAxleGroup, setSelectedAxleGroup] = useState<AxleGroupCalibration | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -60,14 +66,16 @@ const CalibrationScreen = () => {
   const [isSaving, setIsSaving] = useState(false)
   const [showGroupDropdown, setShowGroupDropdown] = useState(false)
 
+  // Ref to track component mount status
   const isMountedRef = useRef(true)
 
   useEffect(() => {
+    // Load axle group and calibration data on mount or device change
     if (device) {
       loadAxleGroupsAndCalibration()
     }
 
-    // Disconnect from device when component unmounts
+    // Clean up BLE connection on unmount
     return () => {
       isMountedRef.current = false
       if (device?.id) {
@@ -82,6 +90,7 @@ const CalibrationScreen = () => {
 
   useFocusEffect(
     useCallback(() => {
+      // Register/unregister BLE device update callback on focus
       console.log(`CalibrationScreen focused for device ${device?.name}`)
       if (device) {
         BleManager.registerDeviceUpdateCallback(device.id, handleDeviceUpdate)
@@ -96,11 +105,13 @@ const CalibrationScreen = () => {
     }, [device]),
   )
 
+  // BLE device update handler
   const handleDeviceUpdate = useCallback((updatedDevice: IWeighDevice) => {
     console.log("Calibration screen received device update:", updatedDevice.name)
     // Device update logic can be added here if needed
   }, [])
 
+  // Load axle group configuration and calibration data from device
   const loadAxleGroupsAndCalibration = async () => {
     if (!device) return
 
@@ -270,6 +281,7 @@ const CalibrationScreen = () => {
     }
   }
 
+  // Start calibration for selected axle group and type
   const startCalibration = (type: CalibrationType) => {
     if (!selectedAxleGroup) return
 
@@ -294,6 +306,7 @@ const CalibrationScreen = () => {
     setSelectedAxleGroup((prev) => (prev ? { ...prev, isCalibrating: true } : null))
   }
 
+  // Cancel calibration and reset state
   const cancelCalibration = () => {
     setShowCalibrationModal(false)
     setActiveCalibrationType(null)
@@ -304,6 +317,7 @@ const CalibrationScreen = () => {
     setSelectedAxleGroup((prev) => (prev ? { ...prev, isCalibrating: false } : null))
   }
 
+  // Save calibration value to device
   const saveCalibration = async () => {
     if (!device || !activeCalibrationType || calibratingGroupNumber === null) return
 
@@ -375,6 +389,7 @@ const CalibrationScreen = () => {
     }
   }
 
+  // Get calibration status string for a group
   const getCalibrationStatus = (group: AxleGroupCalibration): string => {
     if (group.heavyWeight === 0 && group.emptyWeight === 0) return "Not Calibrated"
     if (group.heavyWeight === 0) return "Empty Only"
@@ -382,12 +397,14 @@ const CalibrationScreen = () => {
     return "Fully Calibrated"
   }
 
+  // Get color for calibration status
   const getCalibrationStatusColor = (group: AxleGroupCalibration): string => {
     if (group.heavyWeight === 0 && group.emptyWeight === 0) return "#FF4444"
     if (group.heavyWeight === 0 || group.emptyWeight === 0) return "#d9a322"
     return "#41851d"
   }
 
+  // Handle selection of an axle group from the list
   const handleAxleGroupSelect = (group: AxleGroupCalibration) => {
     if (activeCalibrationType) {
       Alert.alert(
@@ -400,10 +417,12 @@ const CalibrationScreen = () => {
     setShowGroupDropdown(false)
   }
 
+  // Retry connection to device
   const handleRetryConnection = () => {
     loadAxleGroupsAndCalibration()
   }
 
+  // Show loading screen while fetching data
   if (isLoading) {
     return (
       <LoadingScreen
@@ -424,7 +443,7 @@ const CalibrationScreen = () => {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Connection Status */}
+        {/* Connection status card for device */}
         <StatusCard
           connectionState={connectionState}
           deviceName={device?.name || "Unknown Device"}
@@ -433,12 +452,13 @@ const CalibrationScreen = () => {
           styles={styles}
         />
 
-        {/* Main Content */}
+        {/* Main content: axle group selection and calibration controls */}
         {connectionState === "connected" && (
           <View style={[styles.mainContent, isSmallScreen && styles.mainContentSmall]}>
-            {/* Small screen: show dropdown and calibration panel */}
+            {/* Small screen: dropdown for axle group selection */}
             {isSmallScreen ? (
               <View style={styles.smallScreenLayout}>
+                {/* Dropdown for selecting axle group */}
                 <View style={styles.dropdownContainer}>
                   <Text style={styles.dropdownLabel}>Select Axle Group</Text>
                   <TouchableOpacity
@@ -496,8 +516,10 @@ const CalibrationScreen = () => {
                   )}
                 </View>
 
+                {/* Calibration panel for selected axle group */}
                 {selectedAxleGroup && (
                   <View style={styles.fullWidthCalibrationPanel}>
+                    {/* Calibration header and status */}
                     <View style={styles.calibrationHeader}>
                       <Text style={styles.calibrationTitle}>
                         Group {selectedAxleGroup.groupNumber}: {selectedAxleGroup.name}
@@ -510,7 +532,9 @@ const CalibrationScreen = () => {
                       </View>
                     </View>
 
+                    {/* Calibration controls for heavy and empty weights */}
                     <View style={styles.calibrationControls}>
+                      {/* Heavy weight calibration card */}
                       <View style={styles.calibrationCard}>
                         <View style={styles.calibrationCardHeader}>
                           <Text style={styles.calibrationCardTitle}>Heavy Weight</Text>
@@ -537,6 +561,7 @@ const CalibrationScreen = () => {
                         </View>
                       </View>
 
+                      {/* Empty weight calibration card */}
                       <View style={styles.calibrationCard}>
                         <View style={styles.calibrationCardHeader}>
                           <Text style={styles.calibrationCardTitle}>Empty Weight</Text>
@@ -564,6 +589,7 @@ const CalibrationScreen = () => {
                       </View>
                     </View>
 
+                    {/* Warning if calibration is in progress */}
                     {activeCalibrationType && (
                       <View style={styles.activeCalibrationWarning}>
                         <Text style={styles.activeCalibrationText}>
@@ -577,6 +603,7 @@ const CalibrationScreen = () => {
               </View>
             ) : (
               <>
+                {/* Left panel: list of axle groups */}
                 <View style={styles.leftPanel}>
                   <Text style={styles.panelTitle}>Axle Groups</Text>
                   <View style={styles.groupSection}>
@@ -610,6 +637,7 @@ const CalibrationScreen = () => {
                   </View>
                 </View>
 
+                {/* Right panel: calibration controls for selected group */}
                 <View style={styles.rightPanel}>
                   {selectedAxleGroup ? (
                     <View style={styles.calibrationPanel}>
@@ -629,6 +657,7 @@ const CalibrationScreen = () => {
                       </View>
 
                       <View style={styles.calibrationControls}>
+                        {/* Heavy weight calibration card */}
                         <View style={styles.calibrationCard}>
                           <View style={styles.calibrationCardHeader}>
                             <Text style={styles.calibrationCardTitle}>Heavy Weight</Text>
@@ -655,6 +684,7 @@ const CalibrationScreen = () => {
                           </View>
                         </View>
 
+                        {/* Empty weight calibration card */}
                         <View style={styles.calibrationCard}>
                           <View style={styles.calibrationCardHeader}>
                             <Text style={styles.calibrationCardTitle}>Empty Weight</Text>
@@ -682,6 +712,7 @@ const CalibrationScreen = () => {
                         </View>
                       </View>
 
+                      {/* Warning if calibration is in progress */}
                       {activeCalibrationType && (
                         <View style={styles.activeCalibrationWarning}>
                           <Text style={styles.activeCalibrationText}>
@@ -705,6 +736,7 @@ const CalibrationScreen = () => {
           </View>
         )}
 
+        {/* Show retry button if connection failed */}
         {connectionState === "failed" && (
           <View style={styles.retrySection}>
             <TouchableOpacity style={styles.retryButton} onPress={handleRetryConnection}>
@@ -714,50 +746,57 @@ const CalibrationScreen = () => {
         )}
       </ScrollView>
 
-      <AppModal
-        visible={showCalibrationModal}
-        onRequestClose={cancelCalibration}
-        overlayStyle={styles.modalOverlay}
-        contentStyle={styles.modalContent}
-      >
-        <View style={styles.modalHeader}>
-          <Text style={styles.modalTitle}>
-            {activeCalibrationType === "heavy" ? "Heavy" : "Empty"} Weight Calibration
-          </Text>
-          <TouchableOpacity style={styles.modalClose} onPress={cancelCalibration}>
-            <Text style={styles.modalCloseText}>×</Text>
-          </TouchableOpacity>
-        </View>
-        <View style={styles.modalBody}>
-          <Text style={styles.modalDescription}>
-            Enter the {activeCalibrationType} weight for {selectedAxleGroup?.name}:
-          </Text>
-          <View style={styles.inputContainer}>
-            <TextInput
-              style={styles.weightInput}
-              value={calibrationWeight}
-              onChangeText={setCalibrationWeight}
-              placeholder="Enter weight in kg"
-              placeholderTextColor="#6A7283"
-              keyboardType="numeric"
-              selectTextOnFocus
-            />
-            <Text style={styles.inputUnit}>kg</Text>
+      {/* Calibration modal for entering weight */}
+      <Modal visible={showCalibrationModal} transparent animationType="slide" onRequestClose={cancelCalibration}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>
+                {activeCalibrationType === "heavy" ? "Heavy" : "Empty"} Weight Calibration
+              </Text>
+              <TouchableOpacity style={styles.modalClose} onPress={cancelCalibration}>
+                <Text style={styles.modalCloseText}>×</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.modalBody}>
+              <Text style={styles.modalDescription}>
+                Enter the {activeCalibrationType} weight for {selectedAxleGroup?.name}:
+              </Text>
+
+              <View style={styles.inputContainer}>
+                <TextInput
+                  style={styles.weightInput}
+                  value={calibrationWeight}
+                  onChangeText={setCalibrationWeight}
+                  placeholder="Enter weight in kg"
+                  placeholderTextColor="#6A7283"
+                  keyboardType="numeric"
+                  selectTextOnFocus
+                />
+                <Text style={styles.inputUnit}>kg</Text>
+              </View>
+            </View>
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity style={styles.cancelButton} onPress={cancelCalibration}>
+                <Text style={styles.cancelButtonText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.saveButton, isSaving && styles.saveButtonDisabled]}
+                onPress={saveCalibration}
+                disabled={isSaving}
+              >
+                {isSaving ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.saveButtonText}>Save Calibration</Text>
+                )}
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
-        <ModalActions
-          cancelText="Cancel"
-          confirmText="Save Calibration"
-          onCancel={cancelCalibration}
-          onConfirm={saveCalibration}
-          isConfirming={isSaving}
-          cancelButtonStyle={styles.cancelButton}
-          confirmButtonStyle={[styles.saveButton, isSaving && styles.saveButtonDisabled]}
-          cancelButtonTextStyle={styles.cancelButtonText}
-          confirmButtonTextStyle={styles.saveButtonText}
-          disabled={isSaving}
-        />
-      </AppModal>
+      </Modal>
     </View>
   )
 }

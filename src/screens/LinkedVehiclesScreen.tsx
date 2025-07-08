@@ -54,7 +54,10 @@ const LinkedVehiclesScreen = () => {
   const [isLinking, setIsLinking] = useState(false)
   const [isUnlinking, setIsUnlinking] = useState(false)
 
-  // Helper function to filter nearby trailers based on linked vehicles
+  // LinkedVehiclesScreen: Manage and display linked trailers for a device
+  // Imports and setup
+
+  // Helper to filter nearby trailers not already linked
   const filterNearbyTrailers = useCallback((discoveredDevices: IWeighDevice[], linkedSerialNumbers: string[]) => {
     const trailers = discoveredDevices.filter(
       (d) => d.scaleType === "trailer" && d.isOnline !== false && !linkedSerialNumbers.includes(d.serialNumber),
@@ -64,7 +67,7 @@ const LinkedVehiclesScreen = () => {
     return trailers
   }, [])
 
-  // Continuous monitoring function
+  // Start and stop continuous monitoring of linked vehicles
   const startContinuousMonitoring = useCallback(() => {
     if (monitoringIntervalRef.current) {
       clearInterval(monitoringIntervalRef.current)
@@ -96,6 +99,7 @@ const LinkedVehiclesScreen = () => {
     }
   }, [])
 
+  // Handle global BLE device updates and update UI
   // Global device update handler - stable reference
   const handleGlobalDeviceUpdate = useCallback(
     (devices: IWeighDevice[]) => {
@@ -119,6 +123,7 @@ const LinkedVehiclesScreen = () => {
     [filterNearbyTrailers, connectionState],
   )
 
+  // Register/unregister for BLE updates and load data on focus
   // Focus effect to register for device updates and load data
   useFocusEffect(
     useCallback(() => {
@@ -136,6 +141,7 @@ const LinkedVehiclesScreen = () => {
     }, [device.id, device.name, handleGlobalDeviceUpdate, stopContinuousMonitoring]),
   )
 
+  // Clean up on unmount
   useEffect(() => {
     return () => {
       isMountedRef.current = false
@@ -149,10 +155,12 @@ const LinkedVehiclesScreen = () => {
     }
   }, [device.id, stopContinuousMonitoring])
 
+  // Update device state when BLE device changes
   const handleDeviceUpdate = useCallback((updatedDevice: IWeighDevice) => {
     setDevice(updatedDevice)
   }, [])
 
+  // Load linked vehicles and nearby trailers
   const loadLinkedVehiclesData = async () => {
     if (isLoadingRef.current) {
       return
@@ -219,7 +227,7 @@ const LinkedVehiclesScreen = () => {
     }
   }
 
-  // Quiet version for continuous monitoring (doesn't update UI state)
+  // Quietly load linked vehicles for background monitoring
   const loadLinkedVehiclesQuiet = async (): Promise<LinkedVehicle[]> => {
     try {
       const linked: LinkedVehicle[] = []
@@ -251,6 +259,7 @@ const LinkedVehiclesScreen = () => {
     }
   }
 
+  // Load nearby trailers for display
   const loadNearbyTrailers = async (currentLinkedVehicles?: LinkedVehicle[]) => {
     try {
       const discoveredDevices = BleManager.getDiscoveredDevices()
@@ -282,6 +291,7 @@ const LinkedVehiclesScreen = () => {
     }
   }
 
+  // Link a trailer to the device
   const handleLinkTrailer = async (trailer: IWeighDevice) => {
     if (connectionState !== "connected") {
       Alert.alert("Error", "Device not connected. Please reconnect and try again.")
@@ -332,6 +342,7 @@ const LinkedVehiclesScreen = () => {
     )
   }
 
+  // Unlink a trailer from the device
   const handleUnlinkTrailer = async (linkedVehicle: LinkedVehicle) => {
     if (connectionState !== "connected") {
       Alert.alert("Error", "Device not connected. Please reconnect and try again.")
@@ -374,12 +385,14 @@ const LinkedVehiclesScreen = () => {
     ])
   }
 
+  // Retry connection if failed
   const handleRetryConnection = () => {
     if (!isLoadingRef.current) {
       loadLinkedVehiclesData()
     }
   }
 
+  // Get color and bars for signal strength
   const getSignalColor = (rssi: number) => {
     if (rssi > -50) return "#41851d"
     if (rssi > -70) return "#d9a322"
@@ -409,6 +422,7 @@ const LinkedVehiclesScreen = () => {
     )
   }
 
+  // Render loading, main content, or retry UI
   return (
     <ScrollView
       style={styles.container}

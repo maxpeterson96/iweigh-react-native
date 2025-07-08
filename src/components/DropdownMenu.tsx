@@ -1,5 +1,5 @@
 import React from "react"
-import { View, TouchableOpacity, Text } from "react-native"
+import { Modal, TouchableOpacity, View } from "react-native"
 
 interface DropdownMenuProps {
   visible: boolean
@@ -12,10 +12,10 @@ interface DropdownMenuProps {
 const DropdownMenu: React.FC<DropdownMenuProps> = ({ visible, onRequestClose, overlayStyle, menuStyle, children }) => {
   if (!visible) return null
   return (
-    <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} pointerEvents="box-none">
-      <TouchableOpacity style={overlayStyle} onPress={onRequestClose} activeOpacity={1} />
-      <View style={menuStyle}>{children}</View>
-    </View>
+    <Modal visible={visible} transparent animationType="none" onRequestClose={onRequestClose}>
+      <TouchableOpacity style={[{ flex: 1 }, overlayStyle]} onPress={onRequestClose} activeOpacity={1} />
+      <View style={[{ position: "absolute", zIndex: 9999 }, menuStyle]}>{children}</View>
+    </Modal>
   )
 }
 

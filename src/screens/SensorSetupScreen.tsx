@@ -15,6 +15,8 @@ import { styles } from "./styles/SensorSetupStyle"
 import AppModal from "../components/AppModal"
 import ModalOption from "../components/ModalOption"
 
+// SensorSetupScreen: Configure sensors and axle groups for a device
+// Imports and setup
 // Types defined inline
 interface SensorSetupData {
   deviceType: "truck" | "trailer" | "tractor"
@@ -57,6 +59,7 @@ const SENSOR_OPTIONS: SensorOption[] = [
   { id: "mechanical-port-4", label: "Mechanical Sensor #4", bitfield: 0x40 },
 ]
 
+// Sensor options and helpers for bitfield encoding/decoding
 // Decodes a sensor bitfield into an array of sensor types
 const decodeSensorBitfield = (bitfield: number): SensorType[] => {
   const sensors: SensorType[] = []
@@ -73,6 +76,7 @@ const decodeSensorBitfield = (bitfield: number): SensorType[] => {
   return sensors
 }
 
+// VIN validation and formatting helpers
 // VIN validation function
 const validateVIN = (vin: string): boolean => {
   const cleanVin = vin.replace(/\s/g, "").toUpperCase()
@@ -186,6 +190,7 @@ const SensorSetupScreen = () => {
     }
   }, [currentStep, device, hasLoadedDeviceData, isLoading])
 
+  // Load device data and update setup state
   const loadDeviceData = async () => {
     if (!device) return
     try {
@@ -332,6 +337,7 @@ const SensorSetupScreen = () => {
     }
   }
 
+  // Save configuration to device and cache
   const handleSaveToDevice = async () => {
     if (!device) {
       Alert.alert("Error", "No device selected")
@@ -508,6 +514,7 @@ const SensorSetupScreen = () => {
     ])
   }
 
+  // Toggle sensor selection for axle group
   const toggleSensor = (sensorType: SensorType) => {
     if (sensorType === "all") {
       if (selectedSensors.includes("all")) {
@@ -525,6 +532,7 @@ const SensorSetupScreen = () => {
     }
   }
 
+  // Helpers for displaying sensor and axle group info
   const getSensorDisplayText = (sensors: SensorType[]): string => {
     if (sensors.includes("all")) {
       return "All"
