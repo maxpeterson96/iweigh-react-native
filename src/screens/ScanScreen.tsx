@@ -450,7 +450,10 @@ const ScanScreen = (props: any) => {
   // Navigate to device details when a device is pressed
   const handleDevicePress = useCallback(
     (device: IWeighDevice) => {
-      navigation.navigate("DeviceDetails", { device })
+      // Only navigate if device is online
+      if (device.isOnline !== false) {
+        navigation.navigate("DeviceDetails", { device })
+      }
     },
     [navigation],
   )
