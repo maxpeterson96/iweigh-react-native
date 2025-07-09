@@ -18,6 +18,10 @@ import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
 import type { RouteProp } from "@react-navigation/native"
 import { styles } from "./styles/LinkedVehiclesStyle"
+import LoadingScreen from "../components/LoadingScreen"
+import StatusCard from "../components/StatusCard"
+import LinkedVehicleCard from "../components/LinkedVehicleCard"
+import NearbyTrailerCard from "../components/NearbyTrailerCard"
 
 type LinkedVehiclesScreenRouteProp = RouteProp<RootStackParamList, "LinkedVehicles">
 type LinkedVehiclesNavigationProp = StackNavigationProp<RootStackParamList, "LinkedVehicles">
@@ -52,7 +56,10 @@ const LinkedVehiclesScreen = () => {
   const [isLinking, setIsLinking] = useState(false)
   const [isUnlinking, setIsUnlinking] = useState(false)
 
-  // Helper function to filter nearby trailers based on linked vehicles
+  // LinkedVehiclesScreen: Manage and display linked trailers for a device
+  // Imports and setup
+
+  // Helper to filter nearby trailers not already linked
   const filterNearbyTrailers = useCallback((discoveredDevices: IWeighDevice[], linkedSerialNumbers: string[]) => {
     const trailers = discoveredDevices.filter(
       (d) => d.scaleType === "trailer" && d.isOnline !== false && !linkedSerialNumbers.includes(d.serialNumber),
@@ -62,7 +69,7 @@ const LinkedVehiclesScreen = () => {
     return trailers
   }, [])
 
-  // Continuous monitoring function
+  // Start and stop continuous monitoring of linked vehicles
   const startContinuousMonitoring = useCallback(() => {
     if (monitoringIntervalRef.current) {
       clearInterval(monitoringIntervalRef.current)
@@ -94,6 +101,7 @@ const LinkedVehiclesScreen = () => {
     }
   }, [])
 
+  // Handle global BLE device updates and update UI
   // Global device update handler - stable reference
   const handleGlobalDeviceUpdate = useCallback(
     (devices: IWeighDevice[]) => {
@@ -117,6 +125,7 @@ const LinkedVehiclesScreen = () => {
     [filterNearbyTrailers, connectionState],
   )
 
+  // Register/unregister for BLE updates and load data on focus
   // Focus effect to register for device updates and load data
   useFocusEffect(
     useCallback(() => {
@@ -134,6 +143,7 @@ const LinkedVehiclesScreen = () => {
     }, [device.id, device.name, handleGlobalDeviceUpdate, stopContinuousMonitoring]),
   )
 
+  // Clean up on unmount
   useEffect(() => {
     return () => {
       isMountedRef.current = false
@@ -147,10 +157,12 @@ const LinkedVehiclesScreen = () => {
     }
   }, [device.id, stopContinuousMonitoring])
 
+  // Update device state when BLE device changes
   const handleDeviceUpdate = useCallback((updatedDevice: IWeighDevice) => {
     setDevice(updatedDevice)
   }, [])
 
+  // Load linked vehicles and nearby trailers
   const loadLinkedVehiclesData = async () => {
     if (isLoadingRef.current) {
       return
@@ -217,7 +229,7 @@ const LinkedVehiclesScreen = () => {
     }
   }
 
-  // Quiet version for continuous monitoring (doesn't update UI state)
+  // Quietly load linked vehicles for background monitoring
   const loadLinkedVehiclesQuiet = async (): Promise<LinkedVehicle[]> => {
     try {
       const linked: LinkedVehicle[] = []
@@ -249,6 +261,7 @@ const LinkedVehiclesScreen = () => {
     }
   }
 
+  // Load nearby trailers for display
   const loadNearbyTrailers = async (currentLinkedVehicles?: LinkedVehicle[]) => {
     try {
       const discoveredDevices = BleManager.getDiscoveredDevices()
@@ -280,6 +293,7 @@ const LinkedVehiclesScreen = () => {
     }
   }
 
+  // Link a trailer to the device
   const handleLinkTrailer = async (trailer: IWeighDevice) => {
     if (connectionState !== "connected") {
       Alert.alert("Error", "Device not connected. Please reconnect and try again.")
@@ -330,6 +344,7 @@ const LinkedVehiclesScreen = () => {
     )
   }
 
+  // Unlink a trailer from the device
   const handleUnlinkTrailer = async (linkedVehicle: LinkedVehicle) => {
     if (connectionState !== "connected") {
       Alert.alert("Error", "Device not connected. Please reconnect and try again.")
@@ -372,12 +387,14 @@ const LinkedVehiclesScreen = () => {
     ])
   }
 
+  // Retry connection if failed
   const handleRetryConnection = () => {
     if (!isLoadingRef.current) {
       loadLinkedVehiclesData()
     }
   }
 
+  // Get color and bars for signal strength
   const getSignalColor = (rssi: number) => {
     if (rssi > -50) return "#41851d"
     if (rssi > -70) return "#d9a322"
@@ -396,14 +413,18 @@ const LinkedVehiclesScreen = () => {
 
   if (isLoading) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#1D4185" />
-        <Text style={styles.loadingText}>Loading linked vehicles...</Text>
-        {connectionProgress && <Text style={styles.loadingSubtext}>{connectionProgress}</Text>}
-      </View>
+      <LoadingScreen
+        loadingText="Loading linked vehicles..."
+        subtext={connectionProgress}
+        containerStyle={styles.loadingContainer}
+        textStyle={styles.loadingText}
+        subtextStyle={styles.loadingSubtext}
+        indicatorColor="#1D4185"
+      />
     )
   }
 
+  // Render loading, main content, or retry UI
   return (
     <ScrollView
       style={styles.container}
@@ -417,22 +438,13 @@ const LinkedVehiclesScreen = () => {
       showsVerticalScrollIndicator={false}
     >
       {/* Connection Status Card */}
-      <View style={styles.statusCard}>
-        <View style={styles.statusHeader}>
-          <Text style={styles.statusTitle}>Connection Status</Text>
-          <View
-            style={[
-              styles.statusIndicator,
-              connectionState === "connected" && styles.statusIndicatorConnected,
-              connectionState === "connecting" && styles.statusIndicatorConnecting,
-              connectionState === "failed" && styles.statusIndicatorFailed,
-            ]}
-          />
-        </View>
-        <Text style={styles.deviceName}>{device.name}</Text>
-        <Text style={styles.deviceSerial}>S/N: {device.serialNumber}</Text>
-        {connectionProgress && <Text style={styles.progressText}>{connectionProgress}</Text>}
-      </View>
+      <StatusCard
+        connectionState={connectionState}
+        deviceName={device.name}
+        deviceSerial={device.serialNumber}
+        connectionProgress={connectionProgress}
+        styles={styles}
+      />
 
       {connectionState === "connected" && (
         <>
@@ -476,51 +488,13 @@ const LinkedVehiclesScreen = () => {
             ) : (
               <View style={styles.linkedVehiclesContainer}>
                 {linkedVehicles.map((linkedVehicle, index) => (
-                  <View key={`linked-${index}`} style={styles.linkedVehicleCard}>
-                    <View style={styles.linkedVehicleHeader}>
-                      <View style={styles.linkedVehicleInfo}>
-                        <Text style={styles.linkedVehicleName}>
-                          {linkedVehicle.device?.name || `Trailer ${linkedVehicle.serialNumber}`}
-                        </Text>
-                        <Text style={styles.linkedVehicleSerial}>S/N: {linkedVehicle.serialNumber}</Text>
-                      </View>
-                      <View style={styles.linkedVehicleActions}>
-                        <View
-                          style={[
-                            styles.statusBadge,
-                            linkedVehicle.isConnected ? styles.statusOnline : styles.statusOffline,
-                          ]}
-                        >
-                          <Text
-                            style={[styles.statusText, { color: linkedVehicle.isConnected ? "#FFFFFF" : "#FFFFFF" }]}
-                          >
-                            {linkedVehicle.isConnected ? "ONLINE" : "OFFLINE"}
-                          </Text>
-                        </View>
-                        <TouchableOpacity
-                          style={[styles.unlinkButton, isUnlinking && styles.unlinkButtonDisabled]}
-                          onPress={() => handleUnlinkTrailer(linkedVehicle)}
-                          disabled={isUnlinking}
-                        >
-                          {isUnlinking ? (
-                            <ActivityIndicator size="small" color="#FFFFFF" />
-                          ) : (
-                            <Text style={styles.unlinkButtonText}>UNLINK</Text>
-                          )}
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                    {linkedVehicle.device && (
-                      <View style={styles.linkedVehicleDetails}>
-                        <Text style={styles.linkedVehicleType}>{linkedVehicle.device.scaleType.toUpperCase()}</Text>
-                        {linkedVehicle.device.gvw > 0 && (
-                          <Text style={styles.linkedVehicleWeight}>
-                            Weight: {linkedVehicle.device.gvw.toLocaleString()} kg
-                          </Text>
-                        )}
-                      </View>
-                    )}
-                  </View>
+                  <LinkedVehicleCard
+                    key={`linked-${index}`}
+                    linkedVehicle={linkedVehicle}
+                    isUnlinking={isUnlinking}
+                    onUnlink={() => handleUnlinkTrailer(linkedVehicle)}
+                    styles={styles}
+                  />
                 ))}
               </View>
             )}
@@ -544,48 +518,15 @@ const LinkedVehiclesScreen = () => {
             ) : (
               <View style={styles.nearbyTrailersContainer}>
                 {nearbyTrailers.map((trailer, index) => (
-                  <TouchableOpacity
+                  <NearbyTrailerCard
                     key={`nearby-${trailer.id}`}
-                    style={[styles.nearbyTrailerCard, isLinking && styles.nearbyTrailerCardDisabled]}
-                    onPress={() => handleLinkTrailer(trailer)}
-                    disabled={isLinking}
-                  >
-                    <View style={styles.nearbyTrailerHeader}>
-                      <View style={styles.nearbyTrailerInfo}>
-                        <Text style={styles.nearbyTrailerName}>{trailer.name}</Text>
-                        <Text style={styles.nearbyTrailerSerial}>S/N: {trailer.serialNumber}</Text>
-                        <Text style={styles.nearbyTrailerType}>{trailer.scaleType.toUpperCase()}</Text>
-                      </View>
-                      <View style={styles.nearbyTrailerActions}>
-                        <View style={styles.signalBars}>
-                          {getSignalBars(trailer.rssi || -100).map((active, barIndex) => (
-                            <View
-                              key={barIndex}
-                              style={[
-                                styles.signalBar,
-                                { height: (barIndex + 1) * 2 + 3 },
-                                active && { backgroundColor: getSignalColor(trailer.rssi || -100) },
-                              ]}
-                            />
-                          ))}
-                        </View>
-                        <View style={[styles.linkButton, isLinking && styles.linkButtonDisabled]}>
-                          {isLinking ? (
-                            <ActivityIndicator size="small" color="#FFFFFF" />
-                          ) : (
-                            <Text style={styles.linkButtonText}>LINK</Text>
-                          )}
-                        </View>
-                      </View>
-                    </View>
-                    {trailer.gvw > 0 && (
-                      <View style={styles.nearbyTrailerDetails}>
-                        <Text style={styles.nearbyTrailerWeight}>
-                          Current Weight: {trailer.gvw.toLocaleString()} kg
-                        </Text>
-                      </View>
-                    )}
-                  </TouchableOpacity>
+                    trailer={trailer}
+                    isLinking={isLinking}
+                    onLink={() => handleLinkTrailer(trailer)}
+                    getSignalBars={getSignalBars}
+                    getSignalColor={getSignalColor}
+                    styles={styles}
+                  />
                 ))}
               </View>
             )}

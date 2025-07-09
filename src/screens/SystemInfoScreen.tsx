@@ -1,6 +1,6 @@
 "use client"
 import { useState, useEffect, useCallback, useRef } from "react"
-import { View, Text, ScrollView, Alert, TouchableOpacity, ActivityIndicator, Modal, Dimensions } from "react-native"
+import { View, Text, ScrollView, Alert, TouchableOpacity, ActivityIndicator, Dimensions } from "react-native"
 import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
@@ -11,6 +11,12 @@ import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
 import type { RouteProp } from "@react-navigation/native"
 import { styles } from "./styles/SystemInfoStyle"
+import AppModal from "../components/AppModal"
+import ModalActions from "../components/ModalActions"
+import LoadingScreen from "../components/LoadingScreen"
+import StatusCard from "../components/StatusCard"
+import InfoRow from "../components/InfoRow"
+import SensorCard from "../components/SensorCard"
 
 type SystemInfoScreenRouteProp = RouteProp<RootStackParamList, "SystemInfo">
 type SystemInfoNavigationProp = StackNavigationProp<RootStackParamList, "SystemInfo">
@@ -43,6 +49,7 @@ const SystemInfoScreen = () => {
   const [showFactoryResetModal, setShowFactoryResetModal] = useState(false)
   const [isResetting, setIsResetting] = useState(false)
 
+  // Register/unregister for BLE device updates on focus
   useFocusEffect(
     useCallback(() => {
       console.log(`SystemInfoScreen focused for device ${device.name}`)
@@ -75,6 +82,7 @@ const SystemInfoScreen = () => {
     setDevice(updatedDevice)
   }, [])
 
+  // Connect to device and load system information
   const connectAndLoadSystemInfo = async () => {
     setConnectionState("connecting")
     setConnectionProgress("Connecting to device...")
@@ -121,6 +129,7 @@ const SystemInfoScreen = () => {
     }
   }
 
+  // Read and display sensor configuration
   const loadSensorConfiguration = async () => {
     try {
       const sensorConfigs: SensorInfo[] = []
@@ -185,6 +194,7 @@ const SystemInfoScreen = () => {
     }
   }
 
+  // Decode sensor bitfield to readable names
   const decodeSensorBitfield = (bitfield: number): string[] => {
     const sensors: string[] = []
 
@@ -203,6 +213,7 @@ const SystemInfoScreen = () => {
     return sensors
   }
 
+  // Handle factory reset action and confirmation
   const handleFactoryReset = async () => {
     if (connectionState !== "connected") {
       Alert.alert("Error", "Device not connected. Please reconnect and try again.")
@@ -273,14 +284,18 @@ const SystemInfoScreen = () => {
 
   if (isLoading) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#1D4185" />
-        <Text style={styles.loadingText}>Loading system information...</Text>
-        {connectionProgress && <Text style={styles.loadingSubtext}>{connectionProgress}</Text>}
-      </View>
+      <LoadingScreen
+        loadingText="Loading system information..."
+        subtext={connectionProgress}
+        containerStyle={styles.loadingContainer}
+        textStyle={styles.loadingText}
+        subtextStyle={styles.loadingSubtext}
+        indicatorColor="#1D4185"
+      />
     )
   }
 
+  // Render loading, device info, sensor config, and actions
   return (
     <View style={styles.container}>
       <ScrollView
@@ -293,82 +308,56 @@ const SystemInfoScreen = () => {
         ]}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.statusCard}>
-          <View style={styles.statusHeader}>
-            <Text style={styles.statusTitle}>Connection Status</Text>
-            <View
-              style={[
-                styles.statusIndicator,
-                connectionState === "connected" && styles.statusIndicatorConnected,
-                connectionState === "connecting" && styles.statusIndicatorConnecting,
-                connectionState === "failed" && styles.statusIndicatorFailed,
-              ]}
-            />
-          </View>
-          <Text style={styles.deviceName}>{device.name}</Text>
-          <Text style={styles.deviceSerial}>S/N: {device.serialNumber}</Text>
-          {connectionProgress && <Text style={styles.progressText}>{connectionProgress}</Text>}
-        </View>
+        <StatusCard
+          connectionState={connectionState}
+          deviceName={device.name}
+          deviceSerial={device.serialNumber}
+          connectionProgress={connectionProgress}
+          styles={styles}
+        />
 
         {connectionState === "connected" && (
           <>
             <View style={styles.infoCard}>
               <Text style={styles.cardTitle}>Device Information</Text>
 
-              <View style={styles.infoRow}>
-                <Text style={styles.infoLabel}>Device Name</Text>
-                <Text style={styles.infoValue}>{device.name}</Text>
-              </View>
-
-              <View style={styles.infoRow}>
-                <Text style={styles.infoLabel}>Serial Number</Text>
-                <Text style={styles.infoValue}>{device.serialNumber}</Text>
-              </View>
-
-              <View style={styles.infoRow}>
-                <Text style={styles.infoLabel}>Scale Type</Text>
-                <Text style={styles.infoValue}>{device.scaleType.toUpperCase()}</Text>
-              </View>
-
+              <InfoRow label="Device Name" value={device.name} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
+              <InfoRow label="Serial Number" value={device.serialNumber} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
+              <InfoRow label="Scale Type" value={device.scaleType.toUpperCase()} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               {deviceDetails?.firmwareVersion && (
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Firmware Version</Text>
-                  <Text style={styles.infoValue}>{deviceDetails.firmwareVersion}</Text>
-                </View>
+                <InfoRow label="Firmware Version" value={deviceDetails.firmwareVersion} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               )}
-
               {(deviceDetails?.vin || device.vin) && (
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>VIN</Text>
-                  <Text style={styles.infoValue}>{deviceDetails?.vin || device.vin}</Text>
-                </View>
+                <InfoRow label="VIN" value={deviceDetails?.vin || device.vin} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               )}
-
               {device.friendlyName && (
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Asset ID</Text>
-                  <Text style={styles.infoValue}>{device.friendlyName}</Text>
-                </View>
+                <InfoRow label="Asset ID" value={device.friendlyName} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               )}
-
-              <View style={styles.infoRow}>
-                <Text style={styles.infoLabel}>Configuration Status</Text>
-                <View style={styles.statusBadgeContainer}>
-                  <View
-                    style={[
-                      styles.statusBadge,
-                      device.isConfigured ? styles.configuredBadge : styles.unconfiguredBadge,
-                    ]}
-                  >
-                    <Text style={styles.statusBadgeText}>{device.isConfigured ? "CONFIGURED" : "SETUP REQUIRED"}</Text>
+              <InfoRow
+                label="Configuration Status"
+                value={
+                  <View style={styles.statusBadgeContainer}>
+                    <View
+                      style={[
+                        styles.statusBadge,
+                        device.isConfigured ? styles.configuredBadge : styles.unconfiguredBadge,
+                      ]}
+                    >
+                      <Text style={styles.statusBadgeText}>{device.isConfigured ? "CONFIGURED" : "SETUP REQUIRED"}</Text>
+                    </View>
                   </View>
-                </View>
-              </View>
-
-              <View style={styles.infoRow}>
-                <Text style={styles.infoLabel}>Weight Broadcast</Text>
-                <Text style={styles.infoValue}>{device.weightBroadcastEnabled === false ? "Disabled" : "Enabled"}</Text>
-              </View>
+                }
+                rowStyle={styles.infoRow}
+                labelStyle={styles.infoLabel}
+                valueStyle={styles.infoValue}
+              />
+              <InfoRow
+                label="Weight Broadcast"
+                value={device.weightBroadcastEnabled === false ? "Disabled" : "Enabled"}
+                rowStyle={styles.infoRow}
+                labelStyle={styles.infoLabel}
+                valueStyle={styles.infoValue}
+              />
             </View>
 
             <View style={styles.infoCard}>
@@ -388,23 +377,13 @@ const SystemInfoScreen = () => {
                   </Text>
 
                   {sensorInfo.map((sensor) => (
-                    <View key={sensor.groupNumber} style={styles.sensorCard}>
-                      <View style={styles.sensorHeader}>
-                        <Text style={styles.sensorTitle}>Group {sensor.groupNumber}</Text>
-                        <Text style={styles.sensorName}>{sensor.name}</Text>
-                      </View>
-
-                      <View style={styles.sensorDetails}>
-                        <Text style={styles.sensorLabel}>Sensors:</Text>
-                        <View style={styles.sensorList}>
-                          {sensor.sensors.map((sensorName, index) => (
-                            <View key={index} style={styles.sensorChip}>
-                              <Text style={styles.sensorChipText}>{sensorName}</Text>
-                            </View>
-                          ))}
-                        </View>
-                      </View>
-                    </View>
+                    <SensorCard
+                      key={sensor.groupNumber}
+                      groupNumber={sensor.groupNumber}
+                      name={sensor.name}
+                      sensors={sensor.sensors}
+                      styles={styles}
+                    />
                   ))}
                 </>
               )}
@@ -441,45 +420,35 @@ const SystemInfoScreen = () => {
         )}
       </ScrollView>
 
-      <Modal
+      <AppModal
         visible={showFactoryResetModal}
-        transparent
-        animationType="fade"
         onRequestClose={() => setShowFactoryResetModal(false)}
+        overlayStyle={styles.modalOverlay}
+        contentStyle={styles.modalContent}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>⚠️ Final Confirmation</Text>
-            </View>
-
-            <View style={styles.modalBody}>
-              <Text style={styles.modalText}>You are about to perform a factory reset on:</Text>
-              <Text style={styles.modalDeviceInfo}>
-                {device.name} (S/N: {device.serialNumber})
-              </Text>
-              <Text style={styles.modalWarning}>This will permanently erase ALL data and cannot be undone.</Text>
-            </View>
-
-            <View style={styles.modalActions}>
-              <TouchableOpacity style={styles.modalCancelButton} onPress={() => setShowFactoryResetModal(false)}>
-                <Text style={styles.modalCancelButtonText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.modalConfirmButton, isResetting && styles.modalConfirmButtonDisabled]}
-                onPress={handleFactoryReset}
-                disabled={isResetting}
-              >
-                {isResetting ? (
-                  <ActivityIndicator color="#FFFFFF" size="small" />
-                ) : (
-                  <Text style={styles.modalConfirmButtonText}>Reset Device</Text>
-                )}
-              </TouchableOpacity>
-            </View>
-          </View>
+        <View style={styles.modalHeader}>
+          <Text style={styles.modalTitle}>⚠️ Final Confirmation</Text>
         </View>
-      </Modal>
+        <View style={styles.modalBody}>
+          <Text style={styles.modalText}>You are about to perform a factory reset on:</Text>
+          <Text style={styles.modalDeviceInfo}>
+            {device.name} (S/N: {device.serialNumber})
+          </Text>
+          <Text style={styles.modalWarning}>This will permanently erase ALL data and cannot be undone.</Text>
+        </View>
+        <ModalActions
+          cancelText="Cancel"
+          confirmText="Reset Device"
+          onCancel={() => setShowFactoryResetModal(false)}
+          onConfirm={handleFactoryReset}
+          isConfirming={isResetting}
+          cancelButtonStyle={styles.modalCancelButton}
+          confirmButtonStyle={[styles.modalConfirmButton, isResetting && styles.modalConfirmButtonDisabled]}
+          cancelButtonTextStyle={styles.modalCancelButtonText}
+          confirmButtonTextStyle={styles.modalConfirmButtonText}
+          disabled={isResetting}
+        />
+      </AppModal>
     </View>
   )
 }

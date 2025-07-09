@@ -12,7 +12,12 @@ import { BleConstants } from "../constants/BleConstants"
 import { DeviceConfigCache, type CachedDeviceConfig } from "../services/DeviceConfigCache"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { styles } from "./styles/SensorSetupStyle"
+import AppModal from "../components/AppModal"
+import ModalOption from "../components/ModalOption"
+import AxleGroupCard from "../components/AxleGroupCard"
 
+// SensorSetupScreen: Configure sensors and axle groups for a device
+// Imports and setup
 // Types defined inline
 interface SensorSetupData {
   deviceType: "truck" | "trailer" | "tractor"
@@ -55,6 +60,7 @@ const SENSOR_OPTIONS: SensorOption[] = [
   { id: "mechanical-port-4", label: "Mechanical Sensor #4", bitfield: 0x40 },
 ]
 
+// Sensor options and helpers for bitfield encoding/decoding
 // Decodes a sensor bitfield into an array of sensor types
 const decodeSensorBitfield = (bitfield: number): SensorType[] => {
   const sensors: SensorType[] = []
@@ -71,6 +77,7 @@ const decodeSensorBitfield = (bitfield: number): SensorType[] => {
   return sensors
 }
 
+// VIN validation and formatting helpers
 // VIN validation function
 const validateVIN = (vin: string): boolean => {
   const cleanVin = vin.replace(/\s/g, "").toUpperCase()
@@ -184,6 +191,7 @@ const SensorSetupScreen = () => {
     }
   }, [currentStep, device, hasLoadedDeviceData, isLoading])
 
+  // Load device data and update setup state
   const loadDeviceData = async () => {
     if (!device) return
     try {
@@ -330,6 +338,7 @@ const SensorSetupScreen = () => {
     }
   }
 
+  // Save configuration to device and cache
   const handleSaveToDevice = async () => {
     if (!device) {
       Alert.alert("Error", "No device selected")
@@ -506,6 +515,7 @@ const SensorSetupScreen = () => {
     ])
   }
 
+  // Toggle sensor selection for axle group
   const toggleSensor = (sensorType: SensorType) => {
     if (sensorType === "all") {
       if (selectedSensors.includes("all")) {
@@ -523,6 +533,7 @@ const SensorSetupScreen = () => {
     }
   }
 
+  // Helpers for displaying sensor and axle group info
   const getSensorDisplayText = (sensors: SensorType[]): string => {
     if (sensors.includes("all")) {
       return "All"
@@ -625,33 +636,30 @@ const SensorSetupScreen = () => {
           )}
         </>,
       )}
-      <Modal
+      <AppModal
         visible={showDeviceTypeModal}
-        transparent
-        animationType="fade"
         onRequestClose={() => setShowDeviceTypeModal(false)}
+        overlayStyle={styles.modalOverlay}
+        contentStyle={styles.modalContent}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Select Device Type</Text>
-            {["truck", "trailer", "tractor"].map((type) => (
-              <TouchableOpacity
-                key={type}
-                style={styles.modalOption}
-                onPress={() => {
-                  setSetupData((prev: SensorSetupData) => ({
-                    ...prev,
-                    deviceType: type as "truck" | "trailer" | "tractor",
-                  }))
-                  setShowDeviceTypeModal(false)
-                }}
-              >
-                <Text style={styles.modalOptionText}>{type.charAt(0).toUpperCase() + type.slice(1)}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
-      </Modal>
+        <Text style={styles.modalTitle}>Select Device Type</Text>
+        {["truck", "trailer", "tractor"].map((type) => (
+          <ModalOption
+            key={type}
+            label={type.charAt(0).toUpperCase() + type.slice(1)}
+            selected={setupData.deviceType === type}
+            onPress={() => {
+              setSetupData((prev: SensorSetupData) => ({
+                ...prev,
+                deviceType: type as "truck" | "trailer" | "tractor",
+              }))
+              setShowDeviceTypeModal(false)
+            }}
+            optionStyle={styles.modalOption}
+            optionTextStyle={styles.modalOptionText}
+          />
+        ))}
+      </AppModal>
     </ScrollView>
   )
 
@@ -737,32 +745,14 @@ const SensorSetupScreen = () => {
               {setupData.axleGroups
                 .sort((a, b) => a.groupNumber - b.groupNumber)
                 .map((axleGroup: AxleGroupConfig) => (
-                  <View key={axleGroup.groupNumber} style={styles.axleGroupCard}>
-                    <View style={styles.axleGroupHeader}>
-                      <View style={styles.axleGroupInfo}>
-                        <Text style={styles.axleGroupTitle}>Axle Group {axleGroup.groupNumber}</Text>
-                        <Text style={styles.axleGroupName}>{axleGroup.name}</Text>
-                      </View>
-                      <View style={styles.axleGroupActions}>
-                        <TouchableOpacity style={styles.editButton} onPress={() => editAxleGroup(axleGroup)}>
-                          <Text style={styles.editButtonText}>Edit</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          style={styles.removeButton}
-                          onPress={() => removeAxleGroup(axleGroup.groupNumber)}
-                        >
-                          <Text style={styles.removeButtonText}>×</Text>
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                    <View style={styles.sensorInfo}>
-                      <Text style={styles.sensorLabel}>Sensors:</Text>
-                      <Text style={styles.sensorText}>{getSensorDisplayText(axleGroup.sensors)}</Text>
-                      <Text style={styles.sensorBitfield}>
-                        (0x{axleGroup.sensorBitfield.toString(16).padStart(2, "0")})
-                      </Text>
-                    </View>
-                  </View>
+                  <AxleGroupCard
+                    key={axleGroup.groupNumber}
+                    axleGroup={axleGroup}
+                    onEdit={() => editAxleGroup(axleGroup)}
+                    onRemove={() => removeAxleGroup(axleGroup.groupNumber)}
+                    getSensorDisplayText={getSensorDisplayText}
+                    styles={styles}
+                  />
                 ))}
               <TouchableOpacity
                 style={[styles.addAxleButton, isAddingAxleGroup && styles.addAxleButtonDisabled]}
