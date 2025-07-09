@@ -955,9 +955,22 @@ const ScanScreen = (props: any) => {
         <TouchableOpacity
           onPress={async () => {
             if (signedIn) {
-              await AuthenticationService.signOut();
-              setSignedIn(false);
-              navigation.replace('SignIn');
+              Alert.alert(
+                "Sign Out",
+                "Are you sure you want to sign out?",
+                [
+                  { text: "Cancel", style: "cancel" },
+                  {
+                    text: "Sign Out",
+                    style: "destructive",
+                    onPress: async () => {
+                      await AuthenticationService.signOut();
+                      setSignedIn(false);
+                      navigation.replace('SignIn');
+                    },
+                  },
+                ]
+              );
             } else {
               navigation.replace('SignIn');
             }

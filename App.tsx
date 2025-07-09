@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react"
+import React from "react"
 import { ActivityIndicator, StatusBar, Text, View } from "react-native"
 import { NavigationContainer } from "@react-navigation/native"
 import { createStackNavigator } from "@react-navigation/stack"
@@ -30,41 +30,12 @@ export type RootStackParamList = {
 const Stack = createStackNavigator<RootStackParamList>()
 
 const App = () => {
-  const [authState, setAuthState] = useState<
-    "loading" | "authenticated" | "unauthenticated"
-  >("loading")
-
-  useEffect(() => {
-    ;(async () => {
-      const state = await AuthenticationService.tryAutoLogin()
-      setAuthState(
-        state === "authenticated" ? "authenticated" : "unauthenticated"
-      )
-    })()
-  }, [])
-
-  if (authState === "loading") {
-    return (
-      <View
-        style={{
-          flex: 1,
-          justifyContent: "center",
-          alignItems: "center",
-        }}
-      >
-        <ActivityIndicator size="large" />
-      </View>
-    )
-  }
-
   return (
     <SafeAreaProvider>
       <NavigationContainer>
         <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
         <Stack.Navigator
-          initialRouteName={
-            authState === "authenticated" ? "Scan" : "SignIn"
-          }
+          initialRouteName="Scan"
           screenOptions={{
             headerStyle: {
               backgroundColor: "#FFFFFF",

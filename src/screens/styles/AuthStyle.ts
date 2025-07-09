@@ -148,4 +148,29 @@ export const styles = StyleSheet.create({
     textAlign: "center",
     textDecorationLine: "underline",
   },
+  authButtonsContainer: {
+    marginBottom: 24,
+  },
+  skipButtonContainer: {
+    marginTop: 16,
+    paddingTop: 16,
+    borderTopWidth: 1,
+    borderTopColor: "#E5E5E5",
+  },
+  dividerContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginVertical: 20,
+  },
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: "#E5E5E5",
+  },
+  dividerText: {
+    marginHorizontal: 16,
+    fontSize: 14,
+    color: "#6A7283",
+    fontWeight: "500",
+  },
 })

@@ -66,13 +66,34 @@ export default function SignInScreen({ navigation }: any) {
             )}
 
             <View style={styles.buttonContainer}>
-              <AuthButton title="Sign In" onPress={handleSignIn} loading={loading} disabled={!username || !password} />
+              <View style={styles.authButtonsContainer}>
+                <AuthButton
+                  title="Sign In"
+                  onPress={handleSignIn}
+                  loading={loading}
+                  disabled={!username || !password}
+                />
 
-              <AuthButton
-                title="Create New Account"
-                onPress={() => navigation.navigate("SignUp")}
-                variant="secondary"
-              />
+                <AuthButton
+                  title="Create New Account"
+                  onPress={() => navigation.navigate("SignUp")}
+                  variant="secondary"
+                />
+              </View>
+
+              <View style={styles.dividerContainer}>
+                <View style={styles.dividerLine} />
+                <Text style={styles.dividerText}>OR</Text>
+                <View style={styles.dividerLine} />
+              </View>
+
+              <View style={styles.skipButtonContainer}>
+                <AuthButton
+                  title="Continue without signing in"
+                  onPress={() => navigation.replace("Scan")}
+                  variant="secondary"
+                />
+              </View>
             </View>
           </View>
         </View>
