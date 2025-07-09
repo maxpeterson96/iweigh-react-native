@@ -1,7 +1,9 @@
+import React from "react"
+import { ActivityIndicator, StatusBar, Text, View } from "react-native"
 import { NavigationContainer } from "@react-navigation/native"
 import { createStackNavigator } from "@react-navigation/stack"
-import { StatusBar, Text } from "react-native"
 import { SafeAreaProvider } from "react-native-safe-area-context"
+import AuthenticationService from "./src/services/AuthenticationService"
 import ScanScreen from "./src/screens/ScanScreen"
 import DeviceDetailsScreen from "./src/screens/DeviceDetailsScreen"
 import SensorSetupScreen from "./src/screens/SensorSetupScreen"
@@ -10,8 +12,12 @@ import SettingsScreen from "./src/screens/SettingsScreen"
 import SystemInfoScreen from "./src/screens/SystemInfoScreen"
 import type { IWeighDevice } from "./src/types/Device"
 import LinkedVehiclesScreen from "./src/screens/LinkedVehiclesScreen"
+import SignInScreen from "./src/screens/SignInScreen"
+import SignUpScreen from "./src/screens/SignUpScreen"
 
 export type RootStackParamList = {
+  SignIn: undefined
+  SignUp: undefined
   Scan: undefined
   DeviceDetails: { device: IWeighDevice }
   SensorSetup: { device?: IWeighDevice }
@@ -46,6 +52,22 @@ const App = () => {
             },
           }}
         >
+          <Stack.Screen
+            name="SignIn"
+            component={SignInScreen}
+            options={{
+              title: "Sign In",
+              headerShown: false,
+            }}
+          />
+          <Stack.Screen
+            name="SignUp"
+            component={SignUpScreen}
+            options={{
+              title: "Sign Up",
+              headerShown: false,
+            }}
+          />
           <Stack.Screen
             name="Scan"
             component={ScanScreen}
@@ -133,9 +155,9 @@ const App = () => {
               },
             }}
           />
-          <Stack.Screen 
-            name="LinkedVehicles" 
-            component={LinkedVehiclesScreen} 
+          <Stack.Screen
+            name="LinkedVehicles"
+            component={LinkedVehiclesScreen}
             options={{
               title: "Linked Vehicles",
               headerTitleStyle: {
@@ -143,8 +165,8 @@ const App = () => {
                 fontSize: 18,
                 color: "#1E293B",
               },
-            }} 
-        />
+            }}
+          />
         </Stack.Navigator>
       </NavigationContainer>
     </SafeAreaProvider>

@@ -1,5 +1,6 @@
 "use client"
 
+import React, { useLayoutEffect } from "react"
 import { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import {
   View,
@@ -25,6 +26,7 @@ import BottomSheetModal from "../components/BottomSheetModal"
 import FilterOption from "../components/FilterOption"
 import SignalBars from "../components/SignalBars"
 import DeviceCard from "../components/DeviceCard"
+import AuthenticationService from "../services/AuthenticationService"
 
 // ScanScreen: Main screen for scanning and monitoring BLE devices
 // Imports and setup
@@ -63,7 +65,7 @@ const BottomSheet = ({ visible, onClose, children }: any) => {
   )
 }
 
-const ScanScreen = () => {
+const ScanScreen = (props: any) => {
   const navigation = useNavigation<ScanScreenNavigationProp>()
   const insets = useSafeAreaInsets()
   const [devices, setDevices] = useState<IWeighDevice[]>([])
@@ -86,6 +88,7 @@ const ScanScreen = () => {
   })
   const [showFilterModal, setShowFilterModal] = useState(false)
   const [isRestarting, setIsRestarting] = useState(false)
+  const [signedIn, setSignedIn] = useState<boolean>(false)
 
   // Refs for stable sorting
   const lastSortOrderRef = useRef<string[]>([])
@@ -930,6 +933,57 @@ const ScanScreen = () => {
   const keyExtractor = useCallback((item: IWeighDevice) => item.id || `device-${Math.random()}`, [])
 
   const renderDevice = useCallback(({ item }: { item: IWeighDevice }) => <DeviceItem item={item} />, [DeviceItem])
+
+  useEffect(() => {
+    (async () => {
+      const user = await AuthenticationService.getUser();
+      setSignedIn(!!user);
+    })();
+  }, []);
+
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('focus', async () => {
+      const user = await AuthenticationService.getUser();
+      setSignedIn(!!user);
+    });
+    return unsubscribe;
+  }, [navigation]);
+
+  React.useLayoutEffect(() => {
+    navigation.setOptions({
+      headerRight: () => (
+        <TouchableOpacity
+          onPress={async () => {
+            if (signedIn) {
+              Alert.alert(
+                "Sign Out",
+                "Are you sure you want to sign out?",
+                [
+                  { text: "Cancel", style: "cancel" },
+                  {
+                    text: "Sign Out",
+                    style: "destructive",
+                    onPress: async () => {
+                      await AuthenticationService.signOut();
+                      setSignedIn(false);
+                      navigation.replace('SignIn');
+                    },
+                  },
+                ]
+              );
+            } else {
+              navigation.replace('SignIn');
+            }
+          }}
+          style={{ marginRight: 16 }}
+        >
+          <Text style={{ color: '#1D4185', fontWeight: '600', fontSize: 16 }}>
+            {signedIn ? 'Sign Out' : 'Sign In'}
+          </Text>
+        </TouchableOpacity>
+      ),
+    });
+  }, [navigation, signedIn]);
 
   return (
     <View style={styles.container}>
