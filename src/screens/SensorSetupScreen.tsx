@@ -15,6 +15,7 @@ import { styles } from "./styles/SensorSetupStyle"
 import AppModal from "../components/AppModal"
 import ModalOption from "../components/ModalOption"
 import AxleGroupCard from "../components/AxleGroupCard"
+import { getDevicePortsApi } from "../services/api"
 
 // SensorSetupScreen: Configure sensors and axle groups for a device
 // Imports and setup
@@ -49,7 +50,22 @@ interface SensorOption {
   bitfield: number
 }
 
-const SENSOR_OPTIONS: SensorOption[] = [
+interface ApiPort {
+  bitfield: number
+  port_type: string
+}
+
+interface ApiPortsResponse {
+  date_time: string
+  device_id: string
+  firmware_id: string
+  id: string
+  ports: ApiPort[]
+  serial: string
+  updated_at: string
+}
+
+const DEFAULT_SENSOR_OPTIONS: SensorOption[] = [
   { id: "all", label: "All", bitfield: 0x7f },
   { id: "air-port-1", label: "Air Sensor #1", bitfield: 0x01 },
   { id: "air-port-2", label: "Air Sensor #2", bitfield: 0x02 },
@@ -60,20 +76,81 @@ const SENSOR_OPTIONS: SensorOption[] = [
   { id: "mechanical-port-4", label: "Mechanical Sensor #4", bitfield: 0x40 },
 ]
 
+// Helper function to create sensor options from API ports
+const createSensorOptionsFromApiPorts = (apiPorts: ApiPort[]): SensorOption[] => {
+  const sensorOptions: SensorOption[] = []
+
+  console.log("Creating sensor options from API ports:", apiPorts)
+
+  // Sort ports by bitfield to ensure consistent ordering
+  const sortedPorts = [...apiPorts].sort((a, b) => a.bitfield - b.bitfield)
+
+  // Track port counters for each type
+  let airPortCounter = 1
+  let mechPortCounter = 1
+
+  for (const port of sortedPorts) {
+    let sensorType: SensorType | null = null
+    let label = ""
+
+    // Map based on port type and assign sequential numbers
+    if (port.port_type === "air") {
+      if (airPortCounter <= 3) {
+        sensorType = `air-port-${airPortCounter}` as SensorType
+        label = `Air Sensor #${airPortCounter}`
+        airPortCounter++
+      }
+    } else if (port.port_type === "mech") {
+      if (mechPortCounter <= 4) {
+        sensorType = `mechanical-port-${mechPortCounter}` as SensorType
+        label = `Mechanical Sensor #${mechPortCounter}`
+        mechPortCounter++
+      }
+    }
+
+    if (sensorType && label) {
+      sensorOptions.push({
+        id: sensorType,
+        label: label,
+        bitfield: port.bitfield,
+      })
+      console.log(`Added sensor: ${label} with bitfield 0x${port.bitfield.toString(16).padStart(2, "0")}`)
+    } else {
+      console.warn(`Skipped unknown port type: ${port.port_type} with bitfield: ${port.bitfield}`)
+    }
+  }
+
+  // Add "All" option if there are any sensors available
+  if (sensorOptions.length > 0) {
+    const allBitfield = sensorOptions.reduce((acc, sensor) => acc | sensor.bitfield, 0)
+    sensorOptions.unshift({
+      id: "all",
+      label: "All",
+      bitfield: allBitfield,
+    })
+    console.log(`Added "All" option with combined bitfield: 0x${allBitfield.toString(16).padStart(2, "0")}`)
+  }
+
+  console.log("Final sensor options created:", sensorOptions)
+  return sensorOptions
+}
+
 // Sensor options and helpers for bitfield encoding/decoding
 // Decodes a sensor bitfield into an array of sensor types
-const decodeSensorBitfield = (bitfield: number): SensorType[] => {
+const decodeSensorBitfield = (bitfield: number, availableSensorOptions: SensorOption[]): SensorType[] => {
   const sensors: SensorType[] = []
-  if (bitfield === 0x7f) {
+  const allOption = availableSensorOptions.find((opt) => opt.id === "all")
+
+  if (allOption && bitfield === allOption.bitfield) {
     return ["all"]
   }
-  if (bitfield & 0x01) sensors.push("air-port-1")
-  if (bitfield & 0x02) sensors.push("air-port-2")
-  if (bitfield & 0x04) sensors.push("air-port-3")
-  if (bitfield & 0x08) sensors.push("mechanical-port-1")
-  if (bitfield & 0x10) sensors.push("mechanical-port-2")
-  if (bitfield & 0x20) sensors.push("mechanical-port-3")
-  if (bitfield & 0x40) sensors.push("mechanical-port-4")
+
+  for (const option of availableSensorOptions) {
+    if (option.id !== "all" && bitfield & option.bitfield) {
+      sensors.push(option.id)
+    }
+  }
+
   return sensors
 }
 
@@ -88,8 +165,29 @@ const validateVIN = (vin: string): boolean => {
   if (!validChars.test(cleanVin)) return false
   const weights = [8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2]
   const transliteration = {
-    A: 1, B: 2, C: 3, D: 4, E: 5, F: 6, G: 7, H: 8, J: 1, K: 2, L: 3, M: 4, N: 5, P: 7, R: 9,
-    S: 2, T: 3, U: 4, V: 5, W: 6, X: 7, Y: 8, Z: 9,
+    A: 1,
+    B: 2,
+    C: 3,
+    D: 4,
+    E: 5,
+    F: 6,
+    G: 7,
+    H: 8,
+    J: 1,
+    K: 2,
+    L: 3,
+    M: 4,
+    N: 5,
+    P: 7,
+    R: 9,
+    S: 2,
+    T: 3,
+    U: 4,
+    V: 5,
+    W: 6,
+    X: 7,
+    Y: 8,
+    Z: 9,
   }
   let sum = 0
   for (let i = 0; i < 17; i++) {
@@ -167,6 +265,8 @@ const SensorSetupScreen = () => {
   const [showNumberDropdown, setShowNumberDropdown] = useState(false)
   const [showNameDropdown, setShowNameDropdown] = useState(false)
   const [showSensorDropdown, setShowSensorDropdown] = useState(false)
+  const [availableSensorOptions, setAvailableSensorOptions] = useState<SensorOption[]>(DEFAULT_SENSOR_OPTIONS)
+  const [sensorDataSource, setSensorDataSource] = useState<"api" | "default">("default")
 
   useEffect(() => {
     if (device) {
@@ -197,6 +297,48 @@ const SensorSetupScreen = () => {
     try {
       setIsLoading(true)
       await DeviceConfigCache.initialize()
+
+      // Try to fetch device ports from API
+      let apiPortsData: ApiPortsResponse | null = null
+      try {
+        console.log(`Fetching device ports for serial number: ${device.serialNumber}`)
+        const portsResponse = await getDevicePortsApi(device.serialNumber)
+
+        if (portsResponse.status === 200 && portsResponse.data) {
+          apiPortsData = portsResponse.data
+          console.log("Successfully fetched device ports from API:", apiPortsData)
+
+          // Update available sensor options based on API response
+          if (apiPortsData && apiPortsData.ports && apiPortsData.ports.length > 0) {
+            const apiSensorOptions = createSensorOptionsFromApiPorts(apiPortsData.ports)
+            if (apiSensorOptions.length > 1) {
+              // More than just "All" option
+              console.log("Using API-based sensor options:", apiSensorOptions)
+              setAvailableSensorOptions(apiSensorOptions)
+              setSensorDataSource("api")
+            } else {
+              console.log("No valid sensor options created from API ports, using default sensors")
+              setAvailableSensorOptions(DEFAULT_SENSOR_OPTIONS)
+              setSensorDataSource("default")
+            }
+          } else {
+            console.log("No ports found in API response, using default sensors")
+            setAvailableSensorOptions(DEFAULT_SENSOR_OPTIONS)
+            setSensorDataSource("default")
+          }
+        } else {
+          console.log(`API call returned non-200 status: ${portsResponse.status}, using default sensors`)
+          setAvailableSensorOptions(DEFAULT_SENSOR_OPTIONS)
+          setSensorDataSource("default")
+        }
+      } catch (error) {
+        // API call failed, continue with existing logic
+        console.error("Failed to fetch device ports from API:", error)
+        console.log("Falling back to default sensor options due to API failure")
+        setAvailableSensorOptions(DEFAULT_SENSOR_OPTIONS)
+        setSensorDataSource("default")
+      }
+
       const cachedConfig = DeviceConfigCache.getCachedConfig(device.id)
       if (cachedConfig) {
         const existingAxleGroups: AxleGroupConfig[] = cachedConfig.axleGroups.map((ag) => ({
@@ -234,11 +376,7 @@ const SensorSetupScreen = () => {
           }
           if (sensorBitfield === 0) continue
           const nameUuid = BleConstants.getAxleGroupNameUuid(groupNumber)
-          const nameValue = await BleManager.readCharacteristic(
-            device.id,
-            BleConstants.IWEIGH_SERVICE_UUID,
-            nameUuid,
-          )
+          const nameValue = await BleManager.readCharacteristic(device.id, BleConstants.IWEIGH_SERVICE_UUID, nameUuid)
           let axleName = `Axle ${groupNumber}`
           if (nameValue) {
             const bytes = BleManager.decodeBase64ToBytes(nameValue)
@@ -256,7 +394,7 @@ const SensorSetupScreen = () => {
             !axleName.match(/^axle #\d*$/i) &&
             axleName.length > 0
           if (isConfiguredName) {
-            const sensors = decodeSensorBitfield(sensorBitfield)
+            const sensors = decodeSensorBitfield(sensorBitfield, availableSensorOptions)
             existingAxleGroups.push({
               groupNumber,
               name: axleName,
@@ -474,7 +612,7 @@ const SensorSetupScreen = () => {
       return
     }
     const sensorBitfield = selectedSensors.reduce((bitfield, sensorType) => {
-      const sensor = SENSOR_OPTIONS.find((s: SensorOption) => s.id === sensorType)
+      const sensor = availableSensorOptions.find((s: SensorOption) => s.id === sensorType)
       return bitfield | (sensor?.bitfield || 0)
     }, 0)
     const newAxleGroup: AxleGroupConfig = {
@@ -540,7 +678,7 @@ const SensorSetupScreen = () => {
     }
     return sensors
       .filter((sensorType) => sensorType !== "all")
-      .map((sensorType) => SENSOR_OPTIONS.find((s: SensorOption) => s.id === sensorType)?.label)
+      .map((sensorType) => availableSensorOptions.find((s: SensorOption) => s.id === sensorType)?.label)
       .filter(Boolean)
       .join(", ")
   }
@@ -727,6 +865,7 @@ const SensorSetupScreen = () => {
             Configure axle groups and their associated sensors. Each group represents a set of axles with similar
             characteristics.
           </Text>
+
           {isLoading && !hasLoadedDeviceData && (
             <View style={styles.loadingContainer}>
               <ActivityIndicator size="large" color="#1D4185" />
@@ -879,7 +1018,7 @@ const SensorSetupScreen = () => {
                 </TouchableOpacity>
                 {showSensorDropdown && (
                   <ScrollView style={styles.dropdownList} nestedScrollEnabled={true}>
-                    {SENSOR_OPTIONS.map((sensor) => (
+                    {availableSensorOptions.map((sensor) => (
                       <TouchableOpacity
                         key={sensor.id}
                         style={[
@@ -982,6 +1121,16 @@ const SensorSetupScreen = () => {
                   </View>
                 ))
             )}
+          </View>
+
+          {/* Show sensor data source in summary */}
+          <View style={styles.summarySection}>
+            <Text style={styles.summaryLabel}>Sensor Configuration</Text>
+            <Text style={styles.summaryValue}>
+              {sensorDataSource === "api"
+                ? `Device-specific sensors (${availableSensorOptions.length - 1} available)`
+                : "Default sensor configuration"}
+            </Text>
           </View>
         </>,
       )}
