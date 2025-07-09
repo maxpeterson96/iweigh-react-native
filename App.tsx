@@ -1,7 +1,9 @@
+import React, { useEffect, useState } from "react"
+import { ActivityIndicator, StatusBar, Text, View } from "react-native"
 import { NavigationContainer } from "@react-navigation/native"
 import { createStackNavigator } from "@react-navigation/stack"
-import { StatusBar, Text } from "react-native"
 import { SafeAreaProvider } from "react-native-safe-area-context"
+import AuthenticationService from "./src/services/AuthenticationService"
 import ScanScreen from "./src/screens/ScanScreen"
 import DeviceDetailsScreen from "./src/screens/DeviceDetailsScreen"
 import SensorSetupScreen from "./src/screens/SensorSetupScreen"
@@ -10,8 +12,12 @@ import SettingsScreen from "./src/screens/SettingsScreen"
 import SystemInfoScreen from "./src/screens/SystemInfoScreen"
 import type { IWeighDevice } from "./src/types/Device"
 import LinkedVehiclesScreen from "./src/screens/LinkedVehiclesScreen"
+import SignInScreen from "./src/screens/SignInScreen"
+import SignUpScreen from "./src/screens/SignUpScreen"
 
 export type RootStackParamList = {
+  SignIn: undefined
+  SignUp: undefined
   Scan: undefined
   DeviceDetails: { device: IWeighDevice }
   SensorSetup: { device?: IWeighDevice }
@@ -24,12 +30,41 @@ export type RootStackParamList = {
 const Stack = createStackNavigator<RootStackParamList>()
 
 const App = () => {
+  const [authState, setAuthState] = useState<
+    "loading" | "authenticated" | "unauthenticated"
+  >("loading")
+
+  useEffect(() => {
+    ;(async () => {
+      const state = await AuthenticationService.tryAutoLogin()
+      setAuthState(
+        state === "authenticated" ? "authenticated" : "unauthenticated"
+      )
+    })()
+  }, [])
+
+  if (authState === "loading") {
+    return (
+      <View
+        style={{
+          flex: 1,
+          justifyContent: "center",
+          alignItems: "center",
+        }}
+      >
+        <ActivityIndicator size="large" />
+      </View>
+    )
+  }
+
   return (
     <SafeAreaProvider>
       <NavigationContainer>
         <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
         <Stack.Navigator
-          initialRouteName="Scan"
+          initialRouteName={
+            authState === "authenticated" ? "Scan" : "SignIn"
+          }
           screenOptions={{
             headerStyle: {
               backgroundColor: "#FFFFFF",
@@ -46,6 +81,22 @@ const App = () => {
             },
           }}
         >
+          <Stack.Screen
+            name="SignIn"
+            component={SignInScreen}
+            options={{
+              title: "Sign In",
+              headerShown: false,
+            }}
+          />
+          <Stack.Screen
+            name="SignUp"
+            component={SignUpScreen}
+            options={{
+              title: "Sign Up",
+              headerShown: false,
+            }}
+          />
           <Stack.Screen
             name="Scan"
             component={ScanScreen}
@@ -133,9 +184,9 @@ const App = () => {
               },
             }}
           />
-          <Stack.Screen 
-            name="LinkedVehicles" 
-            component={LinkedVehiclesScreen} 
+          <Stack.Screen
+            name="LinkedVehicles"
+            component={LinkedVehiclesScreen}
             options={{
               title: "Linked Vehicles",
               headerTitleStyle: {
@@ -143,8 +194,8 @@ const App = () => {
                 fontSize: 18,
                 color: "#1E293B",
               },
-            }} 
-        />
+            }}
+          />
         </Stack.Navigator>
       </NavigationContainer>
     </SafeAreaProvider>
