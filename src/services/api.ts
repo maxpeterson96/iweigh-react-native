@@ -8,16 +8,34 @@ export const api = axios.create({
   headers: { "Content-Type": "application/json" },
 })
 
+let isRefreshing = false
+let refreshPromise: Promise<any> | null = null
+
 // Request interceptor to include auth token
 api.interceptors.request.use(
   async (config) => {
     try {
+      // Check if token is expired before each request
+      const expired = await AuthenticationService.isTokenExpired()
+      if (expired) {
+        if (!isRefreshing) {
+          isRefreshing = true
+          const user = await AuthenticationService.getUser()
+          if (user) {
+            refreshPromise = AuthenticationService.refreshToken(user.username)
+            await refreshPromise
+          }
+          isRefreshing = false
+        } else if (refreshPromise) {
+          await refreshPromise
+        }
+      }
       const authData = await AuthenticationService.getStoredAuthData()
       if (authData?.access_token) {
         config.headers.Authorization = `Bearer ${authData.access_token}`
       }
     } catch (error) {
-      console.log("Failed to get auth token for API request:", error)
+      console.log("Failed to get or refresh auth token for API request:", error)
     }
     return config
   },
