@@ -57,14 +57,6 @@ export default function SignInScreen({ navigation }: any) {
               showPasswordToggle
             />
 
-            {lastResponse && (
-              <View style={styles.responseContainer}>
-                <Text style={styles.responseText} numberOfLines={5}>
-                  {lastResponse}
-                </Text>
-              </View>
-            )}
-
             <View style={styles.buttonContainer}>
               <View style={styles.authButtonsContainer}>
                 <AuthButton
