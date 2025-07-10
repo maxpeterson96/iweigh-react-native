@@ -308,15 +308,21 @@ const DeviceDetailsScreen = () => {
                     />
                   )
                 }
-                return configuredAxleGroups.map((axleGroup, index) => (
-                  <AxleWeightItem
-                    key={`${device.id}-axle-${index}`}
-                    name={axleGroup.name}
-                    value={`${axleGroup.weight.toLocaleString()} kg`}
-                    valueColor={getWeightStatusColor(axleGroup.weight)}
-                    styles={styles}
-                  />
-                ))
+                return configuredAxleGroups.map((axleGroup, index) => {
+                  const axleName =
+                    axleGroup.name?.trim()
+                      ? axleGroup.name.charAt(0).toUpperCase() + axleGroup.name.slice(1)
+                      : `Axle ${index + 1}`
+                  return (
+                    <AxleWeightItem
+                      key={`${device.id}-axle-${index}`}
+                      name={axleName}
+                      value={`${axleGroup.weight.toLocaleString()} kg`}
+                      valueColor={getWeightStatusColor(axleGroup.weight)}
+                      styles={styles}
+                    />
+                  )
+                })
               })()}
             </View>
           </>
