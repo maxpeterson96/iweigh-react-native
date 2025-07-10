@@ -36,23 +36,24 @@ const App = () => {
     <Provider store={store}>
     <SafeAreaProvider>
       <NavigationContainer>
-        <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+        <StatusBar barStyle="light-content" backgroundColor="#1D4185" />
         <Stack.Navigator
           initialRouteName="Scan"
           screenOptions={{
             headerStyle: {
-              backgroundColor: "#FFFFFF",
+              backgroundColor: "#1D4185", // primary blue
               elevation: 0,
               shadowOpacity: 0,
               borderBottomWidth: 1,
               borderBottomColor: "#E2E8F0",
             },
-            headerTintColor: "#1E293B",
+            headerTintColor: "#FFFFFF",
             headerTitleStyle: {
               fontWeight: "700",
               fontSize: 18,
-              color: "#1E293B",
+              color: "#FFFFFF",
             },
+            headerTitleAlign: "center",
           }}
         >
           <Stack.Screen
@@ -77,9 +78,9 @@ const App = () => {
             options={{
               title: "Devices",
               headerTitleStyle: {
-                fontWeight: "700",
-                fontSize: 20,
-                color: "#1E293B",
+                fontWeight: "600",
+                fontSize: 18,
+                color: "#FFFFFF",
               },
             }}
           />
@@ -91,7 +92,7 @@ const App = () => {
               headerTitleStyle: {
                 fontWeight: "600",
                 fontSize: 18,
-                color: "#1E293B",
+                color: "#FFFFFF",
               },
             }}
           />
@@ -104,7 +105,7 @@ const App = () => {
               headerTitleStyle: {
                 fontWeight: "600",
                 fontSize: 18,
-                color: "#1E293B",
+                color: "#FFFFFF",
               },
               headerRight: () => {
                 const device = route.params?.device
@@ -130,7 +131,7 @@ const App = () => {
               headerTitleStyle: {
                 fontWeight: "600",
                 fontSize: 18,
-                color: "#1E293B",
+                color: "#FFFFFF",
               },
             }}
           />
@@ -142,7 +143,7 @@ const App = () => {
               headerTitleStyle: {
                 fontWeight: "600",
                 fontSize: 18,
-                color: "#1E293B",
+                color: "#FFFFFF",
               },
             }}
           />
@@ -154,7 +155,7 @@ const App = () => {
               headerTitleStyle: {
                 fontWeight: "600",
                 fontSize: 18,
-                color: "#1E293B",
+                color: "#FFFFFF",
               },
             }}
           />
@@ -166,7 +167,7 @@ const App = () => {
               headerTitleStyle: {
                 fontWeight: "600",
                 fontSize: 18,
-                color: "#1E293B",
+                color: "#FFFFFF",
               },
             }}
           />

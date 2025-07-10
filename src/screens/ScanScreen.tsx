@@ -980,7 +980,7 @@ const ScanScreen = (props: any) => {
           }}
           style={{ marginRight: 16 }}
         >
-          <Text style={{ color: '#1D4185', fontWeight: '600', fontSize: 16 }}>
+          <Text style={{ color: '#FFFFFF', fontWeight: '600', fontSize: 16 }}>
             {signedIn ? 'Sign Out' : 'Sign In'}
           </Text>
         </TouchableOpacity>
