@@ -117,65 +117,98 @@ const ScanScreen = (props: any) => {
   }, [])
 
   // Handle real-time BLE device updates with debouncing
+  const deepEqual = (a: any, b: any): boolean => {
+    if (a === b) return true;
+    if (typeof a !== typeof b) return false;
+    if (Array.isArray(a) && Array.isArray(b)) {
+      if (a.length !== b.length) return false;
+      for (let i = 0; i < a.length; i++) {
+        if (!deepEqual(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    if (typeof a === 'object' && typeof b === 'object' && a && b) {
+      const aKeys = Object.keys(a);
+      const bKeys = Object.keys(b);
+      if (aKeys.length !== bKeys.length) return false;
+      for (const key of aKeys) {
+        if (!deepEqual(a[key], b[key])) return false;
+      }
+      return true;
+    }
+    return false;
+  };
+
+  // Throttle device list updates to reduce flickering from minor RSSI changes
+  const lastVisualUpdateRef = useRef<number>(0);
+  const lastRssiMapRef = useRef<Map<string, number>>(new Map());
+
   const handleRealTimeUpdates = useCallback(
     (updatedDevices: IWeighDevice[]) => {
-      // Clear existing debounce timer
       if (updateDebounceRef.current) {
         clearTimeout(updateDebounceRef.current)
       }
 
-      // Debounce the updates by 200ms
       updateDebounceRef.current = setTimeout(() => {
-        // Filter out any completely invalid devices before setting state
+        // Only consider devices changed if RSSI changes by at least 20 dBm
+        const prevRssiMap = lastRssiMapRef.current;
+        let significantChange = false;
         const validDevices = updatedDevices.filter((device) => {
-          if (!device?.id) {
-            console.warn("Filtering out device with no ID:", device)
-            return false
-          }
-
-          // During restart, be more strict about device validation
+          if (!device?.id) return false;
           if (isRestarting) {
-            // Ensure device has essential fields during restart
-            if (
-              !device.name ||
-              device.name.trim() === "" ||
-              !device.serialNumber ||
-              device.serialNumber === "Unknown" ||
-              device.serialNumber.trim() === ""
-            ) {
-              console.warn("Filtering out incomplete device during restart:", device.id)
-              return false
+            if (!device.name || device.name.trim() === "" || !device.serialNumber || device.serialNumber === "Unknown" || device.serialNumber.trim() === "") {
+              return false;
             }
           }
+          // Check for significant RSSI change
+          const prevRssi = prevRssiMap.get(device.id);
+          if (typeof prevRssi === 'number' && typeof device.rssi === 'number') {
+            if (Math.abs(device.rssi - prevRssi) >= 20) {
+              significantChange = true;
+            }
+          } else {
+            significantChange = true; // New device or missing RSSI
+          }
+          return true;
+        });
 
-          return true
-        })
+        // Update RSSI map for next comparison
+        validDevices.forEach((device) => {
+          if (typeof device.rssi === 'number') {
+            prevRssiMap.set(device.id, device.rssi);
+          }
+        });
 
-        setDevices(validDevices)
-        setLastUpdateTime(new Date())
+        // Throttle visual updates to every 2 seconds, and only if significant change
+        const now = Date.now();
+        if ((now - (lastVisualUpdateRef.current || 0) > 2000) && significantChange) {
+          setDevices((prevDevices) => {
+            if (deepEqual(prevDevices, validDevices)) {
+              return prevDevices;
+            }
+            return validDevices;
+          });
+          lastVisualUpdateRef.current = now;
+        }
+        setLastUpdateTime(new Date());
 
         // Update status occasionally to avoid UI noise
-        const now = Date.now()
-        const lastStatusUpdate = lastStatusUpdateRef.current || 0
-
+        const lastStatusUpdate = lastStatusUpdateRef.current || 0;
         if (now - lastStatusUpdate > 5000) {
           if (validDevices.length === 0) {
-            setScanStatus("No devices found - monitoring continues")
+            setScanStatus("No devices found - monitoring continues");
           } else {
-            const onlineDevices = validDevices.filter((d) => d.isOnline !== false).length
-            const offlineDevices = validDevices.length - onlineDevices
-
+            const onlineDevices = validDevices.filter((d) => d.isOnline !== false).length;
+            const offlineDevices = validDevices.length - onlineDevices;
             if (offlineDevices > 0) {
-              setScanStatus(
-                `Monitoring ${onlineDevices} online, ${offlineDevices} offline device${validDevices.length === 1 ? "" : "s"}`,
-              )
+              setScanStatus(`Monitoring ${onlineDevices} online, ${offlineDevices} offline device${validDevices.length === 1 ? "" : "s"}`);
             } else {
-              setScanStatus(`Monitoring ${validDevices.length} device${validDevices.length === 1 ? "" : "s"}`)
+              setScanStatus(`Monitoring ${validDevices.length} device${validDevices.length === 1 ? "" : "s"}`);
             }
           }
-          lastStatusUpdateRef.current = now
+          lastStatusUpdateRef.current = now;
         }
-      }, 200)
+      }, 200);
     },
     [isRestarting],
   )
