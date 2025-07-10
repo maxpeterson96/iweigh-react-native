@@ -24,6 +24,7 @@ import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
 import CalibrationCard from "../components/CalibrationCard"
 import AxleGroupListItem from "../components/AxleGroupListItem"
+import AuthenticationService from "../services/AuthenticationService"
 
 // CalibrationScreen: Handles calibration of axle groups for a device
 
@@ -65,6 +66,8 @@ const CalibrationScreen = () => {
   const [showCalibrationModal, setShowCalibrationModal] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [showGroupDropdown, setShowGroupDropdown] = useState(false)
+  const [canEdit, setCanEdit] = useState(false)
+  const [canRead, setCanRead] = useState(false)
 
   // Ref to track component mount status
   const isMountedRef = useRef(true)
@@ -87,6 +90,29 @@ const CalibrationScreen = () => {
       }
     }
   }, [device])
+
+  useEffect(() => {
+    ;(async () => {
+      setCanEdit(await AuthenticationService.hasPermission("calibration_edit", "iweigh"))
+      setCanRead(await AuthenticationService.hasPermission("calibration_read", "iweigh"))
+    })()
+  }, [])
+
+  useEffect(() => {
+    if (!canRead) {
+      Alert.alert(
+        "Permission Denied",
+        "You do not have permission to view calibration. Please contact your administrator.",
+        [
+          {
+            text: "OK",
+            onPress: () => navigation.goBack(),
+          },
+        ],
+        { cancelable: false }
+      )
+    }
+  }, [canRead])
 
   useFocusEffect(
     useCallback(() => {
@@ -434,6 +460,10 @@ const CalibrationScreen = () => {
         indicatorColor="#1D4185"
       />
     )
+  }
+
+  if (!canRead) {
+    return null
   }
 
   return (

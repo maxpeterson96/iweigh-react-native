@@ -31,7 +31,6 @@ const USER_KEY = "USER_ACCOUNT"
 
 // Utility for error logging
 function logError(context: string, error: any) {
-  // Never log sensitive data
   console.error(`[AuthService] ${context}:`, error?.message || error)
 }
 
@@ -217,5 +216,69 @@ export default class AuthenticationService {
       logError('isAuthenticated', error)
       return false
     }
+  }
+
+  /**
+   * Checks if the user has a specific permission.
+   * @param permissionKey The permission key (e.g., 'device_create')
+   * @param permissionGroup The group: 'aw', 'corporate', or 'iweigh'.
+   */
+  static async hasPermission(
+    permissionKey: string,
+    permissionGroup: 'aw' | 'corporate' | 'iweigh'
+  ): Promise<boolean> {
+    const user = await AuthenticationService.getUser();
+    if (!user) return false;
+    let group: any;
+    switch (permissionGroup) {
+      case 'aw':
+        group = user.aw_permissions;
+        break;
+      case 'corporate':
+        group = user.corporate_permissions;
+        break;
+      case 'iweigh':
+        group = user.iweigh_permissions;
+        break;
+      default:
+        return false;
+    }
+    return group && typeof group[permissionKey] === 'boolean' ? group[permissionKey] : false;
+  }
+
+  /**
+   * Throws an error if the user does not have the required permission.
+   * @param permissionKey The permission key (e.g., 'device_create')
+   * @param permissionGroup The group: 'aw', 'corporate', or 'iweigh'.
+   * @param action Optional action description for error message.
+   */
+  static async requirePermission(
+    permissionKey: string,
+    permissionGroup: 'aw' | 'corporate' | 'iweigh',
+    action?: string
+  ): Promise<void> {
+    const has = await AuthenticationService.hasPermission(permissionKey, permissionGroup);
+    if (!has) {
+      throw new Error(
+        `You do not have permission to${action ? ' ' + action : ''}. (${permissionGroup} permission: ${permissionKey})`
+      );
+    }
+  }
+
+  /**
+   * Returns all permissions for the current user.
+   */
+  static async getAllPermissions(): Promise<{
+    aw_permissions: any;
+    corporate_permissions: any;
+    iweigh_permissions: any;
+  } | null> {
+    const user = await AuthenticationService.getUser();
+    if (!user) return null;
+    return {
+      aw_permissions: user.aw_permissions,
+      corporate_permissions: user.corporate_permissions,
+      iweigh_permissions: user.iweigh_permissions,
+    };
   }
 }

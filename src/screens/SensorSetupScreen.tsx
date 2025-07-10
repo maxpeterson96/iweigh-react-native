@@ -16,6 +16,7 @@ import AppModal from "../components/AppModal"
 import ModalOption from "../components/ModalOption"
 import AxleGroupCard from "../components/AxleGroupCard"
 import { useLazyGetDevicePortsQuery } from "../store/apiSlice"
+import AuthenticationService from "../services/AuthenticationService"
 
 // SensorSetupScreen: Configure sensors and axle groups for a device
 // Imports and setup
@@ -267,6 +268,8 @@ const SensorSetupScreen = () => {
   const [showSensorDropdown, setShowSensorDropdown] = useState(false)
   const [availableSensorOptions, setAvailableSensorOptions] = useState<SensorOption[]>(DEFAULT_SENSOR_OPTIONS)
   const [sensorDataSource, setSensorDataSource] = useState<"api" | "default">("default")
+  const [canEdit, setCanEdit] = useState(false)
+  const [canRead, setCanRead] = useState(false)
 
   const [getDevicePorts] = useLazyGetDevicePortsQuery()
 
@@ -292,6 +295,29 @@ const SensorSetupScreen = () => {
       loadDeviceData()
     }
   }, [currentStep, device, hasLoadedDeviceData, isLoading])
+
+  useEffect(() => {
+    ;(async () => {
+      setCanEdit(await AuthenticationService.hasPermission("sensor_setup_edit", "iweigh"))
+      setCanRead(await AuthenticationService.hasPermission("sensor_setup_read", "iweigh"))
+    })()
+  }, [])
+
+  useEffect(() => {
+    if (!canRead) {
+      Alert.alert(
+        "Permission Denied",
+        "You do not have permission to view sensor setup. Please contact your administrator.",
+        [
+          {
+            text: "OK",
+            onPress: () => navigation.goBack(),
+          },
+        ],
+        { cancelable: false }
+      )
+    }
+  }, [canRead])
 
   // Load device data and update setup state
   const loadDeviceData = async () => {
@@ -1169,6 +1195,10 @@ const SensorSetupScreen = () => {
   }
 
   const insets = useSafeAreaInsets()
+
+  if (!canRead) {
+    return null
+  }
 
   return (
     <View style={styles.container}>
