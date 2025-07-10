@@ -82,19 +82,6 @@ export const styles = StyleSheet.create({
     color: "#1D4185",
     fontWeight: "500",
   },
-  responseContainer: {
-    backgroundColor: "#F8FAFC",
-    borderRadius: 8,
-    padding: 12,
-    marginVertical: 16,
-    borderLeftWidth: 3,
-    borderLeftColor: "#6A7283",
-  },
-  responseText: {
-    fontSize: 12,
-    color: "#6A7283",
-    lineHeight: 16,
-  },
   buttonContainer: {
     marginTop: 24,
     width: "100%",

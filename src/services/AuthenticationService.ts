@@ -1,10 +1,6 @@
-// AuthenticationService.ts
-// Handles login, token storage, refresh, and sign out, matching Kotlin logic
-
 import AsyncStorage from "@react-native-async-storage/async-storage"
-import { loginApi, refreshTokenApi } from "./api"
-
-const BASE_URL = "https://awcloudapi.air-weigh.com/prod/"
+import { store } from "../store/store"
+import { apiSlice } from "../store/apiSlice"
 
 export interface AuthTokens {
   token: string
@@ -33,91 +29,169 @@ const AUTH_TOKEN_KEY = "AUTH_TOKEN"
 const REFRESH_TOKEN_KEY = "REFRESH_TOKEN"
 const USER_KEY = "USER_ACCOUNT"
 
+// Utility for error logging
+function logError(context: string, error: any) {
+  // Never log sensitive data
+  console.error(`[AuthService] ${context}:`, error?.message || error)
+}
+
+// Utility for input validation
+function validateStringInput(input: string, name: string) {
+  if (!input || typeof input !== 'string' || input.trim() === '') {
+    throw new Error(`${name} is required and must be a non-empty string`)
+  }
+}
+
+// Utility for API call timeout
+async function withTimeout<T>(promise: Promise<T>, ms = 15000): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((_, reject) => setTimeout(() => reject(new Error('Request timed out')), ms)),
+  ])
+}
+
 export default class AuthenticationService {
+  static _refreshing: boolean = false;
+  static _refreshPromise: Promise<any> | null = null;
+
   static async login(
     username: string,
     password: string,
     debugCallback?: (resp: string) => void,
   ): Promise<AuthResponse> {
     try {
-      const response = await loginApi(username, password)
-      if (debugCallback) debugCallback(JSON.stringify(response.data))
-      console.log("Login response:", response.data)
-      if (response.status !== 200) throw new Error("Login failed")
-      await AuthenticationService.saveAuthData(response.data)
-      return response.data
+      validateStringInput(username, 'Username')
+      validateStringInput(password, 'Password')
+      const result = await withTimeout(
+        store.dispatch(
+          apiSlice.endpoints.login.initiate({ username, password })
+        ).unwrap()
+      )
+      if (debugCallback) debugCallback(JSON.stringify(result))
+      console.log('Login response received')
+      await AuthenticationService.saveAuthData(result)
+      return result
     } catch (error: any) {
-      if (debugCallback) debugCallback(error?.toString() || "Unknown error")
-      console.log("Login error:", error)
+      if (debugCallback) debugCallback(error?.toString() || 'Unknown error')
+      logError('login', error)
       throw error
     }
   }
 
   static async saveAuthData(data: AuthResponse) {
-    await AsyncStorage.setItem(AUTH_TOKEN_KEY, data.tokens.token)
-    await AsyncStorage.setItem(REFRESH_TOKEN_KEY, data.tokens.refresh_token)
-    await AsyncStorage.setItem(USER_KEY, JSON.stringify(data))
-  }
-
-  static async getAuthToken(): Promise<string | null> {
-    return AsyncStorage.getItem(AUTH_TOKEN_KEY)
-  }
-
-  static async getRefreshToken(): Promise<string | null> {
-    return AsyncStorage.getItem(REFRESH_TOKEN_KEY)
-  }
-
-  static async refreshToken(username: string): Promise<AuthResponse> {
-    const refresh_token = await AuthenticationService.getRefreshToken()
-    if (!refresh_token) throw new Error("No refresh token")
     try {
-      const response = await refreshTokenApi(refresh_token, username)
-      console.log("Refresh token response:", response.data)
-      if (response.status !== 200) throw new Error("Token refresh failed")
-      await AuthenticationService.saveAuthData(response.data)
-      return response.data
-    } catch (error: any) {
-      console.log("Refresh token error:", error)
+      await AsyncStorage.setItem(AUTH_TOKEN_KEY, data.tokens.token)
+      await AsyncStorage.setItem(REFRESH_TOKEN_KEY, data.tokens.refresh_token)
+      await AsyncStorage.setItem(USER_KEY, JSON.stringify(data))
+    } catch (error) {
+      logError('saveAuthData', error)
       throw error
     }
   }
 
-  static async signOut() {
-    await AsyncStorage.multiRemove([AUTH_TOKEN_KEY, REFRESH_TOKEN_KEY, USER_KEY])
-  }
-
-  static async getUser(): Promise<AuthResponse | null> {
-    const user = await AsyncStorage.getItem(USER_KEY)
-    return user ? JSON.parse(user) : null
-  }
-
-  static async isTokenExpired(): Promise<boolean> {
-    const user = await AuthenticationService.getUser()
-    if (!user) return true
-    const { tokens } = user
-    if (!tokens || !tokens.issued || !tokens.expires_in) return true
-    const issued = new Date(tokens.issued).getTime()
-    const expiresInMs = tokens.expires_in * 1000
-    const now = Date.now()
-    return now > issued + expiresInMs
-  }
-
-  static async tryAutoLogin(): Promise<"authenticated" | "refreshing" | "unauthenticated"> {
-    const user = await AuthenticationService.getUser()
-    if (!user) return "unauthenticated"
-    const expired = await AuthenticationService.isTokenExpired()
-    if (!expired) return "authenticated"
-    // Try refresh
+  static async getAuthToken(): Promise<string | null> {
     try {
-      await AuthenticationService.refreshToken(user.username)
-      return "authenticated"
-    } catch {
-      await AuthenticationService.signOut()
-      return "unauthenticated"
+      return await AsyncStorage.getItem(AUTH_TOKEN_KEY)
+    } catch (error) {
+      logError('getAuthToken', error)
+      return null
     }
   }
 
-  // Additional methods needed for API authentication
+  static async getRefreshToken(): Promise<string | null> {
+    try {
+      return await AsyncStorage.getItem(REFRESH_TOKEN_KEY)
+    } catch (error) {
+      logError('getRefreshToken', error)
+      return null
+    }
+  }
+
+  static async refreshToken(username: string): Promise<AuthResponse> {
+    validateStringInput(username, 'Username')
+    const refresh_token = await AuthenticationService.getRefreshToken()
+    if (!refresh_token) throw new Error('No refresh token')
+    if (AuthenticationService._refreshing) {
+      if (AuthenticationService._refreshPromise) {
+        return AuthenticationService._refreshPromise
+      }
+    }
+    AuthenticationService._refreshing = true
+    AuthenticationService._refreshPromise = (async () => {
+      try {
+        const result = await withTimeout(
+          store.dispatch(
+            apiSlice.endpoints.refreshToken.initiate({ refresh_token, username })
+          ).unwrap()
+        )
+        console.log('Refresh token response received')
+        await AuthenticationService.saveAuthData(result)
+        return result
+      } catch (error: any) {
+        logError('refreshToken', error)
+        throw error
+      } finally {
+        AuthenticationService._refreshing = false
+        AuthenticationService._refreshPromise = null
+      }
+    })()
+    return AuthenticationService._refreshPromise
+  }
+
+  static async signOut() {
+    try {
+      await AsyncStorage.multiRemove([AUTH_TOKEN_KEY, REFRESH_TOKEN_KEY, USER_KEY])
+    } catch (error) {
+      logError('signOut', error)
+    }
+  }
+
+  static async getUser(): Promise<AuthResponse | null> {
+    try {
+      const user = await AsyncStorage.getItem(USER_KEY)
+      return user ? JSON.parse(user) : null
+    } catch (error) {
+      logError('getUser', error)
+      return null
+    }
+  }
+
+  static async isTokenExpired(): Promise<boolean> {
+    try {
+      const user = await AuthenticationService.getUser()
+      if (!user) return true
+      const { tokens } = user
+      if (!tokens || !tokens.issued || !tokens.expires_in) return true
+      const issued = new Date(tokens.issued).getTime()
+      const expiresInMs = tokens.expires_in * 1000
+      const now = Date.now()
+      return now > issued + expiresInMs
+    } catch (error) {
+      logError('isTokenExpired', error)
+      return true
+    }
+  }
+
+  static async tryAutoLogin(): Promise<'authenticated' | 'refreshing' | 'unauthenticated'> {
+    try {
+      const user = await AuthenticationService.getUser()
+      if (!user) return 'unauthenticated'
+      const expired = await AuthenticationService.isTokenExpired()
+      if (!expired) return 'authenticated'
+      // Try refresh
+      try {
+        await AuthenticationService.refreshToken(user.username)
+        return 'authenticated'
+      } catch {
+        await AuthenticationService.signOut()
+        return 'unauthenticated'
+      }
+    } catch (error) {
+      logError('tryAutoLogin', error)
+      return 'unauthenticated'
+    }
+  }
+
   static async getStoredAuthData(): Promise<{ access_token: string; refresh_token: string; username: string } | null> {
     try {
       const user = await AuthenticationService.getUser()
@@ -130,7 +204,7 @@ export default class AuthenticationService {
       }
       return null
     } catch (error) {
-      console.error("Failed to get stored auth data:", error)
+      logError('getStoredAuthData', error)
       return null
     }
   }
@@ -140,7 +214,7 @@ export default class AuthenticationService {
       const authToken = await AuthenticationService.getAuthToken()
       return authToken !== null
     } catch (error) {
-      console.error("Failed to check authentication status:", error)
+      logError('isAuthenticated', error)
       return false
     }
   }

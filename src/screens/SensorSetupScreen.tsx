@@ -15,7 +15,7 @@ import { styles } from "./styles/SensorSetupStyle"
 import AppModal from "../components/AppModal"
 import ModalOption from "../components/ModalOption"
 import AxleGroupCard from "../components/AxleGroupCard"
-import { getDevicePortsApi } from "../services/api"
+import { useLazyGetDevicePortsQuery } from "../store/apiSlice"
 
 // SensorSetupScreen: Configure sensors and axle groups for a device
 // Imports and setup
@@ -268,6 +268,8 @@ const SensorSetupScreen = () => {
   const [availableSensorOptions, setAvailableSensorOptions] = useState<SensorOption[]>(DEFAULT_SENSOR_OPTIONS)
   const [sensorDataSource, setSensorDataSource] = useState<"api" | "default">("default")
 
+  const [getDevicePorts] = useLazyGetDevicePortsQuery()
+
   useEffect(() => {
     if (device) {
       setSetupData((prev) => ({
@@ -298,14 +300,14 @@ const SensorSetupScreen = () => {
       setIsLoading(true)
       await DeviceConfigCache.initialize()
 
-      // Try to fetch device ports from API
+      // Try to fetch device ports from API using RTK Query
       let apiPortsData: ApiPortsResponse | null = null
       try {
         console.log(`Fetching device ports for serial number: ${device.serialNumber}`)
-        const portsResponse = await getDevicePortsApi(device.serialNumber)
+        const portsResponse = await getDevicePorts(device.serialNumber).unwrap()
 
-        if (portsResponse.status === 200 && portsResponse.data) {
-          apiPortsData = portsResponse.data
+        if (portsResponse) {
+          apiPortsData = portsResponse
           console.log("Successfully fetched device ports from API:", apiPortsData)
 
           // Update available sensor options based on API response
@@ -327,7 +329,7 @@ const SensorSetupScreen = () => {
             setSensorDataSource("default")
           }
         } else {
-          console.log(`API call returned non-200 status: ${portsResponse.status}, using default sensors`)
+          console.log("No data returned from API, using default sensors")
           setAvailableSensorOptions(DEFAULT_SENSOR_OPTIONS)
           setSensorDataSource("default")
         }
