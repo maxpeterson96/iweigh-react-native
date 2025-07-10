@@ -466,12 +466,13 @@ const SensorSetupScreen = () => {
         )
       }
       if (setupData.assetId && setupData.assetId.trim()) {
+        const assetIdBytes = new TextEncoder().encode(setupData.assetId.padEnd(15, "\0").substring(0, 15));
         await BleManager.writeCharacteristic(
           device.id,
           BleConstants.IWEIGH_SERVICE_UUID,
           BleConstants.FRIENDLY_NAME_UUID,
-          setupData.assetId.trim(),
-        )
+          assetIdBytes,
+        );
       }
       const scaleTypeValue = setupData.deviceType === "truck" ? 0 : setupData.deviceType === "trailer" ? 1 : 2
       await BleManager.writeCharacteristic(
