@@ -879,13 +879,19 @@ const ScanScreen = (props: any) => {
           </View>
 
           {/* Weight Information */}
-          {showWeightData && normalizedDevice.isConfigured && (
+          {normalizedDevice.weightBroadcastEnabled === false ? (
+            <View style={styles.deviceFooter}>
+              <View style={[styles.statusBadge, styles.unconfiguredBadge, { marginTop: 8, marginBottom: 12 }]}> 
+                <Text style={styles.statusBadgeText}>Weight broadcast disabled</Text>
+              </View>
+            </View>
+          ) : showWeightData && normalizedDevice.isConfigured && (
             <View style={styles.weightInfo}>
               {/* GVW Display */}
               {gvw !== undefined && gvw !== null && (
                 <View style={styles.gvwSection}>
                   <Text style={styles.gvwLabel}>GVW: </Text>
-                  <Text style={[styles.gvwValue, { color: getWeightStatusColor(gvw) }]}>
+                  <Text style={[styles.gvwValue, { color: getWeightStatusColor(gvw) }]}> 
                     {gvw.toLocaleString()} kg
                   </Text>
                 </View>
@@ -895,7 +901,7 @@ const ScanScreen = (props: any) => {
               {gcw !== undefined && gcw !== null && (
                 <View style={styles.gcwSection}>
                   <Text style={styles.gcwLabel}>GCW: </Text>
-                  <Text style={[styles.gcwValue, { color: getWeightStatusColor(gcw) }]}>
+                  <Text style={[styles.gcwValue, { color: getWeightStatusColor(gcw) }]}> 
                     {gcw.toLocaleString()} kg
                   </Text>
                 </View>

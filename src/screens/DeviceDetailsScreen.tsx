@@ -255,15 +255,24 @@ const DeviceDetailsScreen = () => {
                 Registration:{" "}
                 <Text style={styles.registrationValue}>{device.isConfigured ? "Registered" : "Unregistered"}</Text>
               </Text>
-              {isOnline && displayGvw !== undefined && (
-                <Text style={styles.gvwLabel}>
-                  GVW: <Text style={styles.gvwValue}>{displayGvw.toLocaleString()} kg</Text>
-                </Text>
-              )}
-              {isOnline && displayGcw !== undefined && displayGcw !== null && (
-                <Text style={styles.gvwLabel}>
-                  GCW: <Text style={styles.gvwValue}>{displayGcw.toLocaleString()} kg</Text>
-                </Text>
+              {/* Only show weights if weight broadcast is enabled */}
+              {device.weightBroadcastEnabled === false ? (
+                <View style={[styles.statusBadge, styles.unconfiguredBadge, { marginTop: 8 }]}> 
+                  <Text style={styles.statusBadgeText}>Weight broadcast disabled</Text>
+                </View>
+              ) : (
+                <>
+                  {isOnline && displayGvw !== undefined && (
+                    <Text style={styles.gvwLabel}>
+                      GVW: <Text style={styles.gvwValue}>{displayGvw.toLocaleString()} kg</Text>
+                    </Text>
+                  )}
+                  {isOnline && displayGcw !== undefined && displayGcw !== null && (
+                    <Text style={styles.gvwLabel}>
+                      GCW: <Text style={styles.gvwValue}>{displayGcw.toLocaleString()} kg</Text>
+                    </Text>
+                  )}
+                </>
               )}
             </View>
             <View style={styles.deviceHeaderRight}>
@@ -280,8 +289,8 @@ const DeviceDetailsScreen = () => {
           </View>
         </View>
 
-        {/* Axle weights section, only if online and data available */}
-        {isOnline && displayAxleGroups && displayAxleGroups.length > 0 && (
+        {/* Axle weights section, only if online and data available and weight broadcast is enabled */}
+        {device.weightBroadcastEnabled !== false && isOnline && displayAxleGroups && displayAxleGroups.length > 0 && (
           <>
             {/* Axle Weights Header - Gray Section */}
             <View style={styles.axleWeightsHeader}>
@@ -328,8 +337,8 @@ const DeviceDetailsScreen = () => {
           </>
         )}
 
-        {/* Show message if no axle data available */}
-        {isOnline && (!displayAxleGroups || displayAxleGroups.length === 0) && (
+        {/* Show message if no axle data available and weight broadcast is enabled */}
+        {device.weightBroadcastEnabled !== false && isOnline && (!displayAxleGroups || displayAxleGroups.length === 0) && (
           <>
             <View style={styles.axleWeightsHeader}>
               <Text style={styles.axleWeightsTitle}>Axle Weights</Text>
@@ -338,6 +347,21 @@ const DeviceDetailsScreen = () => {
               <AxleWeightItem
                 name="No axle data available"
                 value="0 kg"
+                styles={styles}
+              />
+            </View>
+          </>
+        )}
+        {/* If weight broadcast is disabled, show a message instead of axle weights */}
+        {device.weightBroadcastEnabled === false && (
+          <>
+            <View style={styles.axleWeightsHeader}>
+              <Text style={styles.axleWeightsTitle}>Axle Weights</Text>
+            </View>
+            <View style={styles.axleWeightsList}>
+              <AxleWeightItem
+                name="Weight broadcast disabled"
+                value={"-"}
                 styles={styles}
               />
             </View>
