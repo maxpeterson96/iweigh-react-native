@@ -17,8 +17,6 @@ import AxleGroupCard from "../components/AxleGroupCard"
 import { useLazyGetDevicePortsQuery } from "../store/apiSlice"
 import AuthenticationService from "../services/AuthenticationService"
 
-// SensorSetupScreen: Configure sensors and axle groups for a device
-// Imports and setup
 // Types defined inline
 interface SensorSetupData {
   deviceType: "truck" | "trailer" | "tractor"
@@ -135,7 +133,6 @@ const createSensorOptionsFromApiPorts = (apiPorts: ApiPort[]): SensorOption[] =>
   return sensorOptions
 }
 
-// Sensor options and helpers for bitfield encoding/decoding
 // Decodes a sensor bitfield into an array of sensor types
 const decodeSensorBitfield = (bitfield: number, availableSensorOptions: SensorOption[]): SensorType[] => {
   const sensors: SensorType[] = []
@@ -146,7 +143,7 @@ const decodeSensorBitfield = (bitfield: number, availableSensorOptions: SensorOp
   }
 
   for (const option of availableSensorOptions) {
-    if (option.id !== "all" && bitfield & option.bitfield) {
+    if (option.id !== "all" && (bitfield & option.bitfield)) {
       sensors.push(option.id)
     }
   }
@@ -154,7 +151,6 @@ const decodeSensorBitfield = (bitfield: number, availableSensorOptions: SensorOp
   return sensors
 }
 
-// VIN validation and formatting helpers
 // VIN validation function
 const validateVIN = (vin: string): boolean => {
   const cleanVin = vin.replace(/\s/g, "").toUpperCase()
@@ -165,29 +161,8 @@ const validateVIN = (vin: string): boolean => {
   if (!validChars.test(cleanVin)) return false
   const weights = [8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2]
   const transliteration = {
-    A: 1,
-    B: 2,
-    C: 3,
-    D: 4,
-    E: 5,
-    F: 6,
-    G: 7,
-    H: 8,
-    J: 1,
-    K: 2,
-    L: 3,
-    M: 4,
-    N: 5,
-    P: 7,
-    R: 9,
-    S: 2,
-    T: 3,
-    U: 4,
-    V: 5,
-    W: 6,
-    X: 7,
-    Y: 8,
-    Z: 9,
+    A: 1, B: 2, C: 3, D: 4, E: 5, F: 6, G: 7, H: 8, J: 1, K: 2, L: 3, M: 4, N: 5, P: 7, R: 9,
+    S: 2, T: 3, U: 4, V: 5, W: 6, X: 7, Y: 8, Z: 9,
   }
   let sum = 0
   for (let i = 0; i < 17; i++) {
@@ -332,17 +307,12 @@ const SensorSetupScreen = () => {
       try {
         console.log(`Fetching device ports for serial number: ${device.serialNumber}`)
         const portsResponse = await getDevicePorts(device.serialNumber).unwrap()
-
-        //API COMPATIBILITY ISSUE
         if (portsResponse) {
           apiPortsData = portsResponse
           console.log("Successfully fetched device ports from API:", apiPortsData)
-
-          // Update available sensor options based on API response
           if (apiPortsData && apiPortsData.ports && apiPortsData.ports.length > 0) {
             const apiSensorOptions = createSensorOptionsFromApiPorts(apiPortsData.ports)
             if (apiSensorOptions.length > 1) {
-              // More than just "All" option
               console.log("Using API-based sensor options:", apiSensorOptions)
               setAvailableSensorOptions(apiSensorOptions)
               setSensorDataSource("api")
@@ -362,7 +332,6 @@ const SensorSetupScreen = () => {
           setSensorDataSource("default")
         }
       } catch (error) {
-        // API call failed, continue with existing logic
         console.error("Failed to fetch device ports from API:", error)
         console.log("Falling back to default sensor options due to API failure")
         setAvailableSensorOptions(DEFAULT_SENSOR_OPTIONS)
@@ -415,7 +384,9 @@ const SensorSetupScreen = () => {
               sensorBitfield,
             })
           }
-        } catch (error) {}
+        } catch (error) {
+          console.error(`Error reading axle group ${groupNumber}:`, error)
+        }
       }
       setSetupData((prev) => ({
         ...prev,
@@ -424,6 +395,7 @@ const SensorSetupScreen = () => {
       }))
       setHasLoadedDeviceData(true)
     } catch (error) {
+      console.error("Failed to load device data:", error)
       setHasLoadedDeviceData(true)
     } finally {
       setIsLoading(false)
@@ -474,7 +446,7 @@ const SensorSetupScreen = () => {
     }
   }
 
-  // Save configuration to device and cache
+  // Save configuration to device
   const handleSaveToDevice = async () => {
     if (!device) {
       Alert.alert("Error", "No device selected")
@@ -483,6 +455,8 @@ const SensorSetupScreen = () => {
     setIsSaving(true)
     try {
       await BleManager.connect(device.id)
+      
+      // Write VIN, asset ID, and scale type
       if (setupData.vin && setupData.vin.trim()) {
         await BleManager.writeCharacteristic(
           device.id,
@@ -506,7 +480,33 @@ const SensorSetupScreen = () => {
         BleConstants.SCALE_TYPE_UUID,
         new Uint8Array([scaleTypeValue]),
       )
-      const originalAxleGroups = new Set(setupData.axleGroups.map((ag) => ag.groupNumber))
+
+      // Get current axle groups configured on the device
+      const deviceAxleGroups = new Set<number>()
+      for (let groupNumber = 1; groupNumber <= 7; groupNumber++) {
+        try {
+          const configUuid = BleConstants.getAxleGroupConfigUuid(groupNumber)
+          const configValue = await BleManager.readCharacteristic(
+            device.id,
+            BleConstants.IWEIGH_SERVICE_UUID,
+            configUuid,
+          )
+          let sensorBitfield = 0
+          if (configValue) {
+            const bytes = BleManager.decodeBase64ToBytes(configValue)
+            if (bytes.length > 0) {
+              sensorBitfield = bytes[0]
+            }
+          }
+          if (sensorBitfield !== 0) {
+            deviceAxleGroups.add(groupNumber)
+          }
+        } catch (error) {
+          console.error(`Error reading axle group ${groupNumber} config:`, error)
+        }
+      }
+
+      // Write current axle group configurations
       for (const axleGroup of setupData.axleGroups) {
         const deviceName = formatAxleGroupNameForDevice(axleGroup.name, axleGroup.groupNumber)
         const nameUuid = BleConstants.getAxleGroupNameUuid(axleGroup.groupNumber)
@@ -518,9 +518,11 @@ const SensorSetupScreen = () => {
           configUuid,
           new Uint8Array([axleGroup.sensorBitfield]),
         )
-        originalAxleGroups.delete(axleGroup.groupNumber)
+        deviceAxleGroups.delete(axleGroup.groupNumber)
       }
-      for (const removedGroupNumber of originalAxleGroups) {
+
+      // Clear configurations for removed axle groups
+      for (const removedGroupNumber of deviceAxleGroups) {
         const configUuid = BleConstants.getAxleGroupConfigUuid(removedGroupNumber)
         await BleManager.writeCharacteristic(
           device.id,
@@ -528,11 +530,11 @@ const SensorSetupScreen = () => {
           configUuid,
           new Uint8Array([0x00]),
         )
-        // Format the default name as expected by the device (lowercase with zero-padded number)
-        const defaultName = `axle${removedGroupNumber.toString().padStart(2, "0")}`
+        const defaultName = `axle #${removedGroupNumber}`
         const nameUuid = BleConstants.getAxleGroupNameUuid(removedGroupNumber)
         await BleManager.writeCharacteristic(device.id, BleConstants.IWEIGH_SERVICE_UUID, nameUuid, defaultName)
       }
+
       const updatedDevice = {
         ...device,
         scaleType: setupData.deviceType,
@@ -542,6 +544,8 @@ const SensorSetupScreen = () => {
         isConfigured: true,
       }
       await BleManager.updateDeviceInCache(device.id, updatedDevice)
+
+      await BleManager.disconnect(device.id)
       Alert.alert("Configuration Saved", "Sensor setup has been saved to the device successfully.", [
         {
           text: "OK",
@@ -635,7 +639,6 @@ const SensorSetupScreen = () => {
     ])
   }
 
-  // Toggle sensor selection for axle group
   const toggleSensor = (sensorType: SensorType) => {
     if (sensorType === "all") {
       if (selectedSensors.includes("all")) {
@@ -653,7 +656,6 @@ const SensorSetupScreen = () => {
     }
   }
 
-  // Helpers for displaying sensor and axle group info
   const getSensorDisplayText = (sensors: SensorType[]): string => {
     if (sensors.includes("all")) {
       return "All"
@@ -847,7 +849,6 @@ const SensorSetupScreen = () => {
             Configure axle groups and their associated sensors. Each group represents a set of axles with similar
             characteristics.
           </Text>
-
           {isLoading && !hasLoadedDeviceData && (
             <View style={styles.loadingContainer}>
               <ActivityIndicator size="large" color="#1D4185" />
@@ -1104,8 +1105,6 @@ const SensorSetupScreen = () => {
                 ))
             )}
           </View>
-
-          {/* Show sensor data source in summary */}
           <View style={styles.summarySection}>
             <Text style={styles.summaryLabel}>Sensor Configuration</Text>
             <Text style={styles.summaryValue}>
