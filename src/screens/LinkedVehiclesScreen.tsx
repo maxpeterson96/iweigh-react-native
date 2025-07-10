@@ -416,26 +416,29 @@ const LinkedVehiclesScreen = () => {
 
   useEffect(() => {
     (async () => {
-      setCanEdit(await AuthenticationService.hasPermission("linked_assets_edit", "iweigh"))
-      setCanRead(await AuthenticationService.hasPermission("linked_assets_read", "iweigh"))
+      const canEditPerm = await AuthenticationService.hasPermission("linked_assets_edit", "iweigh")
+      const canReadPerm = await AuthenticationService.hasPermission("linked_assets_read", "iweigh")
+      console.log("[LinkedVehiclesScreen] Permissions from API:", {
+        linked_assets_edit: canEditPerm,
+        linked_assets_read: canReadPerm,
+      })
+      setCanEdit(canEditPerm)
+      setCanRead(canReadPerm)
+      if (!canReadPerm) {
+        Alert.alert(
+          "Permission Denied",
+          "You do not have permission to view linked vehicles. Please contact your administrator.",
+          [
+            {
+              text: "OK",
+              onPress: () => navigation.goBack(),
+            },
+          ],
+          { cancelable: false }
+        )
+      }
     })()
   }, [])
-
-  useEffect(() => {
-    if (!canRead) {
-      Alert.alert(
-        "Permission Denied",
-        "You do not have permission to view linked vehicles. Please contact your administrator.",
-        [
-          {
-            text: "OK",
-            onPress: () => navigation.goBack(),
-          },
-        ],
-        { cancelable: false }
-      )
-    }
-  }, [canRead])
 
   if (isLoading) {
     return (
@@ -448,10 +451,6 @@ const LinkedVehiclesScreen = () => {
         indicatorColor="#1D4185"
       />
     )
-  }
-
-  if (!canRead) {
-    return null
   }
 
   // Render loading, main content, or retry UI

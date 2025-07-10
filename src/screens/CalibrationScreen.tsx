@@ -93,26 +93,29 @@ const CalibrationScreen = () => {
 
   useEffect(() => {
     ;(async () => {
-      setCanEdit(await AuthenticationService.hasPermission("calibration_edit", "iweigh"))
-      setCanRead(await AuthenticationService.hasPermission("calibration_read", "iweigh"))
+      const canEditPerm = await AuthenticationService.hasPermission("calibration_edit", "iweigh")
+      const canReadPerm = await AuthenticationService.hasPermission("calibration_read", "iweigh")
+      console.log("[CalibrationScreen] Permissions from API:", {
+        calibration_edit: canEditPerm,
+        calibration_read: canReadPerm,
+      })
+      setCanEdit(canEditPerm)
+      setCanRead(canReadPerm)
+      if (!canReadPerm) {
+        Alert.alert(
+          "Permission Denied",
+          "You do not have permission to view calibration. Please contact your administrator.",
+          [
+            {
+              text: "OK",
+              onPress: () => navigation.goBack(),
+            },
+          ],
+          { cancelable: false }
+        )
+      }
     })()
   }, [])
-
-  useEffect(() => {
-    if (!canRead) {
-      Alert.alert(
-        "Permission Denied",
-        "You do not have permission to view calibration. Please contact your administrator.",
-        [
-          {
-            text: "OK",
-            onPress: () => navigation.goBack(),
-          },
-        ],
-        { cancelable: false }
-      )
-    }
-  }, [canRead])
 
   useFocusEffect(
     useCallback(() => {

@@ -298,26 +298,29 @@ const SensorSetupScreen = () => {
 
   useEffect(() => {
     ;(async () => {
-      setCanEdit(await AuthenticationService.hasPermission("sensor_setup_edit", "iweigh"))
-      setCanRead(await AuthenticationService.hasPermission("sensor_setup_read", "iweigh"))
+      const canEditPerm = await AuthenticationService.hasPermission("sensor_setup_edit", "iweigh")
+      const canReadPerm = await AuthenticationService.hasPermission("sensor_setup_read", "iweigh")
+      console.log("[SensorSetupScreen] Permissions from API:", {
+        sensor_setup_edit: canEditPerm,
+        sensor_setup_read: canReadPerm,
+      })
+      setCanEdit(canEditPerm)
+      setCanRead(canReadPerm)
+      if (!canReadPerm) {
+        Alert.alert(
+          "Permission Denied",
+          "You do not have permission to view sensor setup. Please contact your administrator.",
+          [
+            {
+              text: "OK",
+              onPress: () => navigation.goBack(),
+            },
+          ],
+          { cancelable: false }
+        )
+      }
     })()
   }, [])
-
-  useEffect(() => {
-    if (!canRead) {
-      Alert.alert(
-        "Permission Denied",
-        "You do not have permission to view sensor setup. Please contact your administrator.",
-        [
-          {
-            text: "OK",
-            onPress: () => navigation.goBack(),
-          },
-        ],
-        { cancelable: false }
-      )
-    }
-  }, [canRead])
 
   // Load device data and update setup state
   const loadDeviceData = async () => {

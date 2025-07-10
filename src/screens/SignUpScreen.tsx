@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { View, Text, Alert, ScrollView } from "react-native"
+import { View, Text, Alert, ScrollView, Image } from "react-native"
 import { useSignUpMutation } from "../store/apiSlice"
 import AuthInput from "../components/AuthInput"
 import AuthButton from "../components/AuthButton"
@@ -35,8 +35,10 @@ export default function SignUpScreen({ navigation }: any) {
       >
         <View style={styles.authCard}>
           <View style={styles.logoContainer}>
-            <Text style={styles.title}>Create Account</Text>
-            <Text style={styles.subtitle}>Join us today and get started with your account</Text>
+            <Image
+              source={require("../assets/logo.jpeg")}
+              style={{ width: 240, height: 240, resizeMode: "contain" }}
+            />
           </View>
 
           <View style={styles.formContainer}>
