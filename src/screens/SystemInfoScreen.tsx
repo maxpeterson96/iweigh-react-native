@@ -5,7 +5,6 @@ import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/nativ
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
 import { BleConstants } from "../constants/BleConstants"
-import { DeviceConfigCache } from "../services/DeviceConfigCache"
 import type { IWeighDevice, DeviceDetails } from "../types/Device"
 import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
@@ -234,9 +233,6 @@ const SystemInfoScreen = () => {
           console.log(`Factory reset attempt ${attempt}: ${message}`)
         },
       )
-
-      await DeviceConfigCache.clearCache(device.id)
-      console.log("Cleared device config cache after factory reset")
 
       setShowFactoryResetModal(false)
 

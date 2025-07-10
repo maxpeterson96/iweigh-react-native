@@ -17,7 +17,6 @@ import type { RouteProp } from "@react-navigation/native"
 import type { RootStackParamList } from "../../App"
 import { BleManager } from "../services/BleManager"
 import { BleConstants } from "../constants/BleConstants"
-import { DeviceConfigCache } from "../services/DeviceConfigCache"
 import { styles } from "./styles/CalibrationStyle"
 import type { IWeighDevice } from "../types/Device"
 import LoadingScreen from "../components/LoadingScreen"
@@ -149,8 +148,6 @@ const CalibrationScreen = () => {
     setConnectionProgress("Connecting to device...")
 
     try {
-      await DeviceConfigCache.initialize()
-      const cachedConfig = DeviceConfigCache.getCachedConfig(device.id)
 
       await BleManager.connect(device.id, (message, attempt) => {
         setConnectionProgress(`${message}`)
@@ -279,25 +276,6 @@ const CalibrationScreen = () => {
       setAxleGroups(configuredAxleGroups)
       setSelectedAxleGroup(configuredAxleGroups[0])
       setConnectionProgress("Calibration loaded successfully")
-
-      if (!cachedConfig || cachedConfig.axleGroups.length === 0) {
-        const configToCache = {
-          deviceId: device.id,
-          serialNumber: device.serialNumber,
-          vin: device.vin || "",
-          friendlyName: device.friendlyName,
-          scaleType: device.scaleType,
-          axleGroups: configuredAxleGroups.map((ag) => ({
-            groupNumber: ag.groupNumber,
-            name: ag.name,
-            sensors: [],
-            sensorBitfield: 0x01,
-          })),
-          timestamp: Date.now(),
-        }
-
-        await DeviceConfigCache.cacheDeviceConfig(configToCache)
-      }
     } catch (error) {
       console.error("Failed to load axle groups and calibration:", error)
       setConnectionState("failed")

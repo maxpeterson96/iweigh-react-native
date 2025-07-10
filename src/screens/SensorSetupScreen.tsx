@@ -9,7 +9,6 @@ import type { RouteProp } from "@react-navigation/native"
 import type { RootStackParamList } from "../../App"
 import { BleManager } from "../services/BleManager"
 import { BleConstants } from "../constants/BleConstants"
-import { DeviceConfigCache, type CachedDeviceConfig } from "../services/DeviceConfigCache"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { styles } from "./styles/SensorSetupStyle"
 import AppModal from "../components/AppModal"
@@ -327,7 +326,6 @@ const SensorSetupScreen = () => {
     if (!device) return
     try {
       setIsLoading(true)
-      await DeviceConfigCache.initialize()
 
       // Try to fetch device ports from API using RTK Query
       let apiPortsData: ApiPortsResponse | null = null
@@ -370,23 +368,6 @@ const SensorSetupScreen = () => {
         setSensorDataSource("default")
       }
 
-      const cachedConfig = DeviceConfigCache.getCachedConfig(device.id)
-      if (cachedConfig) {
-        const existingAxleGroups: AxleGroupConfig[] = cachedConfig.axleGroups.map((ag) => ({
-          groupNumber: ag.groupNumber,
-          name: ag.name,
-          sensors: ag.sensors as SensorType[],
-          sensorBitfield: ag.sensorBitfield,
-        }))
-        setSetupData((prev) => ({
-          ...prev,
-          vin: prev.vin || cachedConfig.vin || device.vin || "",
-          axleGroups: existingAxleGroups,
-        }))
-        setHasLoadedDeviceData(true)
-        setIsLoading(false)
-        return
-      }
       await BleManager.connect(device.id)
       const details = await BleManager.readDeviceDetails(device.id)
       const existingAxleGroups: AxleGroupConfig[] = []
@@ -435,21 +416,6 @@ const SensorSetupScreen = () => {
           }
         } catch (error) {}
       }
-      const configToCache: CachedDeviceConfig = {
-        deviceId: device.id,
-        serialNumber: device.serialNumber,
-        vin: details.vin || device.vin || "",
-        friendlyName: device.friendlyName,
-        scaleType: device.scaleType,
-        axleGroups: existingAxleGroups.map((ag) => ({
-          groupNumber: ag.groupNumber,
-          name: ag.name,
-          sensors: ag.sensors,
-          sensorBitfield: ag.sensorBitfield,
-        })),
-        timestamp: Date.now(),
-      }
-      await DeviceConfigCache.cacheDeviceConfig(configToCache)
       setSetupData((prev) => ({
         ...prev,
         vin: prev.vin || details.vin || device.vin || "",
@@ -539,8 +505,7 @@ const SensorSetupScreen = () => {
         BleConstants.SCALE_TYPE_UUID,
         new Uint8Array([scaleTypeValue]),
       )
-      const cachedConfig = await DeviceConfigCache.getCachedConfig(device.id)
-      const originalAxleGroups = new Set(cachedConfig?.axleGroups.map((ag) => ag.groupNumber) || [])
+      const originalAxleGroups = new Set(setupData.axleGroups.map((ag) => ag.groupNumber))
       for (const axleGroup of setupData.axleGroups) {
         const deviceName = formatAxleGroupNameForDevice(axleGroup.name, axleGroup.groupNumber)
         const nameUuid = BleConstants.getAxleGroupNameUuid(axleGroup.groupNumber)
@@ -575,22 +540,6 @@ const SensorSetupScreen = () => {
         isConfigured: true,
       }
       await BleManager.updateDeviceInCache(device.id, updatedDevice)
-      const updatedConfigToCache: CachedDeviceConfig = {
-        deviceId: device.id,
-        serialNumber: device.serialNumber,
-        vin: setupData.vin.trim(),
-        friendlyName: setupData.assetId.trim(),
-        scaleType: setupData.deviceType,
-        axleGroups: setupData.axleGroups.map((ag) => ({
-          groupNumber: ag.groupNumber,
-          name: ag.name,
-          sensors: ag.sensors,
-          sensorBitfield: ag.sensorBitfield,
-        })),
-        timestamp: Date.now(),
-      }
-      await DeviceConfigCache.cacheDeviceConfig(updatedConfigToCache)
-      await BleManager.disconnect(device.id)
       Alert.alert("Configuration Saved", "Sensor setup has been saved to the device successfully.", [
         {
           text: "OK",
