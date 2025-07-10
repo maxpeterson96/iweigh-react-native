@@ -236,6 +236,9 @@ const SystemInfoScreen = () => {
 
       setShowFactoryResetModal(false)
 
+      // Clear device manager cache so changes are reflected immediately
+      BleManager.clearDevices()
+
       Alert.alert(
         "Factory Reset Initiated",
         "The device has been reset to factory settings. The device will restart and all configuration will be lost.",
