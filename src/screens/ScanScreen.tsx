@@ -179,9 +179,9 @@ const ScanScreen = (props: any) => {
           }
         });
 
-        // Throttle visual updates to every 2 seconds, and only if significant change
+        // Real-time visual updates: update immediately if there is a significant change
         const now = Date.now();
-        if ((now - (lastVisualUpdateRef.current || 0) > 2000) && significantChange) {
+        if (significantChange) {
           setDevices((prevDevices) => {
             if (deepEqual(prevDevices, validDevices)) {
               return prevDevices;
