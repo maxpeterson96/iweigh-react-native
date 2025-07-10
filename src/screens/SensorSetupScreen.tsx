@@ -315,7 +315,7 @@ const SensorSetupScreen = () => {
               onPress: () => navigation.goBack(),
             },
           ],
-          { cancelable: false }
+          { cancelable: false },
         )
       }
     })()
@@ -333,6 +333,7 @@ const SensorSetupScreen = () => {
         console.log(`Fetching device ports for serial number: ${device.serialNumber}`)
         const portsResponse = await getDevicePorts(device.serialNumber).unwrap()
 
+        //API COMPATIBILITY ISSUE
         if (portsResponse) {
           apiPortsData = portsResponse
           console.log("Successfully fetched device ports from API:", apiPortsData)
@@ -527,7 +528,8 @@ const SensorSetupScreen = () => {
           configUuid,
           new Uint8Array([0x00]),
         )
-        const defaultName = `axle #${removedGroupNumber}`
+        // Format the default name as expected by the device (lowercase with zero-padded number)
+        const defaultName = `axle${removedGroupNumber.toString().padStart(2, "0")}`
         const nameUuid = BleConstants.getAxleGroupNameUuid(removedGroupNumber)
         await BleManager.writeCharacteristic(device.id, BleConstants.IWEIGH_SERVICE_UUID, nameUuid, defaultName)
       }
