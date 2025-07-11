@@ -14,7 +14,7 @@ import { styles } from "./styles/SensorSetupStyle"
 import AppModal from "../components/AppModal"
 import ModalOption from "../components/ModalOption"
 import AxleGroupCard from "../components/AxleGroupCard"
-import { useLazyGetDevicePortsQuery } from "../store/apiSlice"
+import { useLazyGetDevicePortsQuery, useLazyGetDeviceLatestConfigurationQuery } from "../store/apiSlice"
 import AuthenticationService from "../services/AuthenticationService"
 
 // Types defined inline
@@ -143,7 +143,7 @@ const decodeSensorBitfield = (bitfield: number, availableSensorOptions: SensorOp
   }
 
   for (const option of availableSensorOptions) {
-    if (option.id !== "all" && (bitfield & option.bitfield)) {
+    if (option.id !== "all" && bitfield & option.bitfield) {
       sensors.push(option.id)
     }
   }
@@ -161,8 +161,29 @@ const validateVIN = (vin: string): boolean => {
   if (!validChars.test(cleanVin)) return false
   const weights = [8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2]
   const transliteration = {
-    A: 1, B: 2, C: 3, D: 4, E: 5, F: 6, G: 7, H: 8, J: 1, K: 2, L: 3, M: 4, N: 5, P: 7, R: 9,
-    S: 2, T: 3, U: 4, V: 5, W: 6, X: 7, Y: 8, Z: 9,
+    A: 1,
+    B: 2,
+    C: 3,
+    D: 4,
+    E: 5,
+    F: 6,
+    G: 7,
+    H: 8,
+    J: 1,
+    K: 2,
+    L: 3,
+    M: 4,
+    N: 5,
+    P: 7,
+    R: 9,
+    S: 2,
+    T: 3,
+    U: 4,
+    V: 5,
+    W: 6,
+    X: 7,
+    Y: 8,
+    Z: 9,
   }
   let sum = 0
   for (let i = 0; i < 17; i++) {
@@ -197,11 +218,11 @@ const getVINValidationMessage = (vin: string): string => {
 // Converts display axle group name to device format
 const formatAxleGroupNameForDevice = (name: string, groupNumber: number): string => {
   const nameMap: { [key: string]: string } = {
-    Steer: "steer",
-    Lift: "lift",
-    Pusher: "pusher",
-    Drive: "drive",
-    Tag: "tag",
+    Steer: "steer01",
+    Lift: "lift02",
+    Pusher: "pusher03",
+    Drive: "drive04",
+    Tag: "tag05",
   }
   const baseName = nameMap[name] || name.toLowerCase()
   const paddedNumber = groupNumber.toString().padStart(2, "0")
@@ -246,6 +267,7 @@ const SensorSetupScreen = () => {
   const [canRead, setCanRead] = useState(false)
 
   const [getDevicePorts] = useLazyGetDevicePortsQuery()
+  const [getDeviceLatestConfig] = useLazyGetDeviceLatestConfigurationQuery()
 
   useEffect(() => {
     if (device) {
@@ -454,8 +476,20 @@ const SensorSetupScreen = () => {
     }
     setIsSaving(true)
     try {
+      console.log("Saving configuration to device:", {
+        deviceType: setupData.deviceType,
+        vin: setupData.vin,
+        assetId: setupData.assetId,
+        axleGroupsCount: setupData.axleGroups.length,
+        axleGroups: setupData.axleGroups.map((ag) => ({
+          number: ag.groupNumber,
+          name: ag.name,
+          sensorCount: ag.sensors.length,
+          bitfield: `0x${ag.sensorBitfield.toString(16).padStart(2, "0")}`,
+        })),
+      })
       await BleManager.connect(device.id)
-      
+
       // Write VIN, asset ID, and scale type
       if (setupData.vin && setupData.vin.trim()) {
         await BleManager.writeCharacteristic(
@@ -466,13 +500,13 @@ const SensorSetupScreen = () => {
         )
       }
       if (setupData.assetId && setupData.assetId.trim()) {
-        const assetIdBytes = new TextEncoder().encode(setupData.assetId.padEnd(15, "\0").substring(0, 15));
+        const assetIdBytes = new TextEncoder().encode(setupData.assetId.padEnd(15, "\0").substring(0, 15))
         await BleManager.writeCharacteristic(
           device.id,
           BleConstants.IWEIGH_SERVICE_UUID,
           BleConstants.FRIENDLY_NAME_UUID,
           assetIdBytes,
-        );
+        )
       }
       const scaleTypeValue = setupData.deviceType === "truck" ? 0 : setupData.deviceType === "trailer" ? 1 : 2
       await BleManager.writeCharacteristic(
@@ -1149,6 +1183,151 @@ const SensorSetupScreen = () => {
   }
 
   const insets = useSafeAreaInsets()
+
+  useEffect(() => {
+    if (!device) return // Fetch latest config on mount
+    ;(async () => {
+      try {
+        console.log(`Fetching latest configuration for device: ${device.serialNumber}`)
+        const response = await getDeviceLatestConfig(device.serialNumber).unwrap()
+        console.log("Fetched device config:", response)
+
+        if (response) {
+          // Prepare detailed config summary for alert
+          const groupsSummary =
+            response.groups
+              ?.map(
+                (g: any) =>
+                  `• ${g.group_name} (Group #${g.group_number + 1}): ${
+                    g.sensor_ports
+                      ?.map((p: any) => `${p.type.charAt(0).toUpperCase() + p.type.slice(1)} Port ${p.port + 1}`)
+                      .join(", ") || "No sensors"
+                  }`,
+              )
+              .join("\n") || "No groups configured"
+
+          const configSummary =
+            `Asset ID: ${response.asset_id || "Not set"}\n` +
+            `VIN: ${response.vin || "Not set"}\n` +
+            `Device Type: ${response.device_type?.charAt(0).toUpperCase() + response.device_type?.slice(1) || "Not set"}\n` +
+            `Baudrate: ${response.baudrate || "Not set"}\n` +
+            `Weight Display: ${response.weight_display ? "Enabled" : "Disabled"}\n\n` +
+            `Axle Groups (${response.groups?.length || 0}):\n${groupsSummary}\n\n` +
+            `Last Updated: ${response.updated_at ? new Date(response.updated_at).toLocaleString() : "Unknown"}`
+
+          Alert.alert(
+            "Existing Configuration Found",
+            `A configuration already exists for this device.\n\n${configSummary}\n\nDo you want to apply this configuration to the device?`,
+            [
+              {
+                text: "No",
+                style: "cancel",
+                onPress: () => {
+                  console.log("User chose not to apply existing configuration")
+                },
+              },
+              {
+                text: "Yes",
+                style: "default",
+                onPress: async () => {
+                  console.log("User chose to apply existing configuration")
+                  try {
+                    // Map API config to setupData format
+                    const axleGroups = (response.groups || []).map((g: any) => {
+                      // Map sensor ports to sensor types and calculate bitfield
+                      const sensors: SensorType[] = []
+                      let sensorBitfield = 0
+
+                      if (g.sensor_ports && Array.isArray(g.sensor_ports)) {
+                        for (const sensorPort of g.sensor_ports) {
+                          const { type, port } = sensorPort
+                          let sensorType: SensorType | null = null
+
+                          // Map API sensor type and port to our sensor type format
+                          if (type === "air") {
+                            if (port >= 0 && port <= 2) {
+                              sensorType = `air-port-${port + 1}` as SensorType
+                              sensorBitfield |= 1 << port // Bits 0, 1, 2 for air ports 1, 2, 3
+                            }
+                          } else if (type === "mech" || type === "mechanical") {
+                            if (port >= 0 && port <= 3) {
+                              sensorType = `mechanical-port-${port + 1}` as SensorType
+                              sensorBitfield |= 1 << (port + 3) // Bits 3, 4, 5, 6 for mech ports 1, 2, 3, 4
+                            }
+                          }
+
+                          if (sensorType) {
+                            sensors.push(sensorType)
+                          }
+                        }
+                      }
+
+                      return {
+                        groupNumber: (g.group_number || 0) + 1, // API uses 0-based, we use 1-based
+                        name: g.group_name || `Group ${(g.group_number || 0) + 1}`,
+                        sensors,
+                        sensorBitfield,
+                      }
+                    })
+
+                    // Update setup data with API configuration
+                    setSetupData((prev) => ({
+                      ...prev,
+                      deviceType: response.device_type || "truck",
+                      vin: response.vin || "",
+                      assetId: response.asset_id || "",
+                      axleGroups,
+                    }))
+
+                    // Skip to confirmation step and save directly
+                    setCurrentStep("confirm")
+
+                    // Small delay to allow UI to update, then save
+                    setTimeout(() => {
+                      handleSaveToDevice()
+                    }, 500)
+                  } catch (error) {
+                    console.error("Failed to apply existing configuration:", error)
+                    Alert.alert(
+                      "Configuration Error",
+                      "Failed to apply the existing configuration. Please try manual setup.",
+                      [{ text: "OK" }],
+                    )
+                  }
+                },
+              },
+            ],
+            { cancelable: false },
+          )
+        }
+      } catch (err: any) {
+        console.log("Device configuration fetch result:", err)
+
+        if (err?.status === 204) {
+          // No config exists, proceed as usual
+          console.log("No existing configuration found for device, proceeding with manual setup")
+        } else if (err?.status === 400) {
+          console.error("Bad request when fetching device configuration:", err)
+          Alert.alert("Error", "Invalid device ID. Please try again.")
+        } else if (err?.status === 401) {
+          console.error("Unauthorized when fetching device configuration:", err)
+          Alert.alert("Error", "Authentication failed. Please sign in again.")
+        } else if (err?.status === 403) {
+          console.error("Forbidden when fetching device configuration:", err)
+          Alert.alert("Error", "You don't have permission to access device configurations.")
+        } else if (err?.status >= 500) {
+          console.error("Server error when fetching device configuration:", err)
+          Alert.alert("Error", "Server error occurred. Please try again later.")
+        } else if (err?.data?.errors && Array.isArray(err.data.errors)) {
+          console.error("API errors when fetching device configuration:", err.data.errors)
+          Alert.alert("Error", err.data.errors.join("\n"))
+        } else {
+          // Network error or other issues - don't show alert, just log
+          console.log("Network or other error fetching device configuration, proceeding with manual setup:", err)
+        }
+      }
+    })()
+  }, [device, getDeviceLatestConfig])
 
   if (!canRead) {
     return null

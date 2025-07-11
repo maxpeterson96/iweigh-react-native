@@ -158,6 +158,9 @@ export const apiSlice = createApi({
     getDevicePorts: builder.query<ApiPortsResponse, string>({
       query: (serialNumber) => `iweigh/device/${serialNumber}/ports`,
     }),
+    getDeviceLatestConfiguration: builder.query<any, string>({
+      query: (deviceId) => `device/${deviceId}/configuration/latest`,
+    }),
   }),
 })
 
@@ -167,4 +170,6 @@ export const {
   useSignUpMutation,
   useGetDevicePortsQuery,
   useLazyGetDevicePortsQuery,
+  useGetDeviceLatestConfigurationQuery,
+  useLazyGetDeviceLatestConfigurationQuery,
 } = apiSlice
