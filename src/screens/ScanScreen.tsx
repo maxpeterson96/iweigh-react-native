@@ -882,7 +882,7 @@ const ScanScreen = (props: any) => {
           {normalizedDevice.weightBroadcastEnabled === false ? (
             <View style={styles.deviceFooter}>
               <View style={[styles.statusBadge, styles.unconfiguredBadge, { marginTop: 8, marginBottom: 12 }]}> 
-                <Text style={styles.statusBadgeText}>Weight broadcast disabled</Text>
+                <Text style={styles.statusBadgeText}>WEIGHT BROADCAST DISABLED</Text>
               </View>
             </View>
           ) : showWeightData && normalizedDevice.isConfigured && (
