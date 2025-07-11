@@ -159,7 +159,10 @@ export const apiSlice = createApi({
       query: (serialNumber) => `iweigh/device/${serialNumber}/ports`,
     }),
     getDeviceLatestConfiguration: builder.query<any, string>({
-      query: (deviceId) => `device/${deviceId}/configuration/latest`,
+      query: (deviceId) => ({
+        url: `iweigh/device/${deviceId}/configuration`,
+        method: 'GET',
+      }),
     }),
   }),
 })

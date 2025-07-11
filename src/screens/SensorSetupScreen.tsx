@@ -1215,7 +1215,7 @@ const SensorSetupScreen = () => {
             `Last Updated: ${response.updated_at ? new Date(new Date(response.updated_at).getTime()).toLocaleString() : "Unknown"}`
 
           Alert.alert(
-            "Existing Configuration Found",
+            "Configuration Available",
             `An existing configuration was found for this device in the cloud.\n\n${configSummary}\n\nDo you want to apply this configuration to the device?`,
             [
               {
