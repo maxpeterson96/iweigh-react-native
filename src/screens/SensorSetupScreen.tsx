@@ -218,15 +218,34 @@ const getVINValidationMessage = (vin: string): string => {
 // Converts display axle group name to device format
 const formatAxleGroupNameForDevice = (name: string, groupNumber: number): string => {
   const nameMap: { [key: string]: string } = {
-    Steer: "steer01",
-    Lift: "lift02",
-    Pusher: "pusher03",
-    Drive: "drive04",
-    Tag: "tag05",
+    Steer: "steer",
+    Lift: "lift",
+    Pusher: "pusher",
+    Drive: "drive",
+    Tag: "tag",
   }
   const baseName = nameMap[name] || name.toLowerCase()
   const paddedNumber = groupNumber.toString().padStart(2, "0")
   return `${baseName}${paddedNumber}`
+}
+
+// Converts API axle group name format to display format
+const formatApiAxleGroupNameForDisplay = (apiName: string): string => {
+  if (!apiName) return ""
+
+  // Remove numbers from the end (e.g., "steer01" -> "steer", "lift02" -> "lift")
+  const baseName = apiName.replace(/\d+$/, "").trim()
+
+  // Convert to proper case
+  const nameMap: { [key: string]: string } = {
+    steer: "Steer",
+    lift: "Lift",
+    pusher: "Pusher",
+    drive: "Drive",
+    tag: "Tag",
+  }
+
+  return nameMap[baseName.toLowerCase()] || baseName.charAt(0).toUpperCase() + baseName.slice(1).toLowerCase()
 }
 
 const AXLE_GROUP_NAMES = ["Steer", "Lift", "Pusher", "Drive", "Tag"]
@@ -484,6 +503,7 @@ const SensorSetupScreen = () => {
         axleGroups: setupData.axleGroups.map((ag) => ({
           number: ag.groupNumber,
           name: ag.name,
+          deviceName: formatAxleGroupNameForDevice(ag.name, ag.groupNumber),
           sensorCount: ag.sensors.length,
           bitfield: `0x${ag.sensorBitfield.toString(16).padStart(2, "0")}`,
         })),
@@ -544,8 +564,13 @@ const SensorSetupScreen = () => {
       // Write current axle group configurations
       for (const axleGroup of setupData.axleGroups) {
         const deviceName = formatAxleGroupNameForDevice(axleGroup.name, axleGroup.groupNumber)
+        console.log(
+          `Writing axle group ${axleGroup.groupNumber}: display name "${axleGroup.name}" -> device name "${deviceName}"`,
+        )
+
         const nameUuid = BleConstants.getAxleGroupNameUuid(axleGroup.groupNumber)
         await BleManager.writeCharacteristic(device.id, BleConstants.IWEIGH_SERVICE_UUID, nameUuid, deviceName)
+
         const configUuid = BleConstants.getAxleGroupConfigUuid(axleGroup.groupNumber)
         await BleManager.writeCharacteristic(
           device.id,
@@ -1198,7 +1223,7 @@ const SensorSetupScreen = () => {
             response.groups
               ?.map(
                 (g: any) =>
-                  `• ${g.group_name} (Group #${g.group_number + 1}): ${
+                  `• ${formatApiAxleGroupNameForDisplay(g.group_name)} (Group #${g.group_number + 1}): ${
                     g.sensor_ports
                       ?.map((p: any) => `${p.type.charAt(0).toUpperCase() + p.type.slice(1)} Port ${p.port + 1}`)
                       .join(", ") || "No sensors"
@@ -1234,6 +1259,9 @@ const SensorSetupScreen = () => {
                   try {
                     // Map API config to setupData format
                     const axleGroups = (response.groups || []).map((g: any) => {
+                      // Extract display name from API group name (remove numbers)
+                      const displayName = formatApiAxleGroupNameForDisplay(g.group_name)
+
                       // Map sensor ports to sensor types and calculate bitfield
                       const sensors: SensorType[] = []
                       let sensorBitfield = 0
@@ -1242,33 +1270,58 @@ const SensorSetupScreen = () => {
                         for (const sensorPort of g.sensor_ports) {
                           const { type, port } = sensorPort
                           let sensorType: SensorType | null = null
+                          let bitfieldValue = 0
 
-                          // Map API sensor type and port to our sensor type format
+                          // Map API sensor type and port to our sensor type format using DEFAULT_SENSOR_OPTIONS mapping
                           if (type === "air") {
-                            if (port >= 0 && port <= 2) {
-                              sensorType = `air-port-${port + 1}` as SensorType
-                              sensorBitfield |= 1 << port // Bits 0, 1, 2 for air ports 1, 2, 3
+                            if (port === 0) {
+                              sensorType = "air-port-1"
+                              bitfieldValue = 0x01
+                            } else if (port === 1) {
+                              sensorType = "air-port-2"
+                              bitfieldValue = 0x02
+                            } else if (port === 2) {
+                              sensorType = "air-port-3"
+                              bitfieldValue = 0x04
                             }
                           } else if (type === "mech" || type === "mechanical") {
-                            if (port >= 0 && port <= 3) {
-                              sensorType = `mechanical-port-${port + 1}` as SensorType
-                              sensorBitfield |= 1 << (port + 3) // Bits 3, 4, 5, 6 for mech ports 1, 2, 3, 4
+                            if (port === 0) {
+                              sensorType = "mechanical-port-1"
+                              bitfieldValue = 0x08
+                            } else if (port === 1) {
+                              sensorType = "mechanical-port-2"
+                              bitfieldValue = 0x10
+                            } else if (port === 2) {
+                              sensorType = "mechanical-port-3"
+                              bitfieldValue = 0x20
+                            } else if (port === 3) {
+                              sensorType = "mechanical-port-4"
+                              bitfieldValue = 0x40
                             }
                           }
 
-                          if (sensorType) {
+                          if (sensorType && bitfieldValue) {
                             sensors.push(sensorType)
+                            sensorBitfield |= bitfieldValue
                           }
                         }
                       }
 
+                      console.log(
+                        `Mapping API group: "${g.group_name}" -> display: "${displayName}", sensors:`,
+                        sensors,
+                        `bitfield: 0x${sensorBitfield.toString(16).padStart(2, "0")}`,
+                      )
+
                       return {
                         groupNumber: (g.group_number || 0) + 1, // API uses 0-based, we use 1-based
-                        name: g.group_name || `Group ${(g.group_number || 0) + 1}`,
+                        name: displayName,
                         sensors,
                         sensorBitfield,
                       }
                     })
+
+                    console.log("Final mapped axle groups:", axleGroups)
 
                     // Update setup data with API configuration
                     setSetupData((prev) => ({
@@ -1278,6 +1331,8 @@ const SensorSetupScreen = () => {
                       assetId: response.asset_id || "",
                       axleGroups,
                     }))
+
+                    
 
                     // Skip to confirmation step and save directly
                     setCurrentStep("confirm")
