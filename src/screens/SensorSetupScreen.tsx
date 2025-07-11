@@ -80,43 +80,54 @@ const createSensorOptionsFromApiPorts = (apiPorts: ApiPort[]): SensorOption[] =>
 
   console.log("Creating sensor options from API ports:", apiPorts)
 
-  // Sort ports by bitfield to ensure consistent ordering
-  const sortedPorts = [...apiPorts].sort((a, b) => a.bitfield - b.bitfield)
+  // Separate air and mechanical ports
+  const airPorts = apiPorts.filter((port) => port.port_type === "air").sort((a, b) => a.bitfield - b.bitfield)
+  const mechPorts = apiPorts.filter((port) => port.port_type === "mech").sort((a, b) => a.bitfield - b.bitfield)
 
-  // Track port counters for each type
-  let airPortCounter = 1
-  let mechPortCounter = 1
+  // Define mapping for air sensors
+  const airSensorMappings: { id: SensorType; label: string; bitfield: number }[] = [
+    { id: "air-port-1", label: "Air Sensor #1", bitfield: 0x01 },
+    { id: "air-port-2", label: "Air Sensor #2", bitfield: 0x02 },
+    { id: "air-port-3", label: "Air Sensor #3", bitfield: 0x04 },
+  ]
 
-  for (const port of sortedPorts) {
-    let sensorType: SensorType | null = null
-    let label = ""
+  // Define mapping for mechanical sensors
+  const mechSensorMappings: { id: SensorType; label: string; bitfield: number }[] = [
+    { id: "mechanical-port-1", label: "Mechanical Sensor #1", bitfield: 0x08 },
+    { id: "mechanical-port-2", label: "Mechanical Sensor #2", bitfield: 0x10 },
+    { id: "mechanical-port-3", label: "Mechanical Sensor #3", bitfield: 0x20 },
+    { id: "mechanical-port-4", label: "Mechanical Sensor #4", bitfield: 0x40 },
+  ]
 
-    // Map based on port type and assign sequential numbers
-    if (port.port_type === "air") {
-      if (airPortCounter <= 3) {
-        sensorType = `air-port-${airPortCounter}` as SensorType
-        label = `Air Sensor #${airPortCounter}`
-        airPortCounter++
-      }
-    } else if (port.port_type === "mech") {
-      if (mechPortCounter <= 4) {
-        sensorType = `mechanical-port-${mechPortCounter}` as SensorType
-        label = `Mechanical Sensor #${mechPortCounter}`
-        mechPortCounter++
-      }
-    }
-
-    if (sensorType && label) {
+  // Map air ports
+  airPorts.forEach((port, index) => {
+    if (index < airSensorMappings.length) {
+      const mapping = airSensorMappings[index]
       sensorOptions.push({
-        id: sensorType,
-        label: label,
-        bitfield: port.bitfield,
+        id: mapping.id,
+        label: mapping.label,
+        bitfield: mapping.bitfield,
       })
-      console.log(`Added sensor: ${label} with bitfield 0x${port.bitfield.toString(16).padStart(2, "0")}`)
+      console.log(`Added sensor: ${mapping.label} with bitfield 0x${mapping.bitfield.toString(16).padStart(2, "0")}`)
     } else {
-      console.warn(`Skipped unknown port type: ${port.port_type} with bitfield: ${port.bitfield}`)
+      console.warn(`Skipped air port: index=${index}, bitfield=${port.bitfield} (exceeds available air sensors)`)
     }
-  }
+  })
+
+  // Map mechanical ports
+  mechPorts.forEach((port, index) => {
+    if (index < mechSensorMappings.length) {
+      const mapping = mechSensorMappings[index]
+      sensorOptions.push({
+        id: mapping.id,
+        label: mapping.label,
+        bitfield: mapping.bitfield,
+      })
+      console.log(`Added sensor: ${mapping.label} with bitfield 0x${mapping.bitfield.toString(16).padStart(2, "0")}`)
+    } else {
+      console.warn(`Skipped mech port: index=${index}, bitfield=${port.bitfield} (exceeds available mechanical sensors)`)
+    }
+  })
 
   // Add "All" option if there are any sensors available
   if (sensorOptions.length > 0) {
@@ -1258,68 +1269,68 @@ const SensorSetupScreen = () => {
                   console.log("User chose to apply existing configuration")
                   try {
                     // Map API config to setupData format
-                    const axleGroups = (response.groups || []).map((g: any) => {
-                      // Extract display name from API group name (remove numbers)
-                      const displayName = formatApiAxleGroupNameForDisplay(g.group_name)
+const axleGroups = (response.groups || []).map((g: any) => {
+  // Extract display name from API group name (remove numbers)
+  const displayName = formatApiAxleGroupNameForDisplay(g.group_name)
 
-                      // Map sensor ports to sensor types and calculate bitfield
-                      const sensors: SensorType[] = []
-                      let sensorBitfield = 0
+  // Map sensor ports to sensor types and calculate bitfield
+  const sensors: SensorType[] = []
+  let sensorBitfield = 0
 
-                      if (g.sensor_ports && Array.isArray(g.sensor_ports)) {
-                        for (const sensorPort of g.sensor_ports) {
-                          const { type, port } = sensorPort
-                          let sensorType: SensorType | null = null
-                          let bitfieldValue = 0
+  if (g.sensor_ports && Array.isArray(g.sensor_ports)) {
+    for (const sensorPort of g.sensor_ports) {
+      const { type, port } = sensorPort
+      let sensorType: SensorType | null = null
+      let bitfieldValue = 0
 
-                          // Map API sensor type and port to our sensor type format using DEFAULT_SENSOR_OPTIONS mapping
-                          if (type === "air") {
-                            if (port === 0) {
-                              sensorType = "air-port-1"
-                              bitfieldValue = 0x01
-                            } else if (port === 1) {
-                              sensorType = "air-port-2"
-                              bitfieldValue = 0x02
-                            } else if (port === 2) {
-                              sensorType = "air-port-3"
-                              bitfieldValue = 0x04
-                            }
-                          } else if (type === "mech" || type === "mechanical") {
-                            if (port === 0) {
-                              sensorType = "mechanical-port-1"
-                              bitfieldValue = 0x08
-                            } else if (port === 1) {
-                              sensorType = "mechanical-port-2"
-                              bitfieldValue = 0x10
-                            } else if (port === 2) {
-                              sensorType = "mechanical-port-3"
-                              bitfieldValue = 0x20
-                            } else if (port === 3) {
-                              sensorType = "mechanical-port-4"
-                              bitfieldValue = 0x40
-                            }
-                          }
+      // Map API sensor type and port to our sensor type format using port number
+      if (type === "air") {
+        if (port === 0) {
+          sensorType = "air-port-1"
+          bitfieldValue = 0x01
+        } else if (port === 1) {
+          sensorType = "air-port-2"
+          bitfieldValue = 0x02
+        } else if (port === 2) {
+          sensorType = "air-port-3"
+          bitfieldValue = 0x04
+        }
+      } else if (type === "mech" || type === "mechanical") {
+        if (port === 0) {
+          sensorType = "mechanical-port-1"
+          bitfieldValue = 0x08
+        } else if (port === 1) {
+          sensorType = "mechanical-port-2"
+          bitfieldValue = 0x10
+        } else if (port === 2) {
+          sensorType = "mechanical-port-3"
+          bitfieldValue = 0x20
+        } else if (port === 3) {
+          sensorType = "mechanical-port-4"
+          bitfieldValue = 0x40
+        }
+      }
 
-                          if (sensorType && bitfieldValue) {
-                            sensors.push(sensorType)
-                            sensorBitfield |= bitfieldValue
-                          }
-                        }
-                      }
+      if (sensorType && bitfieldValue) {
+        sensors.push(sensorType)
+        sensorBitfield |= bitfieldValue
+      }
+    }
+  }
 
-                      console.log(
-                        `Mapping API group: "${g.group_name}" -> display: "${displayName}", sensors:`,
-                        sensors,
-                        `bitfield: 0x${sensorBitfield.toString(16).padStart(2, "0")}`,
-                      )
+  console.log(
+    `Mapping API group: "${g.group_name}" -> display: "${displayName}", sensors:`,
+    sensors,
+    `bitfield: 0x${sensorBitfield.toString(16).padStart(2, "0")}`,
+  )
 
-                      return {
-                        groupNumber: (g.group_number || 0) + 1, // API uses 0-based, we use 1-based
-                        name: displayName,
-                        sensors,
-                        sensorBitfield,
-                      }
-                    })
+  return {
+    groupNumber: (g.group_number || 0) + 1, // API uses 0-based, we use 1-based
+    name: displayName,
+    sensors,
+    sensorBitfield,
+  }
+})
 
                     console.log("Final mapped axle groups:", axleGroups)
 
