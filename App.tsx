@@ -1,9 +1,8 @@
 import React from "react"
-import { ActivityIndicator, StatusBar, Text, View } from "react-native"
+import { StatusBar, Text } from "react-native"
 import { NavigationContainer } from "@react-navigation/native"
 import { createStackNavigator } from "@react-navigation/stack"
 import { SafeAreaProvider } from "react-native-safe-area-context"
-import AuthenticationService from "./src/services/AuthenticationService"
 import ScanScreen from "./src/screens/ScanScreen"
 import DeviceDetailsScreen from "./src/screens/DeviceDetailsScreen"
 import SensorSetupScreen from "./src/screens/SensorSetupScreen"
@@ -14,6 +13,9 @@ import type { IWeighDevice } from "./src/types/Device"
 import LinkedVehiclesScreen from "./src/screens/LinkedVehiclesScreen"
 import SignInScreen from "./src/screens/SignInScreen"
 import SignUpScreen from "./src/screens/SignUpScreen"
+
+import { Provider } from "react-redux"
+import { store } from "./src/store/store"
 
 export type RootStackParamList = {
   SignIn: undefined
@@ -31,25 +33,27 @@ const Stack = createStackNavigator<RootStackParamList>()
 
 const App = () => {
   return (
+    <Provider store={store}>
     <SafeAreaProvider>
       <NavigationContainer>
-        <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+        <StatusBar barStyle="light-content" backgroundColor="#1D4185" />
         <Stack.Navigator
           initialRouteName="Scan"
           screenOptions={{
             headerStyle: {
-              backgroundColor: "#FFFFFF",
+              backgroundColor: "#1D4185", // primary blue
               elevation: 0,
               shadowOpacity: 0,
               borderBottomWidth: 1,
               borderBottomColor: "#E2E8F0",
             },
-            headerTintColor: "#1E293B",
+            headerTintColor: "#FFFFFF",
             headerTitleStyle: {
               fontWeight: "700",
               fontSize: 18,
-              color: "#1E293B",
+              color: "#FFFFFF",
             },
+            headerTitleAlign: "center",
           }}
         >
           <Stack.Screen
@@ -74,9 +78,9 @@ const App = () => {
             options={{
               title: "Devices",
               headerTitleStyle: {
-                fontWeight: "700",
-                fontSize: 20,
-                color: "#1E293B",
+                fontWeight: "600",
+                fontSize: 18,
+                color: "#FFFFFF",
               },
             }}
           />
@@ -88,7 +92,7 @@ const App = () => {
               headerTitleStyle: {
                 fontWeight: "600",
                 fontSize: 18,
-                color: "#1E293B",
+                color: "#FFFFFF",
               },
             }}
           />
@@ -101,7 +105,7 @@ const App = () => {
               headerTitleStyle: {
                 fontWeight: "600",
                 fontSize: 18,
-                color: "#1E293B",
+                color: "#FFFFFF",
               },
               headerRight: () => {
                 const device = route.params?.device
@@ -127,7 +131,7 @@ const App = () => {
               headerTitleStyle: {
                 fontWeight: "600",
                 fontSize: 18,
-                color: "#1E293B",
+                color: "#FFFFFF",
               },
             }}
           />
@@ -139,7 +143,7 @@ const App = () => {
               headerTitleStyle: {
                 fontWeight: "600",
                 fontSize: 18,
-                color: "#1E293B",
+                color: "#FFFFFF",
               },
             }}
           />
@@ -151,7 +155,7 @@ const App = () => {
               headerTitleStyle: {
                 fontWeight: "600",
                 fontSize: 18,
-                color: "#1E293B",
+                color: "#FFFFFF",
               },
             }}
           />
@@ -163,13 +167,14 @@ const App = () => {
               headerTitleStyle: {
                 fontWeight: "600",
                 fontSize: 18,
-                color: "#1E293B",
+                color: "#FFFFFF",
               },
             }}
           />
         </Stack.Navigator>
       </NavigationContainer>
     </SafeAreaProvider>
+    </Provider>
   )
 }
 

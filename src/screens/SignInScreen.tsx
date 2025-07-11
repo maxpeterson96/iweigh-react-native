@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { View, Text, Alert, ScrollView } from "react-native"
+import { View, Text, Alert, ScrollView, Image } from "react-native"
 import AuthenticationService from "../services/AuthenticationService"
 import AuthInput from "../components/AuthInput"
 import AuthButton from "../components/AuthButton"
@@ -35,8 +35,10 @@ export default function SignInScreen({ navigation }: any) {
       >
         <View style={styles.authCard}>
           <View style={styles.logoContainer}>
-            <Text style={styles.title}>Welcome Back</Text>
-            <Text style={styles.subtitle}>Sign in to your account to continue</Text>
+            <Image
+              source={require("../assets/logo.jpeg")}
+              style={{ width: 240, height: 240, resizeMode: "contain" }}
+            />
           </View>
 
           <View style={styles.formContainer}>

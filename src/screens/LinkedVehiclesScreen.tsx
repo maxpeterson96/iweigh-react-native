@@ -13,6 +13,7 @@ import {
 import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
+import AuthenticationService from "../services/AuthenticationService"
 import type { IWeighDevice } from "../types/Device"
 import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
@@ -55,6 +56,8 @@ const LinkedVehiclesScreen = () => {
   const [isLoading, setIsLoading] = useState(true)
   const [isLinking, setIsLinking] = useState(false)
   const [isUnlinking, setIsUnlinking] = useState(false)
+  const [canEdit, setCanEdit] = useState(false)
+  const [canRead, setCanRead] = useState(false)
 
   // LinkedVehiclesScreen: Manage and display linked trailers for a device
   // Imports and setup
@@ -410,6 +413,32 @@ const LinkedVehiclesScreen = () => {
   }
 
   const isOnline = device.isOnline !== false
+
+  useEffect(() => {
+    (async () => {
+      const canEditPerm = await AuthenticationService.hasPermission("linked_assets_edit", "iweigh")
+      const canReadPerm = await AuthenticationService.hasPermission("linked_assets_read", "iweigh")
+      console.log("[LinkedVehiclesScreen] Permissions from API:", {
+        linked_assets_edit: canEditPerm,
+        linked_assets_read: canReadPerm,
+      })
+      setCanEdit(canEditPerm)
+      setCanRead(canReadPerm)
+      if (!canReadPerm) {
+        Alert.alert(
+          "Permission Denied",
+          "You do not have permission to view linked vehicles. Please contact your administrator.",
+          [
+            {
+              text: "OK",
+              onPress: () => navigation.goBack(),
+            },
+          ],
+          { cancelable: false }
+        )
+      }
+    })()
+  }, [])
 
   if (isLoading) {
     return (

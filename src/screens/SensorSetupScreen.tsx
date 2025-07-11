@@ -9,16 +9,14 @@ import type { RouteProp } from "@react-navigation/native"
 import type { RootStackParamList } from "../../App"
 import { BleManager } from "../services/BleManager"
 import { BleConstants } from "../constants/BleConstants"
-import { DeviceConfigCache, type CachedDeviceConfig } from "../services/DeviceConfigCache"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { styles } from "./styles/SensorSetupStyle"
 import AppModal from "../components/AppModal"
 import ModalOption from "../components/ModalOption"
 import AxleGroupCard from "../components/AxleGroupCard"
-import { getDevicePortsApi } from "../services/api"
+import { useLazyGetDevicePortsQuery } from "../store/apiSlice"
+import AuthenticationService from "../services/AuthenticationService"
 
-// SensorSetupScreen: Configure sensors and axle groups for a device
-// Imports and setup
 // Types defined inline
 interface SensorSetupData {
   deviceType: "truck" | "trailer" | "tractor"
@@ -135,7 +133,6 @@ const createSensorOptionsFromApiPorts = (apiPorts: ApiPort[]): SensorOption[] =>
   return sensorOptions
 }
 
-// Sensor options and helpers for bitfield encoding/decoding
 // Decodes a sensor bitfield into an array of sensor types
 const decodeSensorBitfield = (bitfield: number, availableSensorOptions: SensorOption[]): SensorType[] => {
   const sensors: SensorType[] = []
@@ -146,7 +143,7 @@ const decodeSensorBitfield = (bitfield: number, availableSensorOptions: SensorOp
   }
 
   for (const option of availableSensorOptions) {
-    if (option.id !== "all" && bitfield & option.bitfield) {
+    if (option.id !== "all" && (bitfield & option.bitfield)) {
       sensors.push(option.id)
     }
   }
@@ -154,7 +151,6 @@ const decodeSensorBitfield = (bitfield: number, availableSensorOptions: SensorOp
   return sensors
 }
 
-// VIN validation and formatting helpers
 // VIN validation function
 const validateVIN = (vin: string): boolean => {
   const cleanVin = vin.replace(/\s/g, "").toUpperCase()
@@ -165,29 +161,8 @@ const validateVIN = (vin: string): boolean => {
   if (!validChars.test(cleanVin)) return false
   const weights = [8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2]
   const transliteration = {
-    A: 1,
-    B: 2,
-    C: 3,
-    D: 4,
-    E: 5,
-    F: 6,
-    G: 7,
-    H: 8,
-    J: 1,
-    K: 2,
-    L: 3,
-    M: 4,
-    N: 5,
-    P: 7,
-    R: 9,
-    S: 2,
-    T: 3,
-    U: 4,
-    V: 5,
-    W: 6,
-    X: 7,
-    Y: 8,
-    Z: 9,
+    A: 1, B: 2, C: 3, D: 4, E: 5, F: 6, G: 7, H: 8, J: 1, K: 2, L: 3, M: 4, N: 5, P: 7, R: 9,
+    S: 2, T: 3, U: 4, V: 5, W: 6, X: 7, Y: 8, Z: 9,
   }
   let sum = 0
   for (let i = 0; i < 17; i++) {
@@ -267,6 +242,10 @@ const SensorSetupScreen = () => {
   const [showSensorDropdown, setShowSensorDropdown] = useState(false)
   const [availableSensorOptions, setAvailableSensorOptions] = useState<SensorOption[]>(DEFAULT_SENSOR_OPTIONS)
   const [sensorDataSource, setSensorDataSource] = useState<"api" | "default">("default")
+  const [canEdit, setCanEdit] = useState(false)
+  const [canRead, setCanRead] = useState(false)
+
+  const [getDevicePorts] = useLazyGetDevicePortsQuery()
 
   useEffect(() => {
     if (device) {
@@ -291,28 +270,49 @@ const SensorSetupScreen = () => {
     }
   }, [currentStep, device, hasLoadedDeviceData, isLoading])
 
+  useEffect(() => {
+    ;(async () => {
+      const canEditPerm = await AuthenticationService.hasPermission("sensor_setup_edit", "iweigh")
+      const canReadPerm = await AuthenticationService.hasPermission("sensor_setup_read", "iweigh")
+      console.log("[SensorSetupScreen] Permissions from API:", {
+        sensor_setup_edit: canEditPerm,
+        sensor_setup_read: canReadPerm,
+      })
+      setCanEdit(canEditPerm)
+      setCanRead(canReadPerm)
+      if (!canReadPerm) {
+        Alert.alert(
+          "Permission Denied",
+          "You do not have permission to view sensor setup. Please contact your administrator.",
+          [
+            {
+              text: "OK",
+              onPress: () => navigation.goBack(),
+            },
+          ],
+          { cancelable: false },
+        )
+      }
+    })()
+  }, [])
+
   // Load device data and update setup state
   const loadDeviceData = async () => {
     if (!device) return
     try {
       setIsLoading(true)
-      await DeviceConfigCache.initialize()
 
-      // Try to fetch device ports from API
+      // Try to fetch device ports from API using RTK Query
       let apiPortsData: ApiPortsResponse | null = null
       try {
         console.log(`Fetching device ports for serial number: ${device.serialNumber}`)
-        const portsResponse = await getDevicePortsApi(device.serialNumber)
-
-        if (portsResponse.status === 200 && portsResponse.data) {
-          apiPortsData = portsResponse.data
+        const portsResponse = await getDevicePorts(device.serialNumber).unwrap()
+        if (portsResponse) {
+          apiPortsData = portsResponse
           console.log("Successfully fetched device ports from API:", apiPortsData)
-
-          // Update available sensor options based on API response
           if (apiPortsData && apiPortsData.ports && apiPortsData.ports.length > 0) {
             const apiSensorOptions = createSensorOptionsFromApiPorts(apiPortsData.ports)
             if (apiSensorOptions.length > 1) {
-              // More than just "All" option
               console.log("Using API-based sensor options:", apiSensorOptions)
               setAvailableSensorOptions(apiSensorOptions)
               setSensorDataSource("api")
@@ -327,35 +327,17 @@ const SensorSetupScreen = () => {
             setSensorDataSource("default")
           }
         } else {
-          console.log(`API call returned non-200 status: ${portsResponse.status}, using default sensors`)
+          console.log("No data returned from API, using default sensors")
           setAvailableSensorOptions(DEFAULT_SENSOR_OPTIONS)
           setSensorDataSource("default")
         }
       } catch (error) {
-        // API call failed, continue with existing logic
         console.error("Failed to fetch device ports from API:", error)
         console.log("Falling back to default sensor options due to API failure")
         setAvailableSensorOptions(DEFAULT_SENSOR_OPTIONS)
         setSensorDataSource("default")
       }
 
-      const cachedConfig = DeviceConfigCache.getCachedConfig(device.id)
-      if (cachedConfig) {
-        const existingAxleGroups: AxleGroupConfig[] = cachedConfig.axleGroups.map((ag) => ({
-          groupNumber: ag.groupNumber,
-          name: ag.name,
-          sensors: ag.sensors as SensorType[],
-          sensorBitfield: ag.sensorBitfield,
-        }))
-        setSetupData((prev) => ({
-          ...prev,
-          vin: prev.vin || cachedConfig.vin || device.vin || "",
-          axleGroups: existingAxleGroups,
-        }))
-        setHasLoadedDeviceData(true)
-        setIsLoading(false)
-        return
-      }
       await BleManager.connect(device.id)
       const details = await BleManager.readDeviceDetails(device.id)
       const existingAxleGroups: AxleGroupConfig[] = []
@@ -402,23 +384,10 @@ const SensorSetupScreen = () => {
               sensorBitfield,
             })
           }
-        } catch (error) {}
+        } catch (error) {
+          console.error(`Error reading axle group ${groupNumber}:`, error)
+        }
       }
-      const configToCache: CachedDeviceConfig = {
-        deviceId: device.id,
-        serialNumber: device.serialNumber,
-        vin: details.vin || device.vin || "",
-        friendlyName: device.friendlyName,
-        scaleType: device.scaleType,
-        axleGroups: existingAxleGroups.map((ag) => ({
-          groupNumber: ag.groupNumber,
-          name: ag.name,
-          sensors: ag.sensors,
-          sensorBitfield: ag.sensorBitfield,
-        })),
-        timestamp: Date.now(),
-      }
-      await DeviceConfigCache.cacheDeviceConfig(configToCache)
       setSetupData((prev) => ({
         ...prev,
         vin: prev.vin || details.vin || device.vin || "",
@@ -426,6 +395,7 @@ const SensorSetupScreen = () => {
       }))
       setHasLoadedDeviceData(true)
     } catch (error) {
+      console.error("Failed to load device data:", error)
       setHasLoadedDeviceData(true)
     } finally {
       setIsLoading(false)
@@ -476,7 +446,7 @@ const SensorSetupScreen = () => {
     }
   }
 
-  // Save configuration to device and cache
+  // Save configuration to device
   const handleSaveToDevice = async () => {
     if (!device) {
       Alert.alert("Error", "No device selected")
@@ -485,6 +455,8 @@ const SensorSetupScreen = () => {
     setIsSaving(true)
     try {
       await BleManager.connect(device.id)
+      
+      // Write VIN, asset ID, and scale type
       if (setupData.vin && setupData.vin.trim()) {
         await BleManager.writeCharacteristic(
           device.id,
@@ -494,12 +466,13 @@ const SensorSetupScreen = () => {
         )
       }
       if (setupData.assetId && setupData.assetId.trim()) {
+        const assetIdBytes = new TextEncoder().encode(setupData.assetId.padEnd(15, "\0").substring(0, 15));
         await BleManager.writeCharacteristic(
           device.id,
           BleConstants.IWEIGH_SERVICE_UUID,
           BleConstants.FRIENDLY_NAME_UUID,
-          setupData.assetId.trim(),
-        )
+          assetIdBytes,
+        );
       }
       const scaleTypeValue = setupData.deviceType === "truck" ? 0 : setupData.deviceType === "trailer" ? 1 : 2
       await BleManager.writeCharacteristic(
@@ -508,8 +481,33 @@ const SensorSetupScreen = () => {
         BleConstants.SCALE_TYPE_UUID,
         new Uint8Array([scaleTypeValue]),
       )
-      const cachedConfig = await DeviceConfigCache.getCachedConfig(device.id)
-      const originalAxleGroups = new Set(cachedConfig?.axleGroups.map((ag) => ag.groupNumber) || [])
+
+      // Get current axle groups configured on the device
+      const deviceAxleGroups = new Set<number>()
+      for (let groupNumber = 1; groupNumber <= 7; groupNumber++) {
+        try {
+          const configUuid = BleConstants.getAxleGroupConfigUuid(groupNumber)
+          const configValue = await BleManager.readCharacteristic(
+            device.id,
+            BleConstants.IWEIGH_SERVICE_UUID,
+            configUuid,
+          )
+          let sensorBitfield = 0
+          if (configValue) {
+            const bytes = BleManager.decodeBase64ToBytes(configValue)
+            if (bytes.length > 0) {
+              sensorBitfield = bytes[0]
+            }
+          }
+          if (sensorBitfield !== 0) {
+            deviceAxleGroups.add(groupNumber)
+          }
+        } catch (error) {
+          console.error(`Error reading axle group ${groupNumber} config:`, error)
+        }
+      }
+
+      // Write current axle group configurations
       for (const axleGroup of setupData.axleGroups) {
         const deviceName = formatAxleGroupNameForDevice(axleGroup.name, axleGroup.groupNumber)
         const nameUuid = BleConstants.getAxleGroupNameUuid(axleGroup.groupNumber)
@@ -521,9 +519,11 @@ const SensorSetupScreen = () => {
           configUuid,
           new Uint8Array([axleGroup.sensorBitfield]),
         )
-        originalAxleGroups.delete(axleGroup.groupNumber)
+        deviceAxleGroups.delete(axleGroup.groupNumber)
       }
-      for (const removedGroupNumber of originalAxleGroups) {
+
+      // Clear configurations for removed axle groups
+      for (const removedGroupNumber of deviceAxleGroups) {
         const configUuid = BleConstants.getAxleGroupConfigUuid(removedGroupNumber)
         await BleManager.writeCharacteristic(
           device.id,
@@ -535,6 +535,7 @@ const SensorSetupScreen = () => {
         const nameUuid = BleConstants.getAxleGroupNameUuid(removedGroupNumber)
         await BleManager.writeCharacteristic(device.id, BleConstants.IWEIGH_SERVICE_UUID, nameUuid, defaultName)
       }
+
       const updatedDevice = {
         ...device,
         scaleType: setupData.deviceType,
@@ -544,21 +545,7 @@ const SensorSetupScreen = () => {
         isConfigured: true,
       }
       await BleManager.updateDeviceInCache(device.id, updatedDevice)
-      const updatedConfigToCache: CachedDeviceConfig = {
-        deviceId: device.id,
-        serialNumber: device.serialNumber,
-        vin: setupData.vin.trim(),
-        friendlyName: setupData.assetId.trim(),
-        scaleType: setupData.deviceType,
-        axleGroups: setupData.axleGroups.map((ag) => ({
-          groupNumber: ag.groupNumber,
-          name: ag.name,
-          sensors: ag.sensors,
-          sensorBitfield: ag.sensorBitfield,
-        })),
-        timestamp: Date.now(),
-      }
-      await DeviceConfigCache.cacheDeviceConfig(updatedConfigToCache)
+
       await BleManager.disconnect(device.id)
       Alert.alert("Configuration Saved", "Sensor setup has been saved to the device successfully.", [
         {
@@ -653,7 +640,6 @@ const SensorSetupScreen = () => {
     ])
   }
 
-  // Toggle sensor selection for axle group
   const toggleSensor = (sensorType: SensorType) => {
     if (sensorType === "all") {
       if (selectedSensors.includes("all")) {
@@ -671,7 +657,6 @@ const SensorSetupScreen = () => {
     }
   }
 
-  // Helpers for displaying sensor and axle group info
   const getSensorDisplayText = (sensors: SensorType[]): string => {
     if (sensors.includes("all")) {
       return "All"
@@ -865,7 +850,6 @@ const SensorSetupScreen = () => {
             Configure axle groups and their associated sensors. Each group represents a set of axles with similar
             characteristics.
           </Text>
-
           {isLoading && !hasLoadedDeviceData && (
             <View style={styles.loadingContainer}>
               <ActivityIndicator size="large" color="#1D4185" />
@@ -1122,8 +1106,6 @@ const SensorSetupScreen = () => {
                 ))
             )}
           </View>
-
-          {/* Show sensor data source in summary */}
           <View style={styles.summarySection}>
             <Text style={styles.summaryLabel}>Sensor Configuration</Text>
             <Text style={styles.summaryValue}>
@@ -1167,6 +1149,10 @@ const SensorSetupScreen = () => {
   }
 
   const insets = useSafeAreaInsets()
+
+  if (!canRead) {
+    return null
+  }
 
   return (
     <View style={styles.container}>

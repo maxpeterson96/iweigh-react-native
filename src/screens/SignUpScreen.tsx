@@ -1,8 +1,8 @@
 "use client"
 
 import { useState } from "react"
-import { View, Text, Alert, ScrollView } from "react-native"
-import { signUpApi } from "../services/api"
+import { View, Text, Alert, ScrollView, Image } from "react-native"
+import { useSignUpMutation } from "../store/apiSlice"
 import AuthInput from "../components/AuthInput"
 import AuthButton from "../components/AuthButton"
 import { styles } from "./styles/AuthStyle"
@@ -11,19 +11,16 @@ export default function SignUpScreen({ navigation }: any) {
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
   const [email, setEmail] = useState("")
-  const [loading, setLoading] = useState(false)
+
+  const [signUp, { isLoading }] = useSignUpMutation()
 
   const handleSignUp = async () => {
-    setLoading(true)
     try {
-      const response = await signUpApi(username, password, email)
-      if (response.status !== 200) throw new Error("Sign up failed")
+      const result = await signUp({ username, password, email }).unwrap()
       Alert.alert("Success", "Account created! Please sign in.")
       navigation.goBack()
     } catch (e: any) {
-      Alert.alert("Sign Up Failed", e.message || "Please try again")
-    } finally {
-      setLoading(false)
+      Alert.alert("Sign Up Failed", e.data?.message || e.message || "Please try again")
     }
   }
 
@@ -38,8 +35,10 @@ export default function SignUpScreen({ navigation }: any) {
       >
         <View style={styles.authCard}>
           <View style={styles.logoContainer}>
-            <Text style={styles.title}>Create Account</Text>
-            <Text style={styles.subtitle}>Join us today and get started with your account</Text>
+            <Image
+              source={require("../assets/logo.jpeg")}
+              style={{ width: 240, height: 240, resizeMode: "contain" }}
+            />
           </View>
 
           <View style={styles.formContainer}>
@@ -70,7 +69,7 @@ export default function SignUpScreen({ navigation }: any) {
             />
 
             <View style={styles.buttonContainer}>
-              <AuthButton title="Create Account" onPress={handleSignUp} loading={loading} disabled={!isFormValid} />
+              <AuthButton title="Create Account" onPress={handleSignUp} loading={isLoading} disabled={!isFormValid} />
 
               <AuthButton title="Back to Sign In" onPress={() => navigation.goBack()} variant="secondary" />
             </View>

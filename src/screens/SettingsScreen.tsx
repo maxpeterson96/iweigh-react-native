@@ -14,7 +14,6 @@ import {
 import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/native"
 import { BleManager } from "../services/BleManager"
 import { BleConstants } from "../constants/BleConstants"
-import { DeviceConfigCache } from "../services/DeviceConfigCache"
 import type { DeviceSettings, IWeighDevice } from "../types/Device"
 import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
@@ -379,8 +378,6 @@ const SettingsScreen = () => {
 
       // Clear device cache to force refresh of device data
       setSaveProgress("Updating device cache...")
-      await DeviceConfigCache.clearCache(device.id)
-      console.log("Cleared device config cache after settings save")
 
       // Update local device state immediately with new friendly name
       const updatedDevice: IWeighDevice = {

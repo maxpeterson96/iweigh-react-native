@@ -17,13 +17,13 @@ import type { RouteProp } from "@react-navigation/native"
 import type { RootStackParamList } from "../../App"
 import { BleManager } from "../services/BleManager"
 import { BleConstants } from "../constants/BleConstants"
-import { DeviceConfigCache } from "../services/DeviceConfigCache"
 import { styles } from "./styles/CalibrationStyle"
 import type { IWeighDevice } from "../types/Device"
 import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
 import CalibrationCard from "../components/CalibrationCard"
 import AxleGroupListItem from "../components/AxleGroupListItem"
+import AuthenticationService from "../services/AuthenticationService"
 
 // CalibrationScreen: Handles calibration of axle groups for a device
 
@@ -65,6 +65,8 @@ const CalibrationScreen = () => {
   const [showCalibrationModal, setShowCalibrationModal] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [showGroupDropdown, setShowGroupDropdown] = useState(false)
+  const [canEdit, setCanEdit] = useState(false)
+  const [canRead, setCanRead] = useState(false)
 
   // Ref to track component mount status
   const isMountedRef = useRef(true)
@@ -87,6 +89,32 @@ const CalibrationScreen = () => {
       }
     }
   }, [device])
+
+  useEffect(() => {
+    ;(async () => {
+      const canEditPerm = await AuthenticationService.hasPermission("calibration_edit", "iweigh")
+      const canReadPerm = await AuthenticationService.hasPermission("calibration_read", "iweigh")
+      console.log("[CalibrationScreen] Permissions from API:", {
+        calibration_edit: canEditPerm,
+        calibration_read: canReadPerm,
+      })
+      setCanEdit(canEditPerm)
+      setCanRead(canReadPerm)
+      if (!canReadPerm) {
+        Alert.alert(
+          "Permission Denied",
+          "You do not have permission to view calibration. Please contact your administrator.",
+          [
+            {
+              text: "OK",
+              onPress: () => navigation.goBack(),
+            },
+          ],
+          { cancelable: false }
+        )
+      }
+    })()
+  }, [])
 
   useFocusEffect(
     useCallback(() => {
@@ -120,8 +148,6 @@ const CalibrationScreen = () => {
     setConnectionProgress("Connecting to device...")
 
     try {
-      await DeviceConfigCache.initialize()
-      const cachedConfig = DeviceConfigCache.getCachedConfig(device.id)
 
       await BleManager.connect(device.id, (message, attempt) => {
         setConnectionProgress(`${message}`)
@@ -250,25 +276,6 @@ const CalibrationScreen = () => {
       setAxleGroups(configuredAxleGroups)
       setSelectedAxleGroup(configuredAxleGroups[0])
       setConnectionProgress("Calibration loaded successfully")
-
-      if (!cachedConfig || cachedConfig.axleGroups.length === 0) {
-        const configToCache = {
-          deviceId: device.id,
-          serialNumber: device.serialNumber,
-          vin: device.vin || "",
-          friendlyName: device.friendlyName,
-          scaleType: device.scaleType,
-          axleGroups: configuredAxleGroups.map((ag) => ({
-            groupNumber: ag.groupNumber,
-            name: ag.name,
-            sensors: [],
-            sensorBitfield: 0x01,
-          })),
-          timestamp: Date.now(),
-        }
-
-        await DeviceConfigCache.cacheDeviceConfig(configToCache)
-      }
     } catch (error) {
       console.error("Failed to load axle groups and calibration:", error)
       setConnectionState("failed")
@@ -434,6 +441,10 @@ const CalibrationScreen = () => {
         indicatorColor="#1D4185"
       />
     )
+  }
+
+  if (!canRead) {
+    return null
   }
 
   return (
