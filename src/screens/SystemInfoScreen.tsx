@@ -5,7 +5,8 @@ import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/nativ
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
 import { BleConstants } from "../constants/BleConstants"
-import type { IWeighDevice, DeviceDetails } from "../types/Device"
+import { IWeighDevice, DeviceDetails } from "../types/Device"
+import { SensorInfo } from "../types/ScreenInterfaces"
 import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
 import type { RouteProp } from "@react-navigation/native"
@@ -20,13 +21,6 @@ type SystemInfoScreenRouteProp = RouteProp<RootStackParamList, "SystemInfo">
 type SystemInfoNavigationProp = StackNavigationProp<RootStackParamList, "SystemInfo">
 
 type ConnectionState = "disconnected" | "connecting" | "connected" | "failed"
-
-interface SensorInfo {
-  groupNumber: number
-  name: string
-  sensors: string[]
-  sensorBitfield: number
-}
 
 const { width: screenWidth } = Dimensions.get("window")
 const isSmallScreen = screenWidth < 600

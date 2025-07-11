@@ -1,15 +1,6 @@
 import React from "react"
 import { View, Text, TouchableOpacity } from "react-native"
-
-interface ModalOptionProps {
-  label: string
-  description?: string
-  selected?: boolean
-  onPress: () => void
-  optionStyle?: any
-  optionTextStyle?: any
-  optionDescriptionStyle?: any
-}
+import { ModalOptionProps } from "../types/ComponentInterfaces"
 
 const ModalOption: React.FC<ModalOptionProps> = ({
   label,

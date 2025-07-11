@@ -1,7 +1,6 @@
 "use client"
 import { useState, useCallback, useEffect } from "react"
 import type React from "react"
-
 import { View, Text, ScrollView, TouchableOpacity, Modal, TextInput, Alert, ActivityIndicator } from "react-native"
 import { useNavigation, useRoute } from "@react-navigation/native"
 import type { StackNavigationProp } from "@react-navigation/stack"
@@ -16,53 +15,16 @@ import ModalOption from "../components/ModalOption"
 import AxleGroupCard from "../components/AxleGroupCard"
 import { useLazyGetDevicePortsQuery, useLazyGetDeviceLatestConfigurationQuery } from "../store/apiSlice"
 import AuthenticationService from "../services/AuthenticationService"
+import {
+  SensorSetupData,
+  AxleGroupConfig,
+  SensorOption,
+  ApiPort,
+  ApiPortsResponse,
+  SensorType,
+} from "../types/SensorSetup"
 
 // Types defined inline
-interface SensorSetupData {
-  deviceType: "truck" | "trailer" | "tractor"
-  vin: string
-  assetId: string
-  axleGroups: AxleGroupConfig[]
-}
-
-interface AxleGroupConfig {
-  groupNumber: number
-  name: string
-  sensors: SensorType[]
-  sensorBitfield: number
-}
-
-type SensorType =
-  | "all"
-  | "air-port-1"
-  | "air-port-2"
-  | "air-port-3"
-  | "mechanical-port-1"
-  | "mechanical-port-2"
-  | "mechanical-port-3"
-  | "mechanical-port-4"
-
-interface SensorOption {
-  id: SensorType
-  label: string
-  bitfield: number
-}
-
-interface ApiPort {
-  bitfield: number
-  port_type: string
-}
-
-interface ApiPortsResponse {
-  date_time: string
-  device_id: string
-  firmware_id: string
-  id: string
-  ports: ApiPort[]
-  serial: string
-  updated_at: string
-}
-
 const DEFAULT_SENSOR_OPTIONS: SensorOption[] = [
   { id: "all", label: "All", bitfield: 0x7f },
   { id: "air-port-1", label: "Air Sensor #1", bitfield: 0x01 },
@@ -77,20 +39,16 @@ const DEFAULT_SENSOR_OPTIONS: SensorOption[] = [
 // Helper function to create sensor options from API ports
 const createSensorOptionsFromApiPorts = (apiPorts: ApiPort[]): SensorOption[] => {
   const sensorOptions: SensorOption[] = []
-
   console.log("Creating sensor options from API ports:", apiPorts)
-
   // Separate air and mechanical ports
   const airPorts = apiPorts.filter((port) => port.port_type === "air").sort((a, b) => a.bitfield - b.bitfield)
   const mechPorts = apiPorts.filter((port) => port.port_type === "mech").sort((a, b) => a.bitfield - b.bitfield)
-
   // Define mapping for air sensors
   const airSensorMappings: { id: SensorType; label: string; bitfield: number }[] = [
     { id: "air-port-1", label: "Air Sensor #1", bitfield: 0x01 },
     { id: "air-port-2", label: "Air Sensor #2", bitfield: 0x02 },
     { id: "air-port-3", label: "Air Sensor #3", bitfield: 0x04 },
   ]
-
   // Define mapping for mechanical sensors
   const mechSensorMappings: { id: SensorType; label: string; bitfield: number }[] = [
     { id: "mechanical-port-1", label: "Mechanical Sensor #1", bitfield: 0x08 },
@@ -98,7 +56,6 @@ const createSensorOptionsFromApiPorts = (apiPorts: ApiPort[]): SensorOption[] =>
     { id: "mechanical-port-3", label: "Mechanical Sensor #3", bitfield: 0x20 },
     { id: "mechanical-port-4", label: "Mechanical Sensor #4", bitfield: 0x40 },
   ]
-
   // Map air ports
   airPorts.forEach((port, index) => {
     if (index < airSensorMappings.length) {
@@ -113,7 +70,6 @@ const createSensorOptionsFromApiPorts = (apiPorts: ApiPort[]): SensorOption[] =>
       console.warn(`Skipped air port: index=${index}, bitfield=${port.bitfield} (exceeds available air sensors)`)
     }
   })
-
   // Map mechanical ports
   mechPorts.forEach((port, index) => {
     if (index < mechSensorMappings.length) {
@@ -125,12 +81,13 @@ const createSensorOptionsFromApiPorts = (apiPorts: ApiPort[]): SensorOption[] =>
       })
       console.log(`Added sensor: ${mapping.label} with bitfield 0x${mapping.bitfield.toString(16).padStart(2, "0")}`)
     } else {
-      console.warn(`Skipped mech port: index=${index}, bitfield=${port.bitfield} (exceeds available mechanical sensors)`)
+      console.warn(
+        `Skipped mech port: index=${index}, bitfield=${port.bitfield} (exceeds available mechanical sensors)`,
+      )
     }
   })
-
-  // Add "All" option if there are any sensors available
-  if (sensorOptions.length > 0) {
+  // Add "All" option only if there are multiple sensors available to avoid ambiguity
+  if (sensorOptions.length > 1) {
     const allBitfield = sensorOptions.reduce((acc, sensor) => acc | sensor.bitfield, 0)
     sensorOptions.unshift({
       id: "all",
@@ -139,7 +96,6 @@ const createSensorOptionsFromApiPorts = (apiPorts: ApiPort[]): SensorOption[] =>
     })
     console.log(`Added "All" option with combined bitfield: 0x${allBitfield.toString(16).padStart(2, "0")}`)
   }
-
   console.log("Final sensor options created:", sensorOptions)
   return sensorOptions
 }
@@ -148,17 +104,14 @@ const createSensorOptionsFromApiPorts = (apiPorts: ApiPort[]): SensorOption[] =>
 const decodeSensorBitfield = (bitfield: number, availableSensorOptions: SensorOption[]): SensorType[] => {
   const sensors: SensorType[] = []
   const allOption = availableSensorOptions.find((opt) => opt.id === "all")
-
   if (allOption && bitfield === allOption.bitfield) {
     return ["all"]
   }
-
   for (const option of availableSensorOptions) {
     if (option.id !== "all" && bitfield & option.bitfield) {
       sensors.push(option.id)
     }
   }
-
   return sensors
 }
 
@@ -243,10 +196,8 @@ const formatAxleGroupNameForDevice = (name: string, groupNumber: number): string
 // Converts API axle group name format to display format
 const formatApiAxleGroupNameForDisplay = (apiName: string): string => {
   if (!apiName) return ""
-
   // Remove numbers from the end (e.g., "steer01" -> "steer", "lift02" -> "lift")
   const baseName = apiName.replace(/\d+$/, "").trim()
-
   // Convert to proper case
   const nameMap: { [key: string]: string } = {
     steer: "Steer",
@@ -255,22 +206,18 @@ const formatApiAxleGroupNameForDisplay = (apiName: string): string => {
     drive: "Drive",
     tag: "Tag",
   }
-
   return nameMap[baseName.toLowerCase()] || baseName.charAt(0).toUpperCase() + baseName.slice(1).toLowerCase()
 }
 
 const AXLE_GROUP_NAMES = ["Steer", "Lift", "Pusher", "Drive", "Tag"]
-
 type SensorSetupScreenRouteProp = RouteProp<RootStackParamList, "SensorSetup">
 type SensorSetupScreenNavigationProp = StackNavigationProp<RootStackParamList, "SensorSetup">
-
 type SetupStep = "type" | "vin" | "axleGroups" | "confirm"
 
 const SensorSetupScreen = () => {
   const navigation = useNavigation<SensorSetupScreenNavigationProp>()
   const route = useRoute<SensorSetupScreenRouteProp>()
   const { device } = route.params || {}
-
   const [currentStep, setCurrentStep] = useState<SetupStep>("type")
   const [setupData, setSetupData] = useState<SensorSetupData>({
     deviceType: "truck",
@@ -295,7 +242,6 @@ const SensorSetupScreen = () => {
   const [sensorDataSource, setSensorDataSource] = useState<"api" | "default">("default")
   const [canEdit, setCanEdit] = useState(false)
   const [canRead, setCanRead] = useState(false)
-
   const [getDevicePorts] = useLazyGetDevicePortsQuery()
   const [getDeviceLatestConfig] = useLazyGetDeviceLatestConfigurationQuery()
 
@@ -353,7 +299,6 @@ const SensorSetupScreen = () => {
     if (!device) return
     try {
       setIsLoading(true)
-
       // Try to fetch device ports from API using RTK Query
       let apiPortsData: ApiPortsResponse | null = null
       try {
@@ -389,7 +334,6 @@ const SensorSetupScreen = () => {
         setAvailableSensorOptions(DEFAULT_SENSOR_OPTIONS)
         setSensorDataSource("default")
       }
-
       await BleManager.connect(device.id)
       const details = await BleManager.readDeviceDetails(device.id)
       const existingAxleGroups: AxleGroupConfig[] = []
@@ -499,7 +443,8 @@ const SensorSetupScreen = () => {
   }
 
   // Save configuration to device
-  const handleSaveToDevice = async () => {
+  const handleSaveToDevice = async (dataToSave?: SensorSetupData) => {
+    const data = dataToSave || setupData
     if (!device) {
       Alert.alert("Error", "No device selected")
       return
@@ -507,11 +452,11 @@ const SensorSetupScreen = () => {
     setIsSaving(true)
     try {
       console.log("Saving configuration to device:", {
-        deviceType: setupData.deviceType,
-        vin: setupData.vin,
-        assetId: setupData.assetId,
-        axleGroupsCount: setupData.axleGroups.length,
-        axleGroups: setupData.axleGroups.map((ag) => ({
+        deviceType: data.deviceType,
+        vin: data.vin,
+        assetId: data.assetId,
+        axleGroupsCount: data.axleGroups.length,
+        axleGroups: data.axleGroups.map((ag) => ({
           number: ag.groupNumber,
           name: ag.name,
           deviceName: formatAxleGroupNameForDevice(ag.name, ag.groupNumber),
@@ -520,18 +465,17 @@ const SensorSetupScreen = () => {
         })),
       })
       await BleManager.connect(device.id)
-
       // Write VIN, asset ID, and scale type
-      if (setupData.vin && setupData.vin.trim()) {
+      if (data.vin && data.vin.trim()) {
         await BleManager.writeCharacteristic(
           device.id,
           BleConstants.IWEIGH_SERVICE_UUID,
           BleConstants.VIN_UUID,
-          setupData.vin.trim(),
+          data.vin.trim(),
         )
       }
-      if (setupData.assetId && setupData.assetId.trim()) {
-        const assetIdBytes = new TextEncoder().encode(setupData.assetId.padEnd(15, "\0").substring(0, 15))
+      if (data.assetId && data.assetId.trim()) {
+        const assetIdBytes = new TextEncoder().encode(data.assetId.padEnd(15, "\0").substring(0, 15))
         await BleManager.writeCharacteristic(
           device.id,
           BleConstants.IWEIGH_SERVICE_UUID,
@@ -539,14 +483,13 @@ const SensorSetupScreen = () => {
           assetIdBytes,
         )
       }
-      const scaleTypeValue = setupData.deviceType === "truck" ? 0 : setupData.deviceType === "trailer" ? 1 : 2
+      const scaleTypeValue = data.deviceType === "truck" ? 0 : data.deviceType === "trailer" ? 1 : 2
       await BleManager.writeCharacteristic(
         device.id,
         BleConstants.IWEIGH_SERVICE_UUID,
         BleConstants.SCALE_TYPE_UUID,
         new Uint8Array([scaleTypeValue]),
       )
-
       // Get current axle groups configured on the device
       const deviceAxleGroups = new Set<number>()
       for (let groupNumber = 1; groupNumber <= 7; groupNumber++) {
@@ -571,17 +514,14 @@ const SensorSetupScreen = () => {
           console.error(`Error reading axle group ${groupNumber} config:`, error)
         }
       }
-
       // Write current axle group configurations
-      for (const axleGroup of setupData.axleGroups) {
+      for (const axleGroup of data.axleGroups) {
         const deviceName = formatAxleGroupNameForDevice(axleGroup.name, axleGroup.groupNumber)
         console.log(
           `Writing axle group ${axleGroup.groupNumber}: display name "${axleGroup.name}" -> device name "${deviceName}"`,
         )
-
         const nameUuid = BleConstants.getAxleGroupNameUuid(axleGroup.groupNumber)
         await BleManager.writeCharacteristic(device.id, BleConstants.IWEIGH_SERVICE_UUID, nameUuid, deviceName)
-
         const configUuid = BleConstants.getAxleGroupConfigUuid(axleGroup.groupNumber)
         await BleManager.writeCharacteristic(
           device.id,
@@ -591,7 +531,6 @@ const SensorSetupScreen = () => {
         )
         deviceAxleGroups.delete(axleGroup.groupNumber)
       }
-
       // Clear configurations for removed axle groups
       for (const removedGroupNumber of deviceAxleGroups) {
         const configUuid = BleConstants.getAxleGroupConfigUuid(removedGroupNumber)
@@ -605,17 +544,15 @@ const SensorSetupScreen = () => {
         const nameUuid = BleConstants.getAxleGroupNameUuid(removedGroupNumber)
         await BleManager.writeCharacteristic(device.id, BleConstants.IWEIGH_SERVICE_UUID, nameUuid, defaultName)
       }
-
       const updatedDevice = {
         ...device,
-        scaleType: setupData.deviceType,
-        vin: setupData.vin.trim(),
-        friendlyName: setupData.assetId.trim(),
-        name: setupData.assetId.trim() || device.name,
+        scaleType: data.deviceType,
+        vin: data.vin.trim(),
+        friendlyName: data.assetId.trim(),
+        name: data.assetId.trim() || device.name,
         isConfigured: true,
       }
       await BleManager.updateDeviceInCache(device.id, updatedDevice)
-
       await BleManager.disconnect(device.id)
       Alert.alert("Configuration Saved", "Sensor setup has been saved to the device successfully.", [
         {
@@ -634,7 +571,7 @@ const SensorSetupScreen = () => {
         `Failed to save configuration to device: ${error instanceof Error ? error.message : "Unknown error"}. Would you like to retry?`,
         [
           { text: "Cancel", style: "cancel" },
-          { text: "Retry", onPress: () => handleSaveToDevice() },
+          { text: "Retry", onPress: () => handleSaveToDevice(data) },
         ],
       )
     } finally {
@@ -1221,15 +1158,43 @@ const SensorSetupScreen = () => {
   const insets = useSafeAreaInsets()
 
   useEffect(() => {
-    if (!device) return // Fetch latest config on mount
+    if (!device) return
     ;(async () => {
+      let finalSensorOptions = DEFAULT_SENSOR_OPTIONS
+      let sensorSource: "api" | "default" = "default"
+
+      // Step 1: Fetch device ports to establish available sensors. This is crucial for correctly interpreting the config.
       try {
-        console.log(`Fetching latest configuration for device: ${device.serialNumber}`)
+        console.log(`[Config] Fetching device ports for S/N: ${device.serialNumber}`)
+        const portsResponse = await getDevicePorts(device.serialNumber).unwrap()
+        if (portsResponse && portsResponse.ports && portsResponse.ports.length > 0) {
+          const apiSensorOptions = createSensorOptionsFromApiPorts(portsResponse.ports)
+          if (apiSensorOptions.length > 1) {
+            console.log("[Config] Using API-based sensor options:", apiSensorOptions)
+            finalSensorOptions = apiSensorOptions
+            sensorSource = "api"
+          } else {
+            console.log("[Config] No valid sensor options from API ports, using default.")
+          }
+        } else {
+          console.log("[Config] No ports data from API, using default sensor options.")
+        }
+      } catch (error) {
+        console.error("[Config] Failed to fetch device ports, using default options:", error)
+      }
+
+      // Update state for the rest of the component to use these options
+      setAvailableSensorOptions(finalSensorOptions)
+      setSensorDataSource(sensorSource)
+
+      // Step 2: Fetch the latest configuration from the cloud.
+      try {
+        console.log(`[Config] Fetching latest configuration for S/N: ${device.serialNumber}`)
         const response = await getDeviceLatestConfig(device.serialNumber).unwrap()
-        console.log("Fetched device config:", response)
+        console.log("[Config] Fetched device config:", response)
 
         if (response) {
-          // Prepare detailed config summary for alert
+          // Prepare a detailed summary for the user to review.
           const groupsSummary =
             response.groups
               ?.map(
@@ -1245,118 +1210,104 @@ const SensorSetupScreen = () => {
           const configSummary =
             `Asset ID: ${response.asset_id || "Not set"}\n` +
             `VIN: ${response.vin || "Not set"}\n` +
-            `Device Type: ${response.device_type?.charAt(0).toUpperCase() + response.device_type?.slice(1) || "Not set"}\n` +
-            `Baudrate: ${response.baudrate || "Not set"}\n` +
-            `Weight Display: ${response.weight_display ? "Enabled" : "Disabled"}\n\n` +
+            `Device Type: ${response.device_type?.charAt(0).toUpperCase() + response.device_type?.slice(1) || "Not set"}\n\n` +
             `Axle Groups (${response.groups?.length || 0}):\n${groupsSummary}\n\n` +
-            `Last Updated: ${response.updated_at ? new Date(response.updated_at).toLocaleString() : "Unknown"}`
+            `Last Updated: ${response.updated_at ? new Date(new Date(response.updated_at).getTime()).toLocaleString() : "Unknown"}`
 
           Alert.alert(
             "Existing Configuration Found",
-            `A configuration already exists for this device.\n\n${configSummary}\n\nDo you want to apply this configuration to the device?`,
+            `An existing configuration was found for this device in the cloud.\n\n${configSummary}\n\nDo you want to apply this configuration to the device?`,
             [
               {
-                text: "No",
+                text: "No, setup manually",
                 style: "cancel",
-                onPress: () => {
-                  console.log("User chose not to apply existing configuration")
-                },
+                onPress: () => console.log("[Config] User chose not to apply existing configuration."),
               },
               {
-                text: "Yes",
+                text: "Yes, apply this config",
                 style: "default",
                 onPress: async () => {
-                  console.log("User chose to apply existing configuration")
+                  console.log("[Config] User chose to apply existing configuration.")
                   try {
-                    // Map API config to setupData format
-const axleGroups = (response.groups || []).map((g: any) => {
-  // Extract display name from API group name (remove numbers)
-  const displayName = formatApiAxleGroupNameForDisplay(g.group_name)
+                    // This is the corrected mapping logic.
+                    // It interprets the 'port' from the config as an index into the available sensors of that type.
+                    const axleGroups = (response.groups || []).map((g: any) => {
+                      const displayName = formatApiAxleGroupNameForDisplay(g.group_name)
+                      const sensors: SensorType[] = []
+                      let sensorBitfield = 0
 
-  // Map sensor ports to sensor types and calculate bitfield
-  const sensors: SensorType[] = []
-  let sensorBitfield = 0
+                      if (g.sensor_ports && Array.isArray(g.sensor_ports)) {
+                        // Get available sensors, sorted to ensure consistent indexing.
+                        const availableAirSensors = finalSensorOptions
+                          .filter((opt) => opt.id.startsWith("air-port-"))
+                          .sort((a, b) => a.bitfield - b.bitfield)
+                        const availableMechSensors = finalSensorOptions
+                          .filter((opt) => opt.id.startsWith("mechanical-port-"))
+                          .sort((a, b) => a.bitfield - b.bitfield)
 
-  if (g.sensor_ports && Array.isArray(g.sensor_ports)) {
-    for (const sensorPort of g.sensor_ports) {
-      const { type, port } = sensorPort
-      let sensorType: SensorType | null = null
-      let bitfieldValue = 0
+                        for (const sensorPort of g.sensor_ports) {
+                          const { type, port } = sensorPort // 'port' is the 0-based index
+                          let targetSensor: SensorOption | undefined
 
-      // Map API sensor type and port to our sensor type format using port number
-      if (type === "air") {
-        if (port === 0) {
-          sensorType = "air-port-1"
-          bitfieldValue = 0x01
-        } else if (port === 1) {
-          sensorType = "air-port-2"
-          bitfieldValue = 0x02
-        } else if (port === 2) {
-          sensorType = "air-port-3"
-          bitfieldValue = 0x04
-        }
-      } else if (type === "mech" || type === "mechanical") {
-        if (port === 0) {
-          sensorType = "mechanical-port-1"
-          bitfieldValue = 0x08
-        } else if (port === 1) {
-          sensorType = "mechanical-port-2"
-          bitfieldValue = 0x10
-        } else if (port === 2) {
-          sensorType = "mechanical-port-3"
-          bitfieldValue = 0x20
-        } else if (port === 3) {
-          sensorType = "mechanical-port-4"
-          bitfieldValue = 0x40
-        }
-      }
+                          if (type === "air") {
+                            if (port >= 0 && port < availableAirSensors.length) {
+                              targetSensor = availableAirSensors[port]
+                            }
+                          } else if (type === "mech" || type === "mechanical") {
+                            if (port >= 0 && port < availableMechSensors.length) {
+                              targetSensor = availableMechSensors[port]
+                            }
+                          }
 
-      if (sensorType && bitfieldValue) {
-        sensors.push(sensorType)
-        sensorBitfield |= bitfieldValue
-      }
-    }
-  }
+                          if (targetSensor) {
+                            sensors.push(targetSensor.id)
+                            sensorBitfield |= targetSensor.bitfield
+                          } else {
+                            console.warn(
+                              `[Config] Could not map sensor port from config: type=${type}, port_index=${port}. It may not be available on this device or the index is out of bounds.`,
+                            )
+                          }
+                        }
+                      }
 
-  console.log(
-    `Mapping API group: "${g.group_name}" -> display: "${displayName}", sensors:`,
-    sensors,
-    `bitfield: 0x${sensorBitfield.toString(16).padStart(2, "0")}`,
-  )
+                      console.log(
+                        `[Config] Mapped API group: "${g.group_name}" -> display: "${displayName}", sensors:`,
+                        sensors,
+                        `bitfield: 0x${sensorBitfield.toString(16).padStart(2, "0")}`,
+                      )
 
-  return {
-    groupNumber: (g.group_number || 0) + 1, // API uses 0-based, we use 1-based
-    name: displayName,
-    sensors,
-    sensorBitfield,
-  }
-})
+                      return {
+                        groupNumber: (g.group_number || 0) + 1, // API is 0-based, app is 1-based
+                        name: displayName,
+                        sensors,
+                        sensorBitfield,
+                      }
+                    })
 
-                    console.log("Final mapped axle groups:", axleGroups)
+                    console.log("[Config] Final mapped axle groups:", axleGroups)
 
-                    // Update setup data with API configuration
-                    setSetupData((prev) => ({
-                      ...prev,
+                    // Create the full new state object
+                    const newSetupData = {
+                      ...setupData, // Use current setupData as a base
                       deviceType: response.device_type || "truck",
                       vin: response.vin || "",
                       assetId: response.asset_id || "",
-                      axleGroups,
-                    }))
+                      axleGroups: axleGroups,
+                    }
 
-                    
+                    // Update the main setup data state
+                    setSetupData(newSetupData)
 
-                    // Skip to confirmation step and save directly
+                    // Skip to the confirmation step and trigger the save operation with the new data
                     setCurrentStep("confirm")
-
-                    // Small delay to allow UI to update, then save
                     setTimeout(() => {
-                      handleSaveToDevice()
+                      handleSaveToDevice(newSetupData) // Pass new data directly
                     }, 500)
                   } catch (error) {
-                    console.error("Failed to apply existing configuration:", error)
+                    console.error("[Config] Failed to process and apply existing configuration:", error)
                     Alert.alert(
                       "Configuration Error",
-                      "Failed to apply the existing configuration. Please try manual setup.",
+                      "Failed to apply the existing configuration. Please proceed with manual setup.",
                       [{ text: "OK" }],
                     )
                   }
@@ -1367,33 +1318,16 @@ const axleGroups = (response.groups || []).map((g: any) => {
           )
         }
       } catch (err: any) {
-        console.log("Device configuration fetch result:", err)
-
+        // This block handles errors from getDeviceLatestConfig
         if (err?.status === 204) {
-          // No config exists, proceed as usual
-          console.log("No existing configuration found for device, proceeding with manual setup")
-        } else if (err?.status === 400) {
-          console.error("Bad request when fetching device configuration:", err)
-          Alert.alert("Error", "Invalid device ID. Please try again.")
-        } else if (err?.status === 401) {
-          console.error("Unauthorized when fetching device configuration:", err)
-          Alert.alert("Error", "Authentication failed. Please sign in again.")
-        } else if (err?.status === 403) {
-          console.error("Forbidden when fetching device configuration:", err)
-          Alert.alert("Error", "You don't have permission to access device configurations.")
-        } else if (err?.status >= 500) {
-          console.error("Server error when fetching device configuration:", err)
-          Alert.alert("Error", "Server error occurred. Please try again later.")
-        } else if (err?.data?.errors && Array.isArray(err.data.errors)) {
-          console.error("API errors when fetching device configuration:", err.data.errors)
-          Alert.alert("Error", err.data.errors.join("\n"))
+          console.log("[Config] No existing configuration found for device, proceeding with manual setup.")
         } else {
-          // Network error or other issues - don't show alert, just log
-          console.log("Network or other error fetching device configuration, proceeding with manual setup:", err)
+          // Log other errors but don't block the user from manual setup
+          console.error("[Config] Error fetching device configuration:", err)
         }
       }
     })()
-  }, [device, getDeviceLatestConfig])
+  }, [device, getDevicePorts, getDeviceLatestConfig])
 
   if (!canRead) {
     return null

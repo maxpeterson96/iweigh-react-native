@@ -1,13 +1,6 @@
 import React from "react"
 import { Modal, TouchableOpacity, View } from "react-native"
-
-interface DropdownMenuProps {
-  visible: boolean
-  onRequestClose: () => void
-  overlayStyle?: any
-  menuStyle?: any
-  children: React.ReactNode
-}
+import { DropdownMenuProps } from "../types/ComponentInterfaces"
 
 const DropdownMenu: React.FC<DropdownMenuProps> = ({ visible, onRequestClose, overlayStyle, menuStyle, children }) => {
   if (!visible) return null

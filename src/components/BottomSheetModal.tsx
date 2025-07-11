@@ -1,13 +1,7 @@
 import React from "react"
 import { Modal, TouchableOpacity, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-
-interface BottomSheetModalProps {
-  visible: boolean
-  onClose: () => void
-  children: React.ReactNode
-  contentStyle?: any
-}
+import { BottomSheetModalProps } from "../types/ComponentInterfaces"
 
 const BottomSheetModal: React.FC<BottomSheetModalProps> = ({ visible, onClose, children, contentStyle }) => {
   const insets = useSafeAreaInsets()

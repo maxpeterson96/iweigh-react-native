@@ -1,12 +1,6 @@
 import React from "react"
 import { View, Text } from "react-native"
-
-interface SensorCardProps {
-  groupNumber: number
-  name: string
-  sensors: string[]
-  styles: any
-}
+import { SensorCardProps } from "../types/ComponentInterfaces"
 
 const SensorCard: React.FC<SensorCardProps> = ({ groupNumber, name, sensors, styles }) => (
   <View style={styles.sensorCard}>

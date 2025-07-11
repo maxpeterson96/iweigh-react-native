@@ -18,7 +18,8 @@ import type { RootStackParamList } from "../../App"
 import { BleManager } from "../services/BleManager"
 import { BleConstants } from "../constants/BleConstants"
 import { styles } from "./styles/CalibrationStyle"
-import type { IWeighDevice } from "../types/Device"
+import { CalibrationType, AxleGroupCalibration } from "../types/ScreenInterfaces"
+import { IWeighDevice } from "../types/Device"
 import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
 import CalibrationCard from "../components/CalibrationCard"
@@ -31,16 +32,6 @@ import AuthenticationService from "../services/AuthenticationService"
 type CalibrationScreenRouteProp = RouteProp<RootStackParamList, "Calibration">
 type CalibrationScreenNavigationProp = StackNavigationProp<RootStackParamList, "Calibration">
 
-interface AxleGroupCalibration {
-  groupNumber: number
-  name: string
-  heavyWeight: number
-  emptyWeight: number
-  isCalibrating: boolean
-  isConfigured: boolean
-}
-
-type CalibrationType = "heavy" | "empty" | null
 type ConnectionState = "disconnected" | "connecting" | "connected" | "failed"
 
 const { width: screenWidth, height: screenHeight } = Dimensions.get("window")

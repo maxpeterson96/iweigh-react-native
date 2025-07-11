@@ -1,15 +1,6 @@
 import React from "react"
 import { View, Text, TouchableOpacity } from "react-native"
-
-interface AxleGroupListItemProps {
-  group: any
-  selected: boolean
-  onPress: () => void
-  disabled: boolean
-  getCalibrationStatus: (group: any) => string
-  getCalibrationStatusColor: (group: any) => string
-  styles: any
-}
+import { AxleGroupListItemProps } from "../types/ComponentInterfaces"
 
 const AxleGroupListItem: React.FC<AxleGroupListItemProps> = ({
   group,

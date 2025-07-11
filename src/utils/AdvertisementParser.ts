@@ -1,28 +1,29 @@
+// Consolidate all utility-related interfaces here
 export interface AdvertisementData {
-  serialNumber: string
-  isConfigured: boolean
-  gvw: number
-  gcw: number
-  scaleStatus: number
-  sequenceNumber: number
-  uptime: number
-  vin: string
+  serialNumber: string;
+  isConfigured: boolean;
+  gvw: number;
+  gcw: number;
+  scaleStatus: number;
+  sequenceNumber: number;
+  uptime: number;
+  vin: string;
   axleGroups: Array<{
-    name: string
-    weight: number
-    weightQuality: number
-    fskRank?: number
-  }>
-  friendlyName?: string
-  scaleType?: string
-  dataFormat?: number
-  isFskEnabled?: boolean
-  fskCurrentlyConnected?: number
-  trailerConnected?: boolean
-  linkedDevices?: string[]
-  disconnectedTime?: number
-  supportsFsk?: boolean
-  deviceType?: "iWeigh" | "QuickWeigh" // Add device type
+    name: string;
+    weight: number;
+    weightQuality: number;
+    fskRank?: number;
+  }>;
+  friendlyName?: string;
+  scaleType?: string;
+  dataFormat?: number;
+  isFskEnabled?: boolean;
+  fskCurrentlyConnected?: number;
+  trailerConnected?: boolean;
+  linkedDevices?: string[];
+  disconnectedTime?: number;
+  supportsFsk?: boolean;
+  deviceType?: "iWeigh" | "QuickWeigh";
 }
 
 export class AdvertisementParser {

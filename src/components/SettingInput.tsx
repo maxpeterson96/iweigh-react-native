@@ -1,16 +1,6 @@
 import React from "react"
 import { View, Text, TextInput } from "react-native"
-
-interface SettingInputProps {
-  label: string
-  description?: string
-  value: string
-  onChangeText: (value: string) => void
-  placeholder?: string
-  maxLength?: number
-  autoCapitalize?: "none" | "sentences" | "words" | "characters"
-  styles: any
-}
+import { SettingInputProps } from "../types/ComponentInterfaces"
 
 const SettingInput: React.FC<SettingInputProps> = ({
   label,
