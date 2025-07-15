@@ -1,4 +1,4 @@
-import React from "react"
+import React, { useEffect } from "react"
 import { StatusBar, Text } from "react-native"
 import { NavigationContainer } from "@react-navigation/native"
 import { createStackNavigator } from "@react-navigation/stack"
@@ -13,6 +13,7 @@ import type { IWeighDevice } from "./src/types/Device"
 import LinkedVehiclesScreen from "./src/screens/LinkedVehiclesScreen"
 import SignInScreen from "./src/screens/SignInScreen"
 import SignUpScreen from "./src/screens/SignUpScreen"
+import AuthenticationService from "./src/services/AuthenticationService"
 
 import { Provider } from "react-redux"
 import { store } from "./src/store/store"
@@ -32,6 +33,24 @@ export type RootStackParamList = {
 const Stack = createStackNavigator<RootStackParamList>()
 
 const App = () => {
+  // Initialize permissions cache on app start
+  useEffect(() => {
+    const initializeApp = async () => {
+      try {
+        // First clean any invalid permissions from the cache
+        await AuthenticationService.cleanPermissionsCache()
+        
+        // Then initialize the permissions cache
+        await AuthenticationService.initializePermissionsCache()
+        console.log('[App] Permissions cache initialized')
+      } catch (error) {
+        console.error('[App] Failed to initialize permissions cache:', error)
+      }
+    }
+    
+    initializeApp()
+  }, [])
+
   return (
     <Provider store={store}>
     <SafeAreaProvider>

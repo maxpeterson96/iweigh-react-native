@@ -4,6 +4,7 @@ import { View, Text, ScrollView, Alert, RefreshControl, TouchableOpacity, Modal,
 import { useRoute, useFocusEffect, useNavigation } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
+import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import type { DeviceDetails, IWeighDevice } from "../types/Device"
 import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
@@ -35,6 +36,9 @@ const DeviceDetailsScreen = () => {
   const [showDropdownMenu, setShowDropdownMenu] = useState(false)
   const menuButtonRef = useRef<RNView | null>(null)
   const [dropdownPosition, setDropdownPosition] = useState<{ top: number; left?: number } | null>(null)
+
+  // Permission state using custom hook
+  const { permissions, loading: permissionsLoading } = usePermissions()
 
   const DROPDOWN_MENU_WIDTH = 200
 
@@ -159,30 +163,60 @@ const DeviceDetailsScreen = () => {
   // Navigation handlers for dropdown menu actions
   const handleConfigureSensors = () => {
     setShowDropdownMenu(false)
+    if (permissionsLoading) return // Wait for permissions to load
+    if (!permissions.sensorSetupRead) {
+      Alert.alert("Permission Denied", getPermissionErrorMessage("sensorSetupRead"))
+      return
+    }
     navigation.navigate("SensorSetup", { device })
   }
 
   const handleSetupDevice = () => {
+    if (permissionsLoading) return // Wait for permissions to load
+    if (!permissions.sensorSetupRead) {
+      Alert.alert("Permission Denied", getPermissionErrorMessage("sensorSetupRead"))
+      return
+    }
     navigation.navigate("SensorSetup", { device })
   }
 
   const handleCalibrate = () => {
     setShowDropdownMenu(false)
+    if (permissionsLoading) return // Wait for permissions to load
+    if (!permissions.calibrationRead) {
+      Alert.alert("Permission Denied", getPermissionErrorMessage("calibrationRead"))
+      return
+    }
     navigation.navigate("Calibration", { device })
   }
 
   const handleDeviceSettings = () => {
     setShowDropdownMenu(false)
+    if (permissionsLoading) return // Wait for permissions to load
+    if (!permissions.preferencesRead) {
+      Alert.alert("Permission Denied", getPermissionErrorMessage("preferencesRead"))
+      return
+    }
     navigation.navigate("Settings", { device })
   }
 
   const handleSystemInfo = () => {
     setShowDropdownMenu(false)
+    if (permissionsLoading) return // Wait for permissions to load
+    if (!permissions.configurationProfilesRead) {
+      Alert.alert("Permission Denied", getPermissionErrorMessage("configurationProfilesRead"))
+      return
+    }
     navigation.navigate("SystemInfo", { device })
   }
 
   const handleLinkedVehicles = () => {
     setShowDropdownMenu(false)
+    if (permissionsLoading) return // Wait for permissions to load
+    if (!permissions.linkedAssetsRead) {
+      Alert.alert("Permission Denied", getPermissionErrorMessage("linkedAssetsRead"))
+      return
+    }
     navigation.navigate("LinkedVehicles", { device })
   }
 

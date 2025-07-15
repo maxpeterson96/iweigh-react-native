@@ -24,6 +24,7 @@ import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
 import LinkedVehicleCard from "../components/LinkedVehicleCard"
 import NearbyTrailerCard from "../components/NearbyTrailerCard"
+import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 
 type LinkedVehiclesScreenRouteProp = RouteProp<RootStackParamList, "LinkedVehicles">
 type LinkedVehiclesNavigationProp = StackNavigationProp<RootStackParamList, "LinkedVehicles">
@@ -48,8 +49,9 @@ const LinkedVehiclesScreen = () => {
   const [isLoading, setIsLoading] = useState(true)
   const [isLinking, setIsLinking] = useState(false)
   const [isUnlinking, setIsUnlinking] = useState(false)
-  const [canEdit, setCanEdit] = useState(false)
-  const [canRead, setCanRead] = useState(false)
+  
+  // Permissions using custom hook
+  const { permissions, loading: permissionsLoading } = usePermissions()
 
   // LinkedVehiclesScreen: Manage and display linked trailers for a device
   // Imports and setup
@@ -407,30 +409,21 @@ const LinkedVehiclesScreen = () => {
   const isOnline = device.isOnline !== false
 
   useEffect(() => {
-    (async () => {
-      const canEditPerm = await AuthenticationService.hasPermission("linked_assets_edit", "iweigh")
-      const canReadPerm = await AuthenticationService.hasPermission("linked_assets_read", "iweigh")
-      console.log("[LinkedVehiclesScreen] Permissions from API:", {
-        linked_assets_edit: canEditPerm,
-        linked_assets_read: canReadPerm,
-      })
-      setCanEdit(canEditPerm)
-      setCanRead(canReadPerm)
-      if (!canReadPerm) {
-        Alert.alert(
-          "Permission Denied",
-          "You do not have permission to view linked vehicles. Please contact your administrator.",
-          [
-            {
-              text: "OK",
-              onPress: () => navigation.goBack(),
-            },
-          ],
-          { cancelable: false }
-        )
-      }
-    })()
-  }, [])
+    // Check permissions and redirect if no read access
+    if (!permissionsLoading && !permissions.linkedAssetsRead) {
+      Alert.alert(
+        "Permission Denied",
+        getPermissionErrorMessage("linkedAssetsRead"),
+        [
+          {
+            text: "OK",
+            onPress: () => navigation.goBack(),
+          },
+        ],
+        { cancelable: false }
+      )
+    }
+  }, [permissions.linkedAssetsRead, permissionsLoading])
 
   if (isLoading) {
     return (

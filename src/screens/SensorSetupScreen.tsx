@@ -18,7 +18,7 @@ import SettingSwitch from "../components/SettingSwitch"
 import VinScanner from "../components/VinScanner"
 import LoadingScreen from "../components/LoadingScreen"
 import { useLazyGetDevicePortsQuery, useLazyGetDeviceLatestConfigurationQuery } from "../store/apiSlice"
-import AuthenticationService from "../services/AuthenticationService"
+import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import {
   SensorSetupData,
   AxleGroupConfig,
@@ -246,8 +246,10 @@ const SensorSetupScreen = () => {
   const [showSensorDropdown, setShowSensorDropdown] = useState(false)
   const [availableSensorOptions, setAvailableSensorOptions] = useState<SensorOption[]>(DEFAULT_SENSOR_OPTIONS)
   const [sensorDataSource, setSensorDataSource] = useState<"api" | "default">("default")
-  const [canEdit, setCanEdit] = useState(false)
-  const [canRead, setCanRead] = useState(false)
+  
+  // Permissions using custom hook
+  const { permissions, loading: permissionsLoading } = usePermissions()
+
   const [showVinScanner, setShowVinScanner] = useState(false)
   const [isPreconfigLoading, setIsPreconfigLoading] = useState(false)
   const [getDevicePorts] = useLazyGetDevicePortsQuery()
@@ -307,19 +309,18 @@ const SensorSetupScreen = () => {
   }
 
   useEffect(() => {
-    ;(async () => {
-      const canEditPerm = await AuthenticationService.hasPermission("sensor_setup_edit", "iweigh")
-      const canReadPerm = await AuthenticationService.hasPermission("sensor_setup_read", "iweigh")
-      console.log("[SensorSetupScreen] Permissions from API:", {
-        sensor_setup_edit: canEditPerm,
-        sensor_setup_read: canReadPerm,
-      })
-      setCanEdit(canEditPerm)
-      setCanRead(canReadPerm)
-      if (!canReadPerm) {
+    console.log("[SensorSetupScreen] Current permissions:", permissions)
+    console.log("[SensorSetupScreen] sensorSetupRead:", permissions.sensorSetupRead)
+    console.log("[SensorSetupScreen] permissionsLoading:", permissionsLoading)
+    
+    // Only check permissions after they've finished loading
+    if (!permissionsLoading) {
+      // Check permissions and redirect if no read access
+      if (!permissions.sensorSetupRead) {
+        console.log("[SensorSetupScreen] Permission denied - showing alert")
         Alert.alert(
           "Permission Denied",
-          "You do not have permission to view sensor setup. Please contact your administrator.",
+          getPermissionErrorMessage("sensorSetupRead"),
           [
             {
               text: "OK",
@@ -328,9 +329,11 @@ const SensorSetupScreen = () => {
           ],
           { cancelable: false },
         )
+      } else {
+        console.log("[SensorSetupScreen] Permission granted - access allowed")
       }
-    })()
-  }, [])
+    }
+  }, [permissions.sensorSetupRead, permissionsLoading])
 
   // Load device data and update setup state
   const loadDeviceData = async () => {
@@ -511,6 +514,7 @@ const SensorSetupScreen = () => {
       Alert.alert("Error", "No device selected")
       return
     }
+
     setIsSaving(true)
     try {
       console.log("Saving configuration to device:", {
@@ -1456,7 +1460,7 @@ const SensorSetupScreen = () => {
     })()
   }, [device, getDevicePorts, getDeviceLatestConfig])
 
-  if (!canRead) {
+  if (!permissions.sensorSetupRead) {
     return null
   }
 

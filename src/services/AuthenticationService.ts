@@ -28,6 +28,35 @@ export interface AuthResponse {
 const AUTH_TOKEN_KEY = "AUTH_TOKEN"
 const REFRESH_TOKEN_KEY = "REFRESH_TOKEN"
 const USER_KEY = "USER_ACCOUNT"
+const PERMISSIONS_CACHE_KEY = "PERMISSIONS_CACHE"
+
+// Default permissions when user is not signed in
+const DEFAULT_IWEIGH_PERMISSIONS = {
+  calibration_edit: false,
+  calibration_read: false,
+  configuration_profiles_edit: false,
+  configuration_profiles_read: false,
+  linked_assets_edit: false,
+  linked_assets_read: false,
+  preferences_edit: false,
+  preferences_read: false,
+  sensor_setup_edit: false,
+  sensor_setup_read: false
+}
+
+// Valid permission keys (removed device_registration, device_unregister, update_firmware)
+const VALID_IWEIGH_PERMISSION_KEYS = [
+  'calibration_edit',
+  'calibration_read', 
+  'configuration_profiles_edit',
+  'configuration_profiles_read',
+  'linked_assets_edit',
+  'linked_assets_read',
+  'preferences_edit',
+  'preferences_read',
+  'sensor_setup_edit',
+  'sensor_setup_read'
+]
 
 // Utility for error logging
 function logError(context: string, error: any) {
@@ -82,6 +111,9 @@ export default class AuthenticationService {
       await AsyncStorage.setItem(AUTH_TOKEN_KEY, data.tokens.token)
       await AsyncStorage.setItem(REFRESH_TOKEN_KEY, data.tokens.refresh_token)
       await AsyncStorage.setItem(USER_KEY, JSON.stringify(data))
+      
+      // Cache permissions when saving auth data
+      await AuthenticationService.cachePermissions(data)
     } catch (error) {
       logError('saveAuthData', error)
       throw error
@@ -139,7 +171,10 @@ export default class AuthenticationService {
 
   static async signOut() {
     try {
-      await AsyncStorage.multiRemove([AUTH_TOKEN_KEY, REFRESH_TOKEN_KEY, USER_KEY])
+      await AsyncStorage.multiRemove([AUTH_TOKEN_KEY, REFRESH_TOKEN_KEY, USER_KEY, PERMISSIONS_CACHE_KEY])
+      // Set default permissions when signing out
+      await AuthenticationService.setDefaultPermissions()
+      console.log('[AuthService] Sign out complete, permissions reset to defaults')
     } catch (error) {
       logError('signOut', error)
     }
@@ -280,5 +315,260 @@ export default class AuthenticationService {
       corporate_permissions: user.corporate_permissions,
       iweigh_permissions: user.iweigh_permissions,
     };
+  }
+
+  /**
+   * Caches permissions from auth response for faster access
+   */
+  static async cachePermissions(authData: AuthResponse): Promise<void> {
+    try {
+      // Filter iweigh_permissions to only include valid permission keys
+      const filteredIweighPermissions: any = {}
+      const sourcePermissions = authData.iweigh_permissions || {}
+      
+      console.log('[AuthService] Source iweigh_permissions:', sourcePermissions)
+      console.log('[AuthService] Valid permission keys:', VALID_IWEIGH_PERMISSION_KEYS)
+      
+      VALID_IWEIGH_PERMISSION_KEYS.forEach(key => {
+        filteredIweighPermissions[key] = sourcePermissions[key] || false
+      })
+      
+      const permissionsToCache = {
+        aw_permissions: authData.aw_permissions || {},
+        corporate_permissions: authData.corporate_permissions || {},
+        iweigh_permissions: filteredIweighPermissions,
+        cached_at: new Date().toISOString()
+      }
+      
+      console.log('[AuthService] Caching permissions (filtered):', {
+        aw_permissions: permissionsToCache.aw_permissions,
+        corporate_permissions: permissionsToCache.corporate_permissions,
+        iweigh_permissions: permissionsToCache.iweigh_permissions,
+        cached_at: permissionsToCache.cached_at
+      })
+      
+      await AsyncStorage.setItem(PERMISSIONS_CACHE_KEY, JSON.stringify(permissionsToCache))
+      console.log('[AuthService] Permissions cached successfully')
+    } catch (error) {
+      logError('cachePermissions', error)
+    }
+  }
+
+  /**
+   * Gets cached permissions without making API calls
+   */
+  static async getCachedPermissions(): Promise<{
+    aw_permissions: any;
+    corporate_permissions: any;
+    iweigh_permissions: any;
+  } | null> {
+    try {
+      const cached = await AsyncStorage.getItem(PERMISSIONS_CACHE_KEY)
+      if (cached) {
+        const parsedCache = JSON.parse(cached)
+        
+        // Ensure we only return valid permission keys for iweigh_permissions
+        const filteredIweighPermissions: any = {}
+        const sourcePermissions = parsedCache.iweigh_permissions || {}
+        
+        VALID_IWEIGH_PERMISSION_KEYS.forEach(key => {
+          filteredIweighPermissions[key] = sourcePermissions[key] || false
+        })
+        
+        // Check if the cached data contains invalid keys and needs to be refreshed
+        const hasInvalidKeys = Object.keys(sourcePermissions).some(key => 
+          !VALID_IWEIGH_PERMISSION_KEYS.includes(key)
+        )
+        
+        if (hasInvalidKeys) {
+          console.log('[AuthService] Found invalid keys in cache, refreshing cache')
+          // Re-cache with filtered permissions only
+          const cleanedCache = {
+            aw_permissions: parsedCache.aw_permissions || {},
+            corporate_permissions: parsedCache.corporate_permissions || {},
+            iweigh_permissions: filteredIweighPermissions,
+            cached_at: new Date().toISOString()
+          }
+          await AsyncStorage.setItem(PERMISSIONS_CACHE_KEY, JSON.stringify(cleanedCache))
+        }
+        
+        const result = {
+          aw_permissions: parsedCache.aw_permissions || {},
+          corporate_permissions: parsedCache.corporate_permissions || {},
+          iweigh_permissions: filteredIweighPermissions
+        }
+        
+        console.log('[AuthService] Retrieved cached permissions (filtered):', {
+          aw_permissions: result.aw_permissions,
+          corporate_permissions: result.corporate_permissions,
+          iweigh_permissions: result.iweigh_permissions,
+          cached_at: parsedCache.cached_at,
+          had_invalid_keys: hasInvalidKeys
+        })
+        
+        return result
+      }
+      console.log('[AuthService] No cached permissions found')
+      return null
+    } catch (error) {
+      logError('getCachedPermissions', error)
+      return null
+    }
+  }
+
+  /**
+   * Cleans the permissions cache by removing any invalid permission keys
+   */
+  static async cleanPermissionsCache(): Promise<void> {
+    try {
+      const cached = await AsyncStorage.getItem(PERMISSIONS_CACHE_KEY)
+      if (!cached) {
+        console.log('[AuthService] No permissions cache to clean')
+        return
+      }
+
+      const parsedCache = JSON.parse(cached)
+      const sourcePermissions = parsedCache.iweigh_permissions || {}
+      
+      // Check if cache contains invalid keys
+      const invalidKeys = Object.keys(sourcePermissions).filter(key => 
+        !VALID_IWEIGH_PERMISSION_KEYS.includes(key)
+      )
+      
+      if (invalidKeys.length > 0) {
+        console.log('[AuthService] Found invalid keys in cache:', invalidKeys)
+        console.log('[AuthService] Cleaning permissions cache...')
+        
+        // Filter to only include valid keys
+        const filteredIweighPermissions: any = {}
+        VALID_IWEIGH_PERMISSION_KEYS.forEach(key => {
+          filteredIweighPermissions[key] = sourcePermissions[key] || false
+        })
+        
+        const cleanedCache = {
+          aw_permissions: parsedCache.aw_permissions || {},
+          corporate_permissions: parsedCache.corporate_permissions || {},
+          iweigh_permissions: filteredIweighPermissions,
+          cached_at: new Date().toISOString()
+        }
+        
+        await AsyncStorage.setItem(PERMISSIONS_CACHE_KEY, JSON.stringify(cleanedCache))
+        console.log('[AuthService] Permissions cache cleaned successfully')
+        console.log('[AuthService] New cached permissions:', cleanedCache.iweigh_permissions)
+      } else {
+        console.log('[AuthService] Permissions cache is already clean')
+      }
+    } catch (error) {
+      logError('cleanPermissionsCache', error)
+    }
+  }
+
+  /**
+   * Sets default permissions when user is not authenticated
+   */
+  static async setDefaultPermissions(): Promise<void> {
+    try {
+      const defaultPermissions = {
+        aw_permissions: {},
+        corporate_permissions: {},
+        iweigh_permissions: DEFAULT_IWEIGH_PERMISSIONS,
+        cached_at: new Date().toISOString()
+      }
+      
+      console.log('[AuthService] Setting default permissions:', {
+        aw_permissions: defaultPermissions.aw_permissions,
+        corporate_permissions: defaultPermissions.corporate_permissions,
+        iweigh_permissions: defaultPermissions.iweigh_permissions,
+        cached_at: defaultPermissions.cached_at
+      })
+      
+      await AsyncStorage.setItem(PERMISSIONS_CACHE_KEY, JSON.stringify(defaultPermissions))
+      console.log('[AuthService] Default permissions set')
+    } catch (error) {
+      logError('setDefaultPermissions', error)
+    }
+  }
+
+  /**
+   * Checks if the user has a specific permission using cached data first
+   */
+  static async hasPermissionCached(
+    permissionKey: string,
+    permissionGroup: 'aw' | 'corporate' | 'iweigh'
+  ): Promise<boolean> {
+    try {
+      // First try to get from cache
+      const cachedPermissions = await AuthenticationService.getCachedPermissions()
+      if (cachedPermissions) {
+        let group: any
+        switch (permissionGroup) {
+          case 'aw':
+            group = cachedPermissions.aw_permissions
+            break
+          case 'corporate':
+            group = cachedPermissions.corporate_permissions
+            break
+          case 'iweigh':
+            group = cachedPermissions.iweigh_permissions
+            break
+          default:
+            return false
+        }
+        return group && typeof group[permissionKey] === 'boolean' ? group[permissionKey] : false
+      }
+      
+      // Fallback to original method if cache is not available
+      return await AuthenticationService.hasPermission(permissionKey, permissionGroup)
+    } catch (error) {
+      logError('hasPermissionCached', error)
+      return false
+    }
+  }
+
+  /**
+   * Initialize permissions cache - called on app start
+   */
+  static async initializePermissionsCache(): Promise<void> {
+    try {
+      const isAuth = await AuthenticationService.isAuthenticated()
+      if (!isAuth) {
+        await AuthenticationService.setDefaultPermissions()
+      }
+    } catch (error) {
+      logError('initializePermissionsCache', error)
+      // Set default permissions on error
+      await AuthenticationService.setDefaultPermissions()
+    }
+  }
+
+  /**
+   * Clear permissions cache and reset to defaults - useful for testing/debugging
+   */
+  static async clearPermissionsCache(): Promise<void> {
+    try {
+      await AsyncStorage.removeItem(PERMISSIONS_CACHE_KEY)
+      await AuthenticationService.setDefaultPermissions()
+      console.log('[AuthService] Permissions cache cleared and reset to defaults')
+    } catch (error) {
+      logError('clearPermissionsCache', error)
+    }
+  }
+
+  /**
+   * Force refresh permissions cache from current user data
+   */
+  static async refreshPermissionsCache(): Promise<void> {
+    try {
+      const user = await AuthenticationService.getUser()
+      if (user) {
+        await AuthenticationService.cachePermissions(user)
+        console.log('[AuthService] Permissions cache refreshed from user data')
+      } else {
+        await AuthenticationService.setDefaultPermissions()
+        console.log('[AuthService] No user found, set default permissions')
+      }
+    } catch (error) {
+      logError('refreshPermissionsCache', error)
+    }
   }
 }

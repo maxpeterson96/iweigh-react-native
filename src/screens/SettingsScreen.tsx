@@ -14,6 +14,7 @@ import {
 import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/native"
 import { BleManager } from "../services/BleManager"
 import { BleConstants } from "../constants/BleConstants"
+import AuthenticationService from "../services/AuthenticationService"
 import type { DeviceSettings, IWeighDevice } from "../types/Device"
 import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
@@ -26,6 +27,7 @@ import StatusCard from "../components/StatusCard"
 import SettingInput from "../components/SettingInput"
 import SettingSwitch from "../components/SettingSwitch"
 import SettingSelect from "../components/SettingSelect"
+import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 
 type SettingsScreenRouteProp = RouteProp<RootStackParamList, "Settings">
 type SettingsNavigationProp = StackNavigationProp<RootStackParamList, "Settings">
@@ -64,6 +66,9 @@ const SettingsScreen = () => {
   const [showDatastreamModeModal, setShowDatastreamModeModal] = useState(false)
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
 
+  // Permissions using custom hook
+  const { permissions, loading: permissionsLoading } = usePermissions()
+
   // Register/unregister for BLE device updates on focus
   useFocusEffect(
     useCallback(() => {
@@ -92,6 +97,23 @@ const SettingsScreen = () => {
       }
     }
   }, [])
+
+  // Check permissions on component mount
+  useEffect(() => {
+    if (!permissionsLoading && !permissions.preferencesRead) {
+      Alert.alert(
+        "Permission Denied",
+        getPermissionErrorMessage("preferencesRead"),
+        [
+          {
+            text: "OK",
+            onPress: () => navigation.goBack(),
+          },
+        ],
+        { cancelable: false },
+      )
+    }
+  }, [permissions.preferencesRead, permissionsLoading])
 
   const handleDeviceUpdate = useCallback((updatedDevice: IWeighDevice) => {
     console.log(
@@ -273,6 +295,12 @@ const SettingsScreen = () => {
 
   // Save updated settings to device and cache
   const handleSaveSettings = async () => {
+    if (permissionsLoading) return // Wait for permissions to load
+    if (!permissions.preferencesEdit) {
+      Alert.alert("Permission Denied", getPermissionErrorMessage("preferencesEdit"))
+      return
+    }
+
     if (connectionState !== "connected") {
       Alert.alert("Error", "Device not connected. Please reconnect and try again.")
       return
@@ -493,6 +521,7 @@ const SettingsScreen = () => {
             placeholder="Enter device name"
             maxLength={15}
             autoCapitalize="words"
+            editable={permissions.preferencesEdit}
             styles={styles}
           />
           <SettingSwitch
@@ -553,16 +582,18 @@ const SettingsScreen = () => {
           <TouchableOpacity
             style={[
               styles.saveButton,
-              !hasUnsavedChanges && styles.saveButtonDisabled,
+              (!hasUnsavedChanges || !permissions.preferencesEdit) && styles.saveButtonDisabled,
               saveState === "saving" && styles.saveButtonSaving,
             ]}
             onPress={handleSaveSettings}
-            disabled={!hasUnsavedChanges || saveState === "saving"}
+            disabled={!hasUnsavedChanges || saveState === "saving" || !permissions.preferencesEdit}
           >
             {saveState === "saving" ? (
               <ActivityIndicator color="#FFFFFF" size="small" />
             ) : (
-              <Text style={styles.saveButtonText}>Save Settings</Text>
+              <Text style={styles.saveButtonText}>
+                {!permissions.preferencesEdit ? "Read Only" : "Save Settings"}
+              </Text>
             )}
           </TouchableOpacity>
           {saveProgress && <Text style={styles.saveProgressText}>{saveProgress}</Text>}

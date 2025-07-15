@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
 import { BleConstants } from "../constants/BleConstants"
 import { FavoriteManager } from "../services/FavoriteManager"
+import AuthenticationService from "../services/AuthenticationService"
 import { IWeighDevice, DeviceDetails } from "../types/Device"
 import { SensorInfo } from "../types/ScreenInterfaces"
 import type { RootStackParamList } from "../../App"
@@ -17,6 +18,7 @@ import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
 import InfoRow from "../components/InfoRow"
 import SensorCard from "../components/SensorCard"
+import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 
 type SystemInfoScreenRouteProp = RouteProp<RootStackParamList, "SystemInfo">
 type SystemInfoNavigationProp = StackNavigationProp<RootStackParamList, "SystemInfo">
@@ -40,6 +42,9 @@ const SystemInfoScreen = () => {
   const [sensorInfo, setSensorInfo] = useState<SensorInfo[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [isResetting, setIsResetting] = useState(false)
+
+  // Permissions using custom hook
+  const { permissions, loading: permissionsLoading } = usePermissions()
 
   // Register/unregister for BLE device updates on focus
   useFocusEffect(
@@ -68,6 +73,33 @@ const SystemInfoScreen = () => {
       }
     }
   }, [])
+
+  // Check permissions on component mount
+  useEffect(() => {
+    console.log("[SystemInfoScreen] Current permissions:", permissions)
+    console.log("[SystemInfoScreen] configurationProfilesRead:", permissions.configurationProfilesRead)
+    console.log("[SystemInfoScreen] permissionsLoading:", permissionsLoading)
+    
+    // Only check permissions after they've finished loading
+    if (!permissionsLoading) {
+      if (!permissions.configurationProfilesRead) {
+        console.log("[SystemInfoScreen] Permission denied - showing alert")
+        Alert.alert(
+          "Permission Denied",
+          getPermissionErrorMessage("configurationProfilesRead"),
+          [
+            {
+              text: "OK",
+              onPress: () => navigation.goBack(),
+            },
+          ],
+          { cancelable: false },
+        )
+      } else {
+        console.log("[SystemInfoScreen] Permission granted - access allowed")
+      }
+    }
+  }, [permissions.configurationProfilesRead, permissionsLoading])
 
   const handleDeviceUpdate = useCallback((updatedDevice: IWeighDevice) => {
     console.log("System info screen received device update:", updatedDevice.name)
@@ -207,6 +239,11 @@ const SystemInfoScreen = () => {
 
   // Handle factory reset action and confirmation
   const handleFactoryReset = async () => {
+    if (!permissions.configurationProfilesEdit) {
+      Alert.alert("Permission Denied", getPermissionErrorMessage("configurationProfilesEdit"))
+      return
+    }
+
     if (connectionState !== "connected") {
       Alert.alert("Error", "Device not connected. Please reconnect and try again.")
       return
@@ -286,6 +323,11 @@ const SystemInfoScreen = () => {
   }
 
   const confirmFactoryReset = () => {
+    if (!permissions.configurationProfilesEdit) {
+      Alert.alert("Permission Denied", getPermissionErrorMessage("configurationProfilesEdit"))
+      return
+    }
+
     Alert.alert(
       "Confirm Factory Reset",
       "This will reset the device to factory settings and erase ALL configuration data including:\n\n• Axle group configurations\n• Calibration data\n• Device settings\n• VIN and asset information\n\nThis action cannot be undone. Are you sure?",

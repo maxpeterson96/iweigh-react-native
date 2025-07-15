@@ -82,6 +82,7 @@ export interface SettingInputProps {
   placeholder?: string;
   maxLength?: number;
   autoCapitalize?: "none" | "sentences" | "words" | "characters";
+  editable?: boolean;
   styles: any;
 }
 

@@ -24,7 +24,7 @@ import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
 import CalibrationCard from "../components/CalibrationCard"
 import AxleGroupListItem from "../components/AxleGroupListItem"
-import AuthenticationService from "../services/AuthenticationService"
+import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 
 // CalibrationScreen: Handles calibration of axle groups for a device
 
@@ -56,8 +56,9 @@ const CalibrationScreen = () => {
   const [showCalibrationModal, setShowCalibrationModal] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [showGroupDropdown, setShowGroupDropdown] = useState(false)
-  const [canEdit, setCanEdit] = useState(false)
-  const [canRead, setCanRead] = useState(false)
+  
+  // Permissions using custom hook
+  const { permissions, loading: permissionsLoading } = usePermissions()
 
   // Ref to track component mount status
   const isMountedRef = useRef(true)
@@ -82,30 +83,21 @@ const CalibrationScreen = () => {
   }, [device])
 
   useEffect(() => {
-    ;(async () => {
-      const canEditPerm = await AuthenticationService.hasPermission("calibration_edit", "iweigh")
-      const canReadPerm = await AuthenticationService.hasPermission("calibration_read", "iweigh")
-      console.log("[CalibrationScreen] Permissions from API:", {
-        calibration_edit: canEditPerm,
-        calibration_read: canReadPerm,
-      })
-      setCanEdit(canEditPerm)
-      setCanRead(canReadPerm)
-      if (!canReadPerm) {
-        Alert.alert(
-          "Permission Denied",
-          "You do not have permission to view calibration. Please contact your administrator.",
-          [
-            {
-              text: "OK",
-              onPress: () => navigation.goBack(),
-            },
-          ],
-          { cancelable: false }
-        )
-      }
-    })()
-  }, [])
+    // Check permissions and redirect if no read access
+    if (!permissionsLoading && !permissions.calibrationRead) {
+      Alert.alert(
+        "Permission Denied",
+        getPermissionErrorMessage("calibrationRead"),
+        [
+          {
+            text: "OK",
+            onPress: () => navigation.goBack(),
+          },
+        ],
+        { cancelable: false }
+      )
+    }
+  }, [permissions.calibrationRead, permissionsLoading])
 
   useFocusEffect(
     useCallback(() => {
@@ -434,7 +426,7 @@ const CalibrationScreen = () => {
     )
   }
 
-  if (!canRead) {
+  if (!permissions.calibrationRead) {
     return null
   }
 
