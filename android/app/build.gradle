@@ -84,6 +84,9 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
         versionName "1.0"
+        
+        // Enable VisionCamera code scanner
+        buildConfigField "boolean", "VISION_CAMERA_ENABLE_CODE_SCANNER", "true"
     }
     signingConfigs {
         debug {

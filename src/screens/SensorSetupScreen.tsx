@@ -15,6 +15,7 @@ import AppModal from "../components/AppModal"
 import ModalOption from "../components/ModalOption"
 import AxleGroupCard from "../components/AxleGroupCard"
 import SettingSwitch from "../components/SettingSwitch"
+import VinScanner from "../components/VinScanner"
 import { useLazyGetDevicePortsQuery, useLazyGetDeviceLatestConfigurationQuery } from "../store/apiSlice"
 import AuthenticationService from "../services/AuthenticationService"
 import {
@@ -245,6 +246,7 @@ const SensorSetupScreen = () => {
   const [sensorDataSource, setSensorDataSource] = useState<"api" | "default">("default")
   const [canEdit, setCanEdit] = useState(false)
   const [canRead, setCanRead] = useState(false)
+  const [showVinScanner, setShowVinScanner] = useState(false)
   const [getDevicePorts] = useLazyGetDevicePortsQuery()
   const [getDeviceLatestConfig] = useLazyGetDeviceLatestConfigurationQuery()
 
@@ -479,6 +481,20 @@ const SensorSetupScreen = () => {
     } else {
       navigation.goBack()
     }
+  }
+
+  // Handle VIN scanner
+  const handleOpenVinScanner = () => {
+    setShowVinScanner(true)
+  }
+
+  const handleVinScanned = (scannedVin: string) => {
+    setSetupData((prev: SensorSetupData) => ({ ...prev, vin: scannedVin }))
+    setShowVinScanner(false)
+  }
+
+  const handleCloseVinScanner = () => {
+    setShowVinScanner(false)
   }
 
   // Save configuration to device
@@ -868,7 +884,7 @@ const SensorSetupScreen = () => {
               autoCapitalize="characters"
               autoCorrect={false}
             />
-            <TouchableOpacity style={styles.barcodeButton}>
+            <TouchableOpacity style={styles.barcodeButton} onPress={handleOpenVinScanner}>
               <Text style={styles.barcodeIcon}>𝄃𝄃𝄂𝄂𝄀𝄁𝄃𝄂𝄂𝄃</Text>
             </TouchableOpacity>
           </View>
@@ -1468,6 +1484,11 @@ const SensorSetupScreen = () => {
           )}
         </TouchableOpacity>
       </View>
+      <VinScanner
+        isVisible={showVinScanner}
+        onVinScanned={handleVinScanned}
+        onClose={handleCloseVinScanner}
+      />
     </View>
   )
 }
