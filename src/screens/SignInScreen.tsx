@@ -18,7 +18,7 @@ export default function SignInScreen({ navigation }: any) {
     setLastResponse(null)
     try {
       await AuthenticationService.login(username, password, (resp: string) => setLastResponse(resp))
-      navigation.replace("Scan")
+      navigation.replace("Home")
     } catch (e: any) {
       Alert.alert("Login Failed", e.message || "Please check your credentials")
     } finally {
@@ -84,7 +84,7 @@ export default function SignInScreen({ navigation }: any) {
               <View style={styles.skipButtonContainer}>
                 <AuthButton
                   title="Continue without signing in"
-                  onPress={() => navigation.replace("Scan")}
+                  onPress={() => navigation.replace("Home")}
                   variant="secondary"
                 />
               </View>

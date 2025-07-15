@@ -100,7 +100,7 @@ const HomeScreen = () => {
         name="ScanTab"
         component={ScanScreen}
         options={{
-          tabBarLabel: "Scan",
+          tabBarLabel: "Devices",
           headerTitle: "Devices",
         }}
       />
