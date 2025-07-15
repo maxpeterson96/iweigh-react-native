@@ -99,14 +99,19 @@ const VinScanner: React.FC<VinScannerProps> = ({ isVisible, onVinScanned, onClos
   if (!hasPermission) {
     return (
       <View style={styles.container}>
-        <View style={styles.content}>
-          <Text style={styles.message}>Camera permission is required to scan VIN barcodes.</Text>
-          <TouchableOpacity style={styles.button} onPress={requestCameraPermission}>
-            <Text style={styles.buttonText}>Grant Permission</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.cancelButton} onPress={onClose}>
-            <Text style={styles.cancelButtonText}>Cancel</Text>
-          </TouchableOpacity>
+        <View style={styles.permissionContent}>
+          <View style={styles.permissionCard}>
+            <Text style={styles.permissionTitle}>Camera Access Required</Text>
+            <Text style={styles.permissionMessage}>
+              Please allow camera access to scan VIN barcodes from your vehicle.
+            </Text>
+            <TouchableOpacity style={styles.primaryButton} onPress={requestCameraPermission}>
+              <Text style={styles.primaryButtonText}>Grant Permission</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.secondaryButton} onPress={onClose}>
+              <Text style={styles.secondaryButtonText}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
     )
@@ -124,18 +129,27 @@ const VinScanner: React.FC<VinScannerProps> = ({ isVisible, onVinScanned, onClos
       )}
       <View style={styles.overlay}>
         <View style={styles.header}>
-          <Text style={styles.headerText}>Scan VIN Barcode</Text>
           <TouchableOpacity style={styles.closeButton} onPress={onClose}>
             <Text style={styles.closeButtonText}>✕</Text>
           </TouchableOpacity>
         </View>
         <View style={styles.scanArea}>
-          <View style={styles.scanFrame} />
+          <View style={styles.scanFrame}>
+            <View style={styles.scanCorner} />
+            <View style={[styles.scanCorner, styles.scanCornerTopRight]} />
+            <View style={[styles.scanCorner, styles.scanCornerBottomLeft]} />
+            <View style={[styles.scanCorner, styles.scanCornerBottomRight]} />
+          </View>
         </View>
         <View style={styles.footer}>
-          <Text style={styles.instructionText}>
-            Position the VIN barcode within the frame to scan
-          </Text>
+          <View style={styles.instructionCard}>
+            <Text style={styles.instructionTitle}>Scanning Tips</Text>
+            <Text style={styles.instructionText}>
+              • Ensure good lighting{'\n'}
+              • Hold steady for best results{'\n'}
+              • VIN should be 17 characters
+            </Text>
+          </View>
         </View>
       </View>
     </View>
@@ -166,86 +180,174 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingTop: 60,
-    paddingHorizontal: 20,
-    paddingBottom: 20,
-    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    position: 'absolute',
+    top: 50,
+    right: 20,
+    zIndex: 10,
   },
-  headerText: {
-    color: 'white',
-    fontSize: 18,
-    fontWeight: 'bold',
+  headerContent: {
+    flex: 1,
+  },
+  headerTitle: {
+    color: '#FFFFFF',
+    fontSize: 20,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  headerSubtitle: {
+    color: 'rgba(255, 255, 255, 0.8)',
+    fontSize: 14,
+    fontWeight: '500',
   },
   closeButton: {
-    padding: 10,
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+    borderRadius: 20,
+    width: 40,
+    height: 40,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   closeButtonText: {
-    color: 'white',
-    fontSize: 24,
-    fontWeight: 'bold',
+    color: '#FFFFFF',
+    fontSize: 20,
+    fontWeight: '600',
   },
   scanArea: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    paddingHorizontal: 40,
   },
   scanFrame: {
     width: width * 0.8,
-    height: 100,
-    borderWidth: 2,
-    borderColor: '#00ff00',
-    backgroundColor: 'transparent',
+    height: 120,
+    position: 'relative',
+  },
+  scanCorner: {
+    position: 'absolute',
+    width: 20,
+    height: 20,
+    borderColor: '#1D4185', // Using app's primary color
+    top: 0,
+    left: 0,
+    borderTopWidth: 3,
+    borderLeftWidth: 3,
+  },
+  scanCornerTopRight: {
+    top: 0,
+    right: 0,
+    left: 'auto',
+    borderTopWidth: 3,
+    borderRightWidth: 3,
+    borderLeftWidth: 0,
+  },
+  scanCornerBottomLeft: {
+    bottom: 0,
+    top: 'auto',
+    borderBottomWidth: 3,
+    borderLeftWidth: 3,
+    borderTopWidth: 0,
+  },
+  scanCornerBottomRight: {
+    bottom: 0,
+    right: 0,
+    top: 'auto',
+    left: 'auto',
+    borderBottomWidth: 3,
+    borderRightWidth: 3,
+    borderTopWidth: 0,
+    borderLeftWidth: 0,
   },
   footer: {
-    backgroundColor: 'rgba(0, 0, 0, 0.7)',
-    paddingVertical: 30,
+    paddingVertical: 24,
     paddingHorizontal: 20,
     alignItems: 'center',
   },
-  instructionText: {
-    color: 'white',
-    fontSize: 16,
-    textAlign: 'center',
+  instructionCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 20,
+    width: '100%',
+    shadowColor: '#1D4185',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 4,
   },
-  content: {
+  instructionTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#1D4185',
+    marginBottom: 8,
+  },
+  instructionText: {
+    fontSize: 14,
+    color: '#6A7283',
+    lineHeight: 20,
+  },
+  // Permission modal styles
+  permissionContent: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: 'rgba(0, 0, 0, 0.9)',
-    paddingHorizontal: 40,
+    paddingHorizontal: 20,
   },
-  message: {
-    color: 'white',
-    fontSize: 18,
+  permissionCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 24,
+    width: '100%',
+    maxWidth: 320,
+    shadowColor: '#1D4185',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 4,
+    alignItems: 'center',
+  },
+  permissionTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#1D4185',
+    marginBottom: 12,
     textAlign: 'center',
-    marginBottom: 30,
   },
-  button: {
-    backgroundColor: '#007AFF',
-    paddingHorizontal: 30,
-    paddingVertical: 15,
-    borderRadius: 8,
-    marginBottom: 15,
-  },
-  buttonText: {
-    color: 'white',
+  permissionMessage: {
     fontSize: 16,
-    fontWeight: 'bold',
+    color: '#6A7283',
+    textAlign: 'center',
+    marginBottom: 24,
+    lineHeight: 22,
   },
-  cancelButton: {
+  primaryButton: {
+    backgroundColor: '#1D4185',
+    borderRadius: 8,
+    paddingVertical: 16,
+    paddingHorizontal: 24,
+    width: '100%',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  primaryButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  secondaryButton: {
     backgroundColor: 'transparent',
-    paddingHorizontal: 30,
-    paddingVertical: 15,
-    borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#666',
+    borderColor: '#E5E5E5',
+    borderRadius: 8,
+    paddingVertical: 16,
+    paddingHorizontal: 24,
+    width: '100%',
+    alignItems: 'center',
   },
-  cancelButtonText: {
-    color: '#666',
+  secondaryButtonText: {
     fontSize: 16,
+    fontWeight: '500',
+    color: '#1D4185',
   },
 })
 
