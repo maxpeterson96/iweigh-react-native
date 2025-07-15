@@ -304,6 +304,11 @@ export class DeviceParser {
   isSignificantChange(oldDevice: IWeighDevice, newDevice: IWeighDevice): boolean {
     const WEIGHT_CHANGE_THRESHOLD = 5 // kg
 
+    // Check online/offline status change - this is critical for immediate UI updates
+    if (oldDevice.isOnline !== newDevice.isOnline) {
+      return true
+    }
+
     // Check weight broadcast status change
     if (oldDevice.weightBroadcastEnabled !== newDevice.weightBroadcastEnabled) {
       return true
