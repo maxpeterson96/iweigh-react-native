@@ -10,9 +10,11 @@ import { BleManager } from "../services/BleManager"
 import { BleConstants } from "../constants/BleConstants"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { styles } from "./styles/SensorSetupStyle"
+import { styles as settingStyles } from "./styles/SettingStyle"
 import AppModal from "../components/AppModal"
 import ModalOption from "../components/ModalOption"
 import AxleGroupCard from "../components/AxleGroupCard"
+import SettingSwitch from "../components/SettingSwitch"
 import { useLazyGetDevicePortsQuery, useLazyGetDeviceLatestConfigurationQuery } from "../store/apiSlice"
 import AuthenticationService from "../services/AuthenticationService"
 import {
@@ -212,7 +214,7 @@ const formatApiAxleGroupNameForDisplay = (apiName: string): string => {
 const AXLE_GROUP_NAMES = ["Steer", "Lift", "Pusher", "Drive", "Tag"]
 type SensorSetupScreenRouteProp = RouteProp<RootStackParamList, "SensorSetup">
 type SensorSetupScreenNavigationProp = StackNavigationProp<RootStackParamList, "SensorSetup">
-type SetupStep = "type" | "vin" | "axleGroups" | "confirm"
+type SetupStep = "type" | "vin" | "fsk" | "axleGroups" | "confirm"
 
 const SensorSetupScreen = () => {
   const navigation = useNavigation<SensorSetupScreenNavigationProp>()
@@ -224,6 +226,7 @@ const SensorSetupScreen = () => {
     vin: "",
     assetId: "",
     axleGroups: [],
+    fskEnabled: false,
   })
   const [isLoading, setIsLoading] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
@@ -266,7 +269,33 @@ const SensorSetupScreen = () => {
     if (currentStep === "axleGroups" && device && !hasLoadedDeviceData && !isLoading) {
       loadDeviceData()
     }
+    if (currentStep === "fsk" && device?.supportsFsk && !isLoading) {
+      loadFskSettings()
+    }
   }, [currentStep, device, hasLoadedDeviceData, isLoading])
+
+  // Load FSK settings from device
+  const loadFskSettings = async () => {
+    if (!device?.supportsFsk) return
+    
+    try {
+      setIsLoading(true)
+      await BleManager.connect(device.id)
+      const fskSettings = await BleManager.readFskSettings(device.id)
+      
+      if (fskSettings) {
+        setSetupData((prev) => ({
+          ...prev,
+          fskEnabled: fskSettings.fskEnabled,
+        }))
+      }
+    } catch (error) {
+      console.error("Failed to load FSK settings:", error)
+      // Continue with default FSK settings (disabled)
+    } finally {
+      setIsLoading(false)
+    }
+  }
 
   useEffect(() => {
     ;(async () => {
@@ -389,7 +418,8 @@ const SensorSetupScreen = () => {
         vin: prev.vin || details.vin || device.vin || "",
         axleGroups: existingAxleGroups,
       }))
-      setHasLoadedDeviceData(true)
+      setHasLoadedDeviceData(true
+      )
     } catch (error) {
       console.error("Failed to load device data:", error)
       setHasLoadedDeviceData(true)
@@ -399,7 +429,10 @@ const SensorSetupScreen = () => {
   }
 
   const getStepIndex = (step: SetupStep): number => {
-    const steps: SetupStep[] = ["type", "vin", "axleGroups", "confirm"]
+    // Dynamic steps based on device FSK support
+    const steps: SetupStep[] = device?.supportsFsk 
+      ? ["type", "vin", "fsk", "axleGroups", "confirm"]
+      : ["type", "vin", "axleGroups", "confirm"]
     return steps.indexOf(step)
   }
 
@@ -409,6 +442,8 @@ const SensorSetupScreen = () => {
         return !!setupData.deviceType
       case "vin":
         return setupData.vin.length > 0 && validateVIN(setupData.vin)
+      case "fsk":
+        return !isLoading // FSK step should wait for loading to complete
       case "axleGroups":
         return !isLoading && hasLoadedDeviceData
       case "confirm":
@@ -423,7 +458,9 @@ const SensorSetupScreen = () => {
   }, [currentStep])
 
   const handleContinue = () => {
-    const steps: SetupStep[] = ["type", "vin", "axleGroups", "confirm"]
+    const steps: SetupStep[] = device?.supportsFsk 
+      ? ["type", "vin", "fsk", "axleGroups", "confirm"]
+      : ["type", "vin", "axleGroups", "confirm"]
     const currentIndex = getStepIndex(currentStep)
     if (currentIndex < steps.length - 1) {
       setCurrentStep(steps[currentIndex + 1])
@@ -433,7 +470,9 @@ const SensorSetupScreen = () => {
   }
 
   const handleBack = () => {
-    const steps: SetupStep[] = ["type", "vin", "axleGroups", "confirm"]
+    const steps: SetupStep[] = device?.supportsFsk 
+      ? ["type", "vin", "fsk", "axleGroups", "confirm"]
+      : ["type", "vin", "axleGroups", "confirm"]
     const currentIndex = getStepIndex(currentStep)
     if (currentIndex > 0) {
       setCurrentStep(steps[currentIndex - 1])
@@ -490,6 +529,17 @@ const SensorSetupScreen = () => {
         BleConstants.SCALE_TYPE_UUID,
         new Uint8Array([scaleTypeValue]),
       )
+
+      // Write FSK settings if device supports FSK
+      if (device.supportsFsk && data.fskEnabled !== undefined) {
+        const fskEnabledBytes = new Uint8Array([data.fskEnabled ? 1 : 0])
+        await BleManager.writeCharacteristic(
+          device.id,
+          BleConstants.IWEIGH_SERVICE_UUID,
+          BleConstants.FSK_ENABLED_UUID,
+          fskEnabledBytes,
+        )
+      }
       // Get current axle groups configured on the device
       const deviceAxleGroups = new Set<number>()
       for (let groupNumber = 1; groupNumber <= 7; groupNumber++) {
@@ -698,7 +748,10 @@ const SensorSetupScreen = () => {
   }
 
   const renderProgressBar = () => {
-    const steps = ["Type", "VIN", "Axle Groups", "Confirm"]
+    // Dynamic steps based on device FSK support
+    const steps = device?.supportsFsk 
+      ? ["Type", "VIN", "FSK", "Axle Groups", "Confirm"]
+      : ["Type", "VIN", "Axle Groups", "Confirm"]
     const currentIndex = getStepIndex(currentStep)
     return (
       <View style={styles.progressContainer}>
@@ -708,7 +761,9 @@ const SensorSetupScreen = () => {
               style={[styles.progressCircle, index <= currentIndex && styles.progressCircleActive]}
               onPress={() => {
                 if (index < currentIndex) {
-                  const stepNames: SetupStep[] = ["type", "vin", "axleGroups", "confirm"]
+                  const stepNames: SetupStep[] = device?.supportsFsk 
+                    ? ["type", "vin", "fsk", "axleGroups", "confirm"]
+                    : ["type", "vin", "axleGroups", "confirm"]
                   setCurrentStep(stepNames[index])
                 }
               }}
@@ -843,6 +898,53 @@ const SensorSetupScreen = () => {
             autoCorrect={false}
           />
           <Text style={styles.fieldHelper}>Optional friendly name to help identify this vehicle in the app</Text>
+        </>,
+      )}
+    </ScrollView>
+  )
+
+  const renderFskStep = () => (
+    <ScrollView style={styles.stepContainer} showsVerticalScrollIndicator={false}>
+      {renderCard(
+        "FSK Settings",
+        <>
+          <Text style={styles.cardDescription}>
+            Configure FSK (Frequency Shift Keying) settings for this iWeigh device. FSK enables wireless communication between tractor and trailer units.
+          </Text>
+          {isLoading ? (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="large" color="#1D4185" />
+              <Text style={styles.loadingText}>Loading FSK settings...</Text>
+              <Text style={styles.loadingSubtext}>Reading current FSK configuration from device</Text>
+            </View>
+          ) : (
+            <>
+              <SettingSwitch
+                label="Enable FSK Communication"
+                description="Enable FSK radio communication between vehicles"
+                value={!!setupData.fskEnabled}
+                onValueChange={(value) => 
+                  setSetupData((prev: SensorSetupData) => ({ 
+                    ...prev, 
+                    fskEnabled: value 
+                  }))
+                }
+                trackColor={{ false: "#E5E5E5", true: "#41851d" }}
+                thumbColor="#FFFFFF"
+                styles={settingStyles}
+              />
+              
+              <View style={styles.infoBox}>
+                <Text style={[styles.infoBoxText, { fontWeight: '600', marginBottom: 8 }]}>About FSK Communication</Text>
+                <Text style={styles.infoBoxText}>
+                  • Enables wireless communication between tractor and trailer units{'\n'}
+                  • Allows weight data sharing across linked vehicles{'\n'}
+                  • Requires compatible iWeigh devices with FSK support{'\n'}
+                  • Can be enabled or disabled based on your setup requirements
+                </Text>
+              </View>
+            </>
+          )}
         </>,
       )}
     </ScrollView>
@@ -1093,6 +1195,14 @@ const SensorSetupScreen = () => {
               <Text style={styles.summaryValue}>{setupData.assetId}</Text>
             </View>
           )}
+          {device?.supportsFsk && (
+            <View style={styles.summarySection}>
+              <Text style={styles.summaryLabel}>FSK Communication</Text>
+              <Text style={styles.summaryValue}>
+                {setupData.fskEnabled ? "Enabled" : "Disabled"}
+              </Text>
+            </View>
+          )}
           <View style={styles.summarySection}>
             <Text style={styles.summaryLabel}>Axle Groups ({setupData.axleGroups.length})</Text>
             {setupData.axleGroups.length === 0 ? (
@@ -1139,6 +1249,8 @@ const SensorSetupScreen = () => {
         return renderTypeStep()
       case "vin":
         return renderVinStep()
+      case "fsk":
+        return renderFskStep()
       case "axleGroups":
         return renderAxleGroupsStep()
       case "confirm":
@@ -1359,5 +1471,16 @@ const SensorSetupScreen = () => {
     </View>
   )
 }
+
+/*
+ * FSK Step Implementation:
+ * - Added FSK settings step for iWeigh devices that support FSK (device.supportsFsk === true)
+ * - The FSK step appears between VIN and Axle Groups steps
+ * - Loads current FSK settings from device using BleManager.readFskSettings()
+ * - Allows users to enable/disable FSK communication
+ * - Saves FSK settings to device using BleManager.writeCharacteristic()
+ * - Updates progress bar to include FSK step dynamically
+ * - Shows FSK settings in confirmation step
+ */
 
 export default SensorSetupScreen
