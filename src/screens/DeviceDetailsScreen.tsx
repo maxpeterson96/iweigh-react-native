@@ -255,7 +255,7 @@ const DeviceDetailsScreen = () => {
               </Text>
               <Text style={styles.registrationLabel}>
                 Registration:{" "}
-                <Text style={styles.registrationValue}>{device.isConfigured ? "Registered" : "Unregistered"}</Text>
+                <Text style={styles.registrationValue}>{device.isConfigured ? "REGISTERED" : "UNREGISTERED"}</Text>
               </Text>
               {/* Only show weights if weight broadcast is enabled */}
               {device.weightBroadcastEnabled === false ? (

@@ -16,6 +16,7 @@ import ModalOption from "../components/ModalOption"
 import AxleGroupCard from "../components/AxleGroupCard"
 import SettingSwitch from "../components/SettingSwitch"
 import VinScanner from "../components/VinScanner"
+import LoadingScreen from "../components/LoadingScreen"
 import { useLazyGetDevicePortsQuery, useLazyGetDeviceLatestConfigurationQuery } from "../store/apiSlice"
 import AuthenticationService from "../services/AuthenticationService"
 import {
@@ -247,6 +248,7 @@ const SensorSetupScreen = () => {
   const [canEdit, setCanEdit] = useState(false)
   const [canRead, setCanRead] = useState(false)
   const [showVinScanner, setShowVinScanner] = useState(false)
+  const [isPreconfigLoading, setIsPreconfigLoading] = useState(false)
   const [getDevicePorts] = useLazyGetDevicePortsQuery()
   const [getDeviceLatestConfig] = useLazyGetDeviceLatestConfigurationQuery()
 
@@ -1288,6 +1290,7 @@ const SensorSetupScreen = () => {
   useEffect(() => {
     if (!device) return
     ;(async () => {
+      setIsPreconfigLoading(true)
       let finalSensorOptions = DEFAULT_SENSOR_OPTIONS
       let sensorSource: "api" | "default" = "default"
 
@@ -1454,11 +1457,29 @@ const SensorSetupScreen = () => {
           console.error("[Config] Error fetching device configuration:", err)
         }
       }
+      setIsPreconfigLoading(false)
     })()
   }, [device, getDevicePorts, getDeviceLatestConfig])
 
   if (!canRead) {
     return null
+  }
+
+  if (isPreconfigLoading) {
+    return (
+      <View style={styles.container}>
+        <View style={[styles.content, { justifyContent: 'center', alignItems: 'center' }]}>
+          <LoadingScreen
+            loadingText="Loading device configuration..."
+            subtext="Checking for existing preconfig data"
+            containerStyle={styles.loadingContainer}
+            textStyle={styles.loadingText}
+            subtextStyle={styles.loadingSubtext}
+            indicatorColor="#1D4185"
+          />
+        </View>
+      </View>
+    )
   }
 
   return (
