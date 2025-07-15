@@ -5,12 +5,12 @@ import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/nativ
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
 import { BleConstants } from "../constants/BleConstants"
-import type { IWeighDevice, DeviceDetails } from "../types/Device"
+import { IWeighDevice, DeviceDetails } from "../types/Device"
+import { SensorInfo } from "../types/ScreenInterfaces"
 import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
 import type { RouteProp } from "@react-navigation/native"
 import { styles } from "./styles/SystemInfoStyle"
-import AppModal from "../components/AppModal"
 import ModalActions from "../components/ModalActions"
 import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
@@ -21,13 +21,6 @@ type SystemInfoScreenRouteProp = RouteProp<RootStackParamList, "SystemInfo">
 type SystemInfoNavigationProp = StackNavigationProp<RootStackParamList, "SystemInfo">
 
 type ConnectionState = "disconnected" | "connecting" | "connected" | "failed"
-
-interface SensorInfo {
-  groupNumber: number
-  name: string
-  sensors: string[]
-  sensorBitfield: number
-}
 
 const { width: screenWidth } = Dimensions.get("window")
 const isSmallScreen = screenWidth < 600
@@ -45,7 +38,6 @@ const SystemInfoScreen = () => {
   const [connectionProgress, setConnectionProgress] = useState<string>("")
   const [sensorInfo, setSensorInfo] = useState<SensorInfo[]>([])
   const [isLoading, setIsLoading] = useState(true)
-  const [showFactoryResetModal, setShowFactoryResetModal] = useState(false)
   const [isResetting, setIsResetting] = useState(false)
 
   // Register/unregister for BLE device updates on focus
@@ -234,8 +226,6 @@ const SystemInfoScreen = () => {
         },
       )
 
-      setShowFactoryResetModal(false)
-
       // Clear device manager cache so changes are reflected immediately
       BleManager.clearDevices()
 
@@ -264,6 +254,21 @@ const SystemInfoScreen = () => {
     }
   }
 
+  const handleFinalFactoryResetConfirmation = () => {
+    Alert.alert(
+      "Final Confirmation",
+      `You are about to perform a factory reset on:\n${device.name} (S/N: ${device.serialNumber})\n\nThis will permanently erase ALL data and cannot be undone.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Reset Device",
+          style: "destructive",
+          onPress: handleFactoryReset,
+        },
+      ]
+    )
+  }
+
   const confirmFactoryReset = () => {
     Alert.alert(
       "Confirm Factory Reset",
@@ -273,7 +278,7 @@ const SystemInfoScreen = () => {
         {
           text: "Reset Device",
           style: "destructive",
-          onPress: () => setShowFactoryResetModal(true),
+          onPress: () => handleFinalFactoryResetConfirmation(),
         },
       ],
     )
@@ -418,36 +423,6 @@ const SystemInfoScreen = () => {
           </View>
         )}
       </ScrollView>
-
-      <AppModal
-        visible={showFactoryResetModal}
-        onRequestClose={() => setShowFactoryResetModal(false)}
-        overlayStyle={styles.modalOverlay}
-        contentStyle={styles.modalContent}
-      >
-        <View style={styles.modalHeader}>
-          <Text style={styles.modalTitle}>⚠️ Final Confirmation</Text>
-        </View>
-        <View style={styles.modalBody}>
-          <Text style={styles.modalText}>You are about to perform a factory reset on:</Text>
-          <Text style={styles.modalDeviceInfo}>
-            {device.name} (S/N: {device.serialNumber})
-          </Text>
-          <Text style={styles.modalWarning}>This will permanently erase ALL data and cannot be undone.</Text>
-        </View>
-        <ModalActions
-          cancelText="Cancel"
-          confirmText="Reset Device"
-          onCancel={() => setShowFactoryResetModal(false)}
-          onConfirm={handleFactoryReset}
-          isConfirming={isResetting}
-          cancelButtonStyle={styles.modalCancelButton}
-          confirmButtonStyle={[styles.modalConfirmButton, isResetting && styles.modalConfirmButtonDisabled]}
-          cancelButtonTextStyle={styles.modalCancelButtonText}
-          confirmButtonTextStyle={styles.modalConfirmButtonText}
-          disabled={isResetting}
-        />
-      </AppModal>
     </View>
   )
 }

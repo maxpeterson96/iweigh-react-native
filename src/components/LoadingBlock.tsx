@@ -1,14 +1,6 @@
 import React from "react"
 import { View, Text, ActivityIndicator } from "react-native"
-
-interface LoadingBlockProps {
-  loadingText: string
-  subtext?: string
-  containerStyle?: any
-  textStyle?: any
-  subtextStyle?: any
-  indicatorColor?: string
-}
+import { LoadingBlockProps } from "../types/ComponentInterfaces"
 
 const LoadingBlock: React.FC<LoadingBlockProps> = ({
   loadingText,

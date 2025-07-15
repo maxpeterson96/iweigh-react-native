@@ -1,14 +1,6 @@
 import React from "react"
 import { View, Text, TouchableOpacity } from "react-native"
-
-interface SettingSelectProps {
-  label: string
-  description?: string
-  value: string
-  onPress: () => void
-  displayValue: string
-  styles: any
-}
+import { SettingSelectProps } from "../types/ComponentInterfaces"
 
 const SettingSelect: React.FC<SettingSelectProps> = ({
   label,

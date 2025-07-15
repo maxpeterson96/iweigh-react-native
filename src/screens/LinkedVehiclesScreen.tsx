@@ -14,6 +14,7 @@ import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/nativ
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
 import AuthenticationService from "../services/AuthenticationService"
+import { LinkedVehicle, ConnectionState } from "../types/ScreenInterfaces"
 import type { IWeighDevice } from "../types/Device"
 import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
@@ -26,15 +27,6 @@ import NearbyTrailerCard from "../components/NearbyTrailerCard"
 
 type LinkedVehiclesScreenRouteProp = RouteProp<RootStackParamList, "LinkedVehicles">
 type LinkedVehiclesNavigationProp = StackNavigationProp<RootStackParamList, "LinkedVehicles">
-
-type ConnectionState = "disconnected" | "connecting" | "connected" | "failed"
-
-interface LinkedVehicle {
-  serialNumber: string
-  slot: number
-  isConnected: boolean
-  device?: IWeighDevice
-}
 
 const LinkedVehiclesScreen = () => {
   const route = useRoute<LinkedVehiclesScreenRouteProp>()

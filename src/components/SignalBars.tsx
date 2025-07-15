@@ -1,10 +1,6 @@
 import React from "react"
-import { View, Text, TouchableOpacity } from "react-native"
-
-interface SignalBarsProps {
-  bars: boolean[]
-  color: string
-}
+import { View } from "react-native"
+import { SignalBarsProps } from "../types/ComponentInterfaces"
 
 const SignalBars: React.FC<SignalBarsProps> = ({ bars, color }) => (
   <View style={{ flexDirection: "row", alignItems: "flex-end", marginRight: 8 }}>

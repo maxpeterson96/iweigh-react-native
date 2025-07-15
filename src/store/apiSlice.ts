@@ -63,24 +63,12 @@ const baseQuery = fetchBaseQuery({
   baseUrl: BASE_URL,
   prepareHeaders: async (headers) => {
     try {
-      // Check if token is expired before each request
-      const expired = await AuthenticationService.isTokenExpired()
-      if (expired) {
-        if (!isRefreshing) {
-          isRefreshing = true
-          const user = await AuthenticationService.getUser()
-          if (user) {
-            refreshPromise = AuthenticationService.refreshToken(user.username)
-            await refreshPromise
-          }
-          isRefreshing = false
-        } else if (refreshPromise) {
-          await refreshPromise
+      const authState = await AuthenticationService.tryAutoLogin()
+      if (authState === 'authenticated') {
+        const authData = await AuthenticationService.getStoredAuthData()
+        if (authData?.access_token) {
+          headers.set('Authorization', `Bearer ${authData.access_token}`)
         }
-      }
-      const authData = await AuthenticationService.getStoredAuthData()
-      if (authData?.access_token) {
-        headers.set('Authorization', `Bearer ${authData.access_token}`)
       }
     } catch (error) {
       console.log("Failed to get or refresh auth token for API request:", error)
@@ -100,30 +88,15 @@ const baseQueryWithReauth: BaseQueryFn<
   if (result.error && result.error.status === 401) {
     try {
       const authData = await AuthenticationService.getStoredAuthData()
-      if (authData?.refresh_token && authData?.username) {
-        // Try to refresh the token
-        const refreshResult = await baseQuery(
-          {
-            url: 'login/refresh',
-            method: 'POST',
-            body: {
-              refresh_token: authData.refresh_token,
-              username: authData.username
-            }
-          },
-          api,
-          extraOptions
-        )
-
-        if (refreshResult.data) {
-          await AuthenticationService.saveAuthData(refreshResult.data as AuthResponse)
-          // Retry the original query
-          result = await baseQuery(args, api, extraOptions)
-        }
+      if (authData?.username) {
+        await AuthenticationService.refreshToken(authData.username)
+        // Retry the original query with new token
+        result = await baseQuery(args, api, extraOptions)
       }
     } catch (refreshError) {
-      console.log("Token refresh failed:", refreshError)
-      // Could trigger logout here if needed
+      console.error("Token refresh failed:", refreshError)
+      // Sign out user on refresh failure
+      await AuthenticationService.signOut()
     }
   }
 
@@ -158,6 +131,12 @@ export const apiSlice = createApi({
     getDevicePorts: builder.query<ApiPortsResponse, string>({
       query: (serialNumber) => `iweigh/device/${serialNumber}/ports`,
     }),
+    getDeviceLatestConfiguration: builder.query<any, string>({
+      query: (deviceId) => ({
+        url: `iweigh/device/${deviceId}/configuration/latest`,
+        method: 'GET',
+      }),
+    }),
   }),
 })
 
@@ -167,4 +146,6 @@ export const {
   useSignUpMutation,
   useGetDevicePortsQuery,
   useLazyGetDevicePortsQuery,
+  useGetDeviceLatestConfigurationQuery,
+  useLazyGetDeviceLatestConfigurationQuery,
 } = apiSlice

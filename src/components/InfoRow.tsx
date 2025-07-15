@@ -1,13 +1,6 @@
 import React from "react"
 import { View, Text } from "react-native"
-
-interface InfoRowProps {
-  label: string
-  value: string | number | React.ReactNode
-  rowStyle?: any
-  labelStyle?: any
-  valueStyle?: any
-}
+import { InfoRowProps } from "../types/ComponentInterfaces"
 
 const InfoRow: React.FC<InfoRowProps> = ({ label, value, rowStyle, labelStyle, valueStyle }) => (
   <View style={rowStyle}>

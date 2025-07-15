@@ -1,12 +1,6 @@
 import React from "react"
 import { View, Text } from "react-native"
-
-interface AxleWeightItemProps {
-  name: string
-  value: string
-  valueColor?: string
-  styles: any
-}
+import { AxleWeightItemProps } from "../types/ComponentInterfaces"
 
 const AxleWeightItem: React.FC<AxleWeightItemProps> = ({ name, value, valueColor, styles }) => (
   <View style={styles.axleWeightItem}>
