@@ -1,5 +1,3 @@
-"use client"
-
 import React, { useLayoutEffect } from "react"
 import { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import {
@@ -16,11 +14,14 @@ import {
 } from "react-native"
 import { useNavigation, useFocusEffect } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
+import type { CompositeNavigationProp } from "@react-navigation/native"
 import type { StackNavigationProp } from "@react-navigation/stack"
+import type { BottomTabNavigationProp } from "@react-navigation/bottom-tabs"
 import { BleManager } from "../services/BleManager"
 import { FavoriteManager } from "../services/FavoriteManager"
 import type { IWeighDevice } from "../types/Device"
 import type { RootStackParamList } from "../../App"
+import type { HomeTabParamList } from "./HomeScreen"
 import { styles } from "./styles/ScanStyle"
 import BottomSheetModal from "../components/BottomSheetModal"
 import FilterOption from "../components/FilterOption"
@@ -30,7 +31,12 @@ import AuthenticationService from "../services/AuthenticationService"
 
 // ScanScreen: Main screen for scanning and monitoring BLE devices
 // Imports and setup
-type ScanScreenNavigationProp = StackNavigationProp<RootStackParamList, "Scan">
+type ScanTabNavigationProp = BottomTabNavigationProp<HomeTabParamList, "ScanTab">
+type RootNavigationProp = StackNavigationProp<RootStackParamList>
+type ScanScreenNavigationProp = CompositeNavigationProp<
+  ScanTabNavigationProp,
+  RootNavigationProp
+>
 
 const { width: screenWidth } = Dimensions.get("window")
 const isSmallScreen = screenWidth < 600

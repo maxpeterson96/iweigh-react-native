@@ -3,7 +3,7 @@ import { StatusBar, Text } from "react-native"
 import { NavigationContainer } from "@react-navigation/native"
 import { createStackNavigator } from "@react-navigation/stack"
 import { SafeAreaProvider } from "react-native-safe-area-context"
-import ScanScreen from "./src/screens/ScanScreen"
+import HomeScreen from "./src/screens/HomeScreen"
 import DeviceDetailsScreen from "./src/screens/DeviceDetailsScreen"
 import SensorSetupScreen from "./src/screens/SensorSetupScreen"
 import CalibrationScreen from "./src/screens/CalibrationScreen"
@@ -20,7 +20,7 @@ import { store } from "./src/store/store"
 export type RootStackParamList = {
   SignIn: undefined
   SignUp: undefined
-  Scan: undefined
+  Home: undefined
   DeviceDetails: { device: IWeighDevice }
   SensorSetup: { device?: IWeighDevice }
   Calibration: { device: IWeighDevice }
@@ -38,7 +38,7 @@ const App = () => {
       <NavigationContainer>
         <StatusBar barStyle="light-content" backgroundColor="#1D4185" />
         <Stack.Navigator
-          initialRouteName="Scan"
+          initialRouteName="Home"
           screenOptions={{
             headerStyle: {
               backgroundColor: "#1D4185", // primary blue
@@ -73,15 +73,10 @@ const App = () => {
             }}
           />
           <Stack.Screen
-            name="Scan"
-            component={ScanScreen}
+            name="Home"
+            component={HomeScreen}
             options={{
-              title: "Devices",
-              headerTitleStyle: {
-                fontWeight: "600",
-                fontSize: 18,
-                color: "#FFFFFF",
-              },
+              headerShown: false,
             }}
           />
           <Stack.Screen
