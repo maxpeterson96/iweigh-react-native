@@ -108,8 +108,8 @@ const HomeScreen = () => {
         name="PreconfigTab"
         component={PreconfigScreen}
         options={{
-          tabBarLabel: "Preconfig",
-          headerTitle: "Preconfig",
+          tabBarLabel: "Pre-configurations",
+          headerTitle: "Pre-configurations",
         }}
       />
       <Tab.Screen
