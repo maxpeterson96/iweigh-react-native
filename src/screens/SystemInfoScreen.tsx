@@ -5,6 +5,7 @@ import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/nativ
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
 import { BleConstants } from "../constants/BleConstants"
+import { FavoriteManager } from "../services/FavoriteManager"
 import { IWeighDevice, DeviceDetails } from "../types/Device"
 import { SensorInfo } from "../types/ScreenInterfaces"
 import type { RootStackParamList } from "../../App"
@@ -226,8 +227,23 @@ const SystemInfoScreen = () => {
         },
       )
 
-      // Clear device manager cache so changes are reflected immediately
-      BleManager.clearDevices()
+      console.log(`Starting factory reset for device: ${device.name} (${device.id})`)
+
+      // Clear device-specific cache so changes are reflected immediately
+      // This ensures any cached device data is removed since the device will be reset
+      BleManager.clearDeviceFromCache(device.id)
+      console.log(`Cleared cache for device: ${device.name}`)
+
+      // Cancel any ongoing operations for this device
+      BleManager.cancelDeviceOperations(device.id)
+      console.log(`Cancelled ongoing operations for device: ${device.name}`)
+
+      // Remove this device from favorites since it will lose all configuration
+      // After factory reset, the device returns to default state and cached settings are invalid
+      if (FavoriteManager.isFavorite(device.id)) {
+        await FavoriteManager.removeFavorite(device.id)
+        console.log(`Removed device ${device.name} from favorites after factory reset`)
+      }
 
       Alert.alert(
         "Factory Reset Initiated",
@@ -291,6 +307,19 @@ const SystemInfoScreen = () => {
       <LoadingScreen
         loadingText="Loading system information..."
         subtext={connectionProgress}
+        containerStyle={styles.loadingContainer}
+        textStyle={styles.loadingText}
+        subtextStyle={styles.loadingSubtext}
+        indicatorColor="#1D4185"
+      />
+    )
+  }
+
+  if (isResetting) {
+    return (
+      <LoadingScreen
+        loadingText="Performing factory reset..."
+        subtext="This may take a few moments. Please do not disconnect the device."
         containerStyle={styles.loadingContainer}
         textStyle={styles.loadingText}
         subtextStyle={styles.loadingSubtext}

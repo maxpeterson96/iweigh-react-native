@@ -79,7 +79,9 @@ export class DeviceParser {
           friendlyName: advertisementData.friendlyName,
           vin: advertisementData.vin,
           axleGroups: advertisementData.axleGroups,
-          scaleType: advertisementData.scaleType || "iWeigh",
+          scaleType: advertisementData.isConfigured 
+            ? (advertisementData.scaleType || "iWeigh")
+            : (advertisementData.deviceType || "iWeigh"),
           isFskEnabled: advertisementData.isFskEnabled,
           fskCurrentlyConnected: advertisementData.fskCurrentlyConnected,
           trailerConnected: advertisementData.trailerConnected,
@@ -241,6 +243,17 @@ export class DeviceParser {
 
     // Always update configuration status
     result.isConfigured = newDevice.isConfigured
+
+    // Update scaleType based on configuration status
+    if (newDevice.isConfigured) {
+      // If device is configured, use the scaleType from advertisement data (truck, trailer, tractor)
+      if (newDevice.scaleType && newDevice.scaleType.trim()) {
+        result.scaleType = newDevice.scaleType.trim()
+      }
+    } else {
+      // If device is not configured, reset scaleType to deviceType (iWeigh, QuickWeigh)
+      result.scaleType = result.deviceType || "iWeigh"
+    }
 
     // Always update weight broadcast status
     if (newDevice.weightBroadcastEnabled !== undefined) {

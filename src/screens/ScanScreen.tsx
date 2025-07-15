@@ -836,10 +836,10 @@ const ScanScreen = (props: any) => {
 
       // Compose ribbon text
       const ribbon = showFskRibbon
-        ? `iWeigh® FSK ${scaleType.toUpperCase() || ""}`
+        ? `iWeigh® FSK ${normalizedDevice.isConfigured ? scaleType.toUpperCase() : ""}`
         : normalizedDevice.deviceType === "QuickWeigh"
         ? `QuickWeigh®`
-        : `iWeigh® ${scaleType.toUpperCase() || ""}`
+        : `iWeigh®${normalizedDevice.isConfigured ? ` ${scaleType.toUpperCase()}` : ""}`
 
       return (
         <DeviceCard

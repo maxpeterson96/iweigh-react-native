@@ -249,7 +249,9 @@ const DeviceDetailsScreen = () => {
                 Device: <Text style={styles.deviceValue}>{displayName}</Text>
               </Text>
               <Text style={styles.assetTypeLabel}>
-                Asset Type: <Text style={styles.assetTypeValue}>{device.scaleType.toUpperCase()}</Text>
+                Asset Type: <Text style={styles.assetTypeValue}>
+                  {device.isConfigured ? device.scaleType.toUpperCase() : "UNCONFIGURED"}
+                </Text>
               </Text>
               <Text style={styles.registrationLabel}>
                 Registration:{" "}

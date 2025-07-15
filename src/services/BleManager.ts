@@ -52,6 +52,10 @@ class BleManagerService {
     this.dataManager.clearDevices()
   }
 
+  clearDeviceFromCache(deviceId: string): void {
+    this.dataManager.clearDeviceFromCache(deviceId)
+  }
+
   async refreshDevices(): Promise<void> {
     console.log("Refreshing devices - forcing UI update with current device data")
     this.dataManager.updateDeviceOnlineStatus()

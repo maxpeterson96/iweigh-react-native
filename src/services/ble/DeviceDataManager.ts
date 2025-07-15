@@ -158,12 +158,14 @@ export class DeviceDataManager {
   }
 
   clearDevices(): void {
-    console.log("Clearing all discovered devices")
+    console.log("Clearing all discovered devices and related cache")
     this.discoveredDevices.clear()
     this.deviceLastSeen.clear()
     this.deviceStableData.clear()
+    this.deviceStabilityCache.clear()
     this.lastUIUpdate.clear()
     this.pendingUpdates.clear()
+    this.clearPendingUpdates() // Also clear any throttled update timers
   }
 
   // Callback management
@@ -321,9 +323,11 @@ export class DeviceDataManager {
             ? device.serialNumber.trim()
             : existingStable.serialNumber || deviceId.slice(-8).toUpperCase(),
         scaleType:
-          device.scaleType?.trim() && device.scaleType.trim() !== ""
+          device.isConfigured && device.scaleType?.trim() && device.scaleType.trim() !== ""
             ? device.scaleType.trim()
-            : existingStable.scaleType || "iWeigh",
+            : device.isConfigured
+            ? (existingStable.scaleType || "iWeigh")
+            : (device.deviceType || existingStable.deviceType || "iWeigh"),
         rssi: typeof device.rssi === "number" && !isNaN(device.rssi) ? device.rssi : existingStable.rssi || -100,
         isOnline: device.isOnline !== false,
         lastSeen: timestamp,
@@ -344,7 +348,9 @@ export class DeviceDataManager {
           device.serialNumber?.trim() && device.serialNumber.trim() !== "" && device.serialNumber !== "Unknown"
             ? device.serialNumber.trim()
             : deviceId.slice(-8).toUpperCase(),
-        scaleType: device.scaleType?.trim() || "iWeigh",
+        scaleType: device.isConfigured 
+          ? (device.scaleType?.trim() || "iWeigh")
+          : (device.deviceType || "iWeigh"),
         rssi: typeof device.rssi === "number" && !isNaN(device.rssi) ? device.rssi : -100,
         isOnline: device.isOnline !== false,
         lastSeen: timestamp,
@@ -376,5 +382,16 @@ export class DeviceDataManager {
     for (const deviceId of expiredDevices) {
       this.deviceStabilityCache.delete(deviceId)
     }
+  }
+
+  clearDeviceFromCache(deviceId: string): void {
+    console.log(`Clearing cache for device: ${deviceId}`)
+    this.discoveredDevices.delete(deviceId)
+    this.deviceLastSeen.delete(deviceId)
+    this.deviceStableData.delete(deviceId)
+    this.deviceStabilityCache.delete(deviceId)
+    this.lastUIUpdate.delete(deviceId)
+    this.pendingUpdates.delete(deviceId)
+    this.unregisterDeviceUpdateCallback(deviceId)
   }
 }
