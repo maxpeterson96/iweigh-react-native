@@ -240,6 +240,7 @@ const SensorSetupScreen = () => {
   const [selectedAxleName, setSelectedAxleName] = useState<string>("")
   const [selectedSensors, setSelectedSensors] = useState<SensorType[]>([])
   const [hasLoadedDeviceData, setHasLoadedDeviceData] = useState(false)
+  const [hasLoadedFskData, setHasLoadedFskData] = useState(false)
   const [showNumberDropdown, setShowNumberDropdown] = useState(false)
   const [showNameDropdown, setShowNameDropdown] = useState(false)
   const [showSensorDropdown, setShowSensorDropdown] = useState(false)
@@ -260,6 +261,8 @@ const SensorSetupScreen = () => {
         assetId: device.friendlyName || device.name || "",
         vin: device.vin || "",
       }))
+      // Reset loading flags when device changes
+      setHasLoadedFskData(false)
     }
     return () => {
       if (device?.id) {
@@ -273,10 +276,10 @@ const SensorSetupScreen = () => {
     if (currentStep === "axleGroups" && device && !hasLoadedDeviceData && !isLoading) {
       loadDeviceData()
     }
-    if (currentStep === "fsk" && device?.supportsFsk && !isLoading) {
+    if (currentStep === "fsk" && device?.supportsFsk && !hasLoadedFskData && !isLoading) {
       loadFskSettings()
     }
-  }, [currentStep, device, hasLoadedDeviceData, isLoading])
+  }, [currentStep, device, hasLoadedDeviceData, hasLoadedFskData])
 
   // Load FSK settings from device
   const loadFskSettings = async () => {
@@ -293,9 +296,11 @@ const SensorSetupScreen = () => {
           fskEnabled: fskSettings.fskEnabled,
         }))
       }
+      setHasLoadedFskData(true)
     } catch (error) {
       console.error("Failed to load FSK settings:", error)
       // Continue with default FSK settings (disabled)
+      setHasLoadedFskData(true)
     } finally {
       setIsLoading(false)
     }
@@ -951,16 +956,6 @@ const SensorSetupScreen = () => {
                 thumbColor="#FFFFFF"
                 styles={settingStyles}
               />
-              
-              <View style={styles.infoBox}>
-                <Text style={[styles.infoBoxText, { fontWeight: '600', marginBottom: 8 }]}>About FSK Communication</Text>
-                <Text style={styles.infoBoxText}>
-                  • Enables wireless communication between tractor and trailer units{'\n'}
-                  • Allows weight data sharing across linked vehicles{'\n'}
-                  • Requires compatible iWeigh devices with FSK support{'\n'}
-                  • Can be enabled or disabled based on your setup requirements
-                </Text>
-              </View>
             </>
           )}
         </>,
