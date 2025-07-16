@@ -12,7 +12,7 @@ export class DeviceDataManager {
 
   private readonly DEVICE_CLEANUP_INTERVAL = 120000 // Remove devices not seen for 2 minutes (reduced from 5)
   private readonly DEVICE_OFFLINE_THRESHOLD = 15000 // Mark device offline after 15 seconds (reduced from 30)
-  private readonly UI_UPDATE_THROTTLE = 500 // Update UI every 500ms max (reduced from 1000ms)
+  private readonly UI_UPDATE_THROTTLE = 100 // Update UI every 100ms max for real-time updates
 
   getDiscoveredDevices(): IWeighDevice[] {
     return Array.from(this.discoveredDevices.values())
@@ -230,10 +230,7 @@ export class DeviceDataManager {
       !device.id ||
       !device.name ||
       device.name.trim() === "" ||
-      device.name === "Unknown Device" ||
-      !device.serialNumber ||
-      device.serialNumber === "Unknown" ||
-      device.serialNumber.trim() === ""
+      device.name === "Unknown Device"
 
     if (hasInsufficientData && (existingStable || existingDevice)) {
       console.log(`Device ${deviceId} has insufficient data, preserving existing stable data`)
@@ -243,23 +240,28 @@ export class DeviceDataManager {
         ...baseDevice,
         // Only update fields that have valid new data
         rssi: typeof device.rssi === "number" && !isNaN(device.rssi) ? device.rssi : baseDevice.rssi || -100,
-        isOnline: device.isOnline !== false,
+        isOnline: device.isOnline !== false, // Always trust the online status from the broadcast
         lastSeen: timestamp,
-        // Preserve weights if new device has valid weight data
+        // Always update weights if new device has any weight data (including 0)
         gvw: typeof device.gvw === "number" && !isNaN(device.gvw) ? device.gvw : baseDevice.gvw || 0,
         gcw: typeof device.gcw === "number" && !isNaN(device.gcw) ? device.gcw : baseDevice.gcw,
-        // Preserve configuration and broadcast status
+        // Preserve configuration and broadcast status, but update if new data available
         isConfigured: device.isConfigured ?? baseDevice.isConfigured ?? false,
         weightBroadcastEnabled: device.weightBroadcastEnabled ?? baseDevice.weightBroadcastEnabled,
-        // Preserve FSK data
+        // Preserve FSK data but update if new data available
         isFskEnabled: device.isFskEnabled ?? baseDevice.isFskEnabled,
         fskCurrentlyConnected: device.fskCurrentlyConnected ?? baseDevice.fskCurrentlyConnected,
         trailerConnected: device.trailerConnected ?? baseDevice.trailerConnected,
-        // Preserve axle groups if new device has valid axle data
+        // Always use new axle groups if available, otherwise preserve existing
         axleGroups:
           Array.isArray(device.axleGroups) && device.axleGroups.length > 0
             ? device.axleGroups
             : baseDevice.axleGroups || [],
+        // Use new serial number if it's valid, otherwise preserve existing
+        serialNumber: 
+          device.serialNumber && device.serialNumber !== "Unknown" && device.serialNumber.trim() !== ""
+            ? device.serialNumber
+            : baseDevice.serialNumber || deviceId.slice(-8).toUpperCase(),
       }
 
       this.discoveredDevices.set(deviceId, preservedDevice)

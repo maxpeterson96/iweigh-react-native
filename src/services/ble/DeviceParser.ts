@@ -302,7 +302,7 @@ export class DeviceParser {
   }
 
   isSignificantChange(oldDevice: IWeighDevice, newDevice: IWeighDevice): boolean {
-    const WEIGHT_CHANGE_THRESHOLD = 5 // kg
+    const WEIGHT_CHANGE_THRESHOLD = 1 // kg - Reduced for real-time updates
 
     // Check online/offline status change - this is critical for immediate UI updates
     if (oldDevice.isOnline !== newDevice.isOnline) {
@@ -339,14 +339,35 @@ export class DeviceParser {
       return true
     }
 
-    // Check GVW change
-    if (Math.abs(oldDevice.gvw - newDevice.gvw) >= WEIGHT_CHANGE_THRESHOLD) {
+    // Check configuration status change
+    if (oldDevice.isConfigured !== newDevice.isConfigured) {
       return true
     }
 
-    // Check GCW change
-    if (oldDevice.gcw && newDevice.gcw && Math.abs(oldDevice.gcw - newDevice.gcw) >= WEIGHT_CHANGE_THRESHOLD) {
+    // Always update for any weight change for real-time monitoring
+    if (oldDevice.gvw !== newDevice.gvw) {
       return true
+    }
+
+    // Check GCW change - any change should trigger update
+    if (oldDevice.gcw !== newDevice.gcw) {
+      return true
+    }
+
+    // Check axle group changes
+    if (oldDevice.axleGroups?.length !== newDevice.axleGroups?.length) {
+      return true
+    }
+
+    // Check for axle weight changes
+    if (oldDevice.axleGroups && newDevice.axleGroups && oldDevice.axleGroups.length > 0) {
+      for (let i = 0; i < Math.min(oldDevice.axleGroups.length, newDevice.axleGroups.length); i++) {
+        const oldAxle = oldDevice.axleGroups[i]
+        const newAxle = newDevice.axleGroups[i]
+        if (oldAxle?.weight !== newAxle?.weight) {
+          return true
+        }
+      }
     }
 
     // Check axle group weight changes

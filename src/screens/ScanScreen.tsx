@@ -96,9 +96,8 @@ const ScanScreen = (props: any) => {
   const [isRestarting, setIsRestarting] = useState(false)
   const [signedIn, setSignedIn] = useState<boolean>(false)
 
-  // Refs for stable sorting
+  // Refs for stable sorting - simplified
   const lastSortOrderRef = useRef<string[]>([])
-  const deviceOrderStabilityRef = useRef<Map<string, number>>(new Map())
   const lastStatusUpdateRef = useRef<number>(0)
 
   // Enhanced monitoring stability
@@ -145,9 +144,8 @@ const ScanScreen = (props: any) => {
     return false;
   };
 
-  // Throttle device list updates to reduce flickering from minor RSSI changes
+  // Throttle device list updates to reduce flickering
   const lastVisualUpdateRef = useRef<number>(0);
-  const lastRssiMapRef = useRef<Map<string, number>>(new Map());
 
   const handleRealTimeUpdates = useCallback(
     (updatedDevices: IWeighDevice[]) => {
@@ -156,51 +154,35 @@ const ScanScreen = (props: any) => {
       }
 
       updateDebounceRef.current = setTimeout(() => {
-        // Only consider devices changed if RSSI changes by at least 20 dBm
-        const prevRssiMap = lastRssiMapRef.current;
-        let significantChange = false;
+        // Filter out devices with invalid data, but be less strict about incomplete devices coming back online
         const validDevices = updatedDevices.filter((device) => {
           if (!device?.id) return false;
+          
+          // During restart, be more strict about device validation
           if (isRestarting) {
             if (!device.name || device.name.trim() === "" || !device.serialNumber || device.serialNumber === "Unknown" || device.serialNumber.trim() === "") {
               return false;
             }
           }
-          // Check for significant RSSI change
-          const prevRssi = prevRssiMap.get(device.id);
-          if (typeof prevRssi === 'number' && typeof device.rssi === 'number') {
-            if (Math.abs(device.rssi - prevRssi) >= 20) {
-              significantChange = true;
-            }
-          } else {
-            significantChange = true; // New device or missing RSSI
-          }
+          
           return true;
         });
 
-        // Update RSSI map for next comparison
-        validDevices.forEach((device) => {
-          if (typeof device.rssi === 'number') {
-            prevRssiMap.set(device.id, device.rssi);
+        // Always update devices for real-time weight monitoring - no RSSI throttling
+        setDevices((prevDevices) => {
+          // Check if there are any actual changes to avoid unnecessary renders
+          if (deepEqual(prevDevices, validDevices)) {
+            return prevDevices;
           }
+          return validDevices;
         });
-
-        // Real-time visual updates: update immediately if there is a significant change
-        const now = Date.now();
-        if (significantChange) {
-          setDevices((prevDevices) => {
-            if (deepEqual(prevDevices, validDevices)) {
-              return prevDevices;
-            }
-            return validDevices;
-          });
-          lastVisualUpdateRef.current = now;
-        }
+        
         setLastUpdateTime(new Date());
 
         // Update status occasionally to avoid UI noise
+        const now = Date.now();
         const lastStatusUpdate = lastStatusUpdateRef.current || 0;
-        if (now - lastStatusUpdate > 5000) {
+        if (now - lastStatusUpdate > 3000) { // Reduced from 5000ms for more responsive status
           if (validDevices.length === 0) {
             setScanStatus("No devices found - monitoring continues");
           } else {
@@ -214,7 +196,7 @@ const ScanScreen = (props: any) => {
           }
           lastStatusUpdateRef.current = now;
         }
-      }, 200);
+      }, 50); // Reduced debounce for faster real-time updates
     },
     [isRestarting],
   )
@@ -222,28 +204,18 @@ const ScanScreen = (props: any) => {
   // Register/unregister for BLE updates when screen is focused
   useFocusEffect(
     useCallback(() => {
+      // Clear any cached data to ensure fresh real-time updates
+      BleManager.clearDevices()
+      
       // Register for continuous real-time updates
       BleManager.registerGlobalUpdateCallback(handleRealTimeUpdates)
 
       // Check if monitoring is active
       setIsMonitoring(BleManager.getMonitoringStatus())
 
-      // Load current devices immediately
-      const currentDevices = BleManager.getDiscoveredDevices()
-      if (currentDevices.length > 0) {
-        const validDevices = currentDevices.filter((device) => device?.id)
-        setDevices(validDevices)
-        const onlineDevices = validDevices.filter((d) => d.isOnline !== false).length
-        const offlineDevices = validDevices.length - onlineDevices
-
-        if (offlineDevices > 0) {
-          setScanStatus(
-            `Monitoring ${onlineDevices} online, ${offlineDevices} offline device${validDevices.length === 1 ? "" : "s"}`,
-          )
-        } else {
-          setScanStatus(`Monitoring ${validDevices.length} device${validDevices.length === 1 ? "" : "s"}`)
-        }
-      }
+      // Start with empty device list and wait for real-time updates
+      setDevices([])
+      setScanStatus("Starting real-time monitoring...")
 
       return () => {
         BleManager.unregisterGlobalUpdateCallback(handleRealTimeUpdates)
@@ -414,45 +386,18 @@ const ScanScreen = (props: any) => {
     }
 
     try {
+      // Clear all cached device data
+      BleManager.clearDevices()
       setDevices([])
 
+      // Restart monitoring to get fresh data
       await BleManager.restartMonitoring()
       setIsMonitoring(true)
+      setScanStatus("Fresh scan started - waiting for real-time updates...")
 
-      await new Promise((resolve) => setTimeout(resolve, 1500))
-
-      const freshDevices = BleManager.getDiscoveredDevices()
-      const validDevices = freshDevices.filter((device) => {
-        // Be extra strict during restart
-        return (
-          device?.id &&
-          device.name &&
-          device.name.trim() !== "" &&
-          device.serialNumber &&
-          device.serialNumber !== "Unknown" &&
-          device.serialNumber.trim() !== ""
-        )
-      })
-
-      setDevices(validDevices)
+      // Don't fetch cached devices - wait for real-time updates
       setLastUpdateTime(new Date())
-
-      if (validDevices.length === 0) {
-        setScanStatus("Fresh scan started - monitoring for devices...")
-      } else {
-        const onlineDevices = validDevices.filter((d) => d.isOnline !== false).length
-        const offlineDevices = validDevices.length - onlineDevices
-
-        if (offlineDevices > 0) {
-          setScanStatus(
-            `Fresh scan complete - monitoring ${onlineDevices} online, ${offlineDevices} offline device${validDevices.length === 1 ? "" : "s"}`,
-          )
-        } else {
-          setScanStatus(
-            `Fresh scan complete - monitoring ${validDevices.length} device${validDevices.length === 1 ? "" : "s"}`,
-          )
-        }
-      }
+      
     } catch (error) {
       setScanStatus("Fresh scan failed - attempting to restart monitoring...")
 
@@ -460,19 +405,6 @@ const ScanScreen = (props: any) => {
         await BleManager.startMonitoring()
         setIsMonitoring(true)
         setScanStatus("Monitoring restarted after scan failure")
-
-        const existingDevices = BleManager.getDiscoveredDevices()
-        const validDevices = existingDevices.filter((device) => {
-          return (
-            device?.id &&
-            device.name &&
-            device.name.trim() !== "" &&
-            device.serialNumber &&
-            device.serialNumber !== "Unknown" &&
-            device.serialNumber.trim() !== ""
-          )
-        })
-        setDevices(validDevices)
       } catch (restartError) {
         setScanStatus("Scan failed - monitoring offline")
         setIsMonitoring(false)
@@ -497,51 +429,27 @@ const ScanScreen = (props: any) => {
     [navigation],
   )
 
-  // Sort devices by signal strength and stability
+  // Sort devices by signal strength - simplified for real-time performance
   const getStableSortedDevices = useCallback((deviceList: IWeighDevice[]): IWeighDevice[] => {
     const sorted = [...deviceList]
-    const rssiThreshold = 5 // Smaller threshold for finer RSSI sorting
-    const smoothingWindow = 5000 // Keep smoothing for stability
-    const now = Date.now()
-    const smoothedRssiMap = new Map<string, { value: number; lastUpdate: number }>()
 
-    // Smooth RSSI values to prevent jitter
-    sorted.forEach((device) => {
-      const currentRssi = device.rssi || -100
-      const existing = smoothedRssiMap.get(device.id) || { value: currentRssi, lastUpdate: now }
-      if (now - existing.lastUpdate < smoothingWindow) {
-        const smoothedRssi = 0.7 * existing.value + 0.3 * currentRssi
-        smoothedRssiMap.set(device.id, { value: smoothedRssi, lastUpdate: now })
-      } else {
-        smoothedRssiMap.set(device.id, { value: currentRssi, lastUpdate: now })
-      }
-      // Track order stability for devices
-      if (!deviceOrderStabilityRef.current.has(device.id)) {
-        deviceOrderStabilityRef.current.set(device.id, deviceOrderStabilityRef.current.size)
-      }
-    })
-
-    // Sort primarily by smoothed RSSI, using stability index as a tiebreaker
+    // Simple sort by RSSI and online status
     sorted.sort((a, b) => {
-      const aRssi = smoothedRssiMap.get(a.id)?.value ?? -100
-      const bRssi = smoothedRssiMap.get(b.id)?.value ?? -100
-
-      // Primary sort: RSSI in descending order (higher RSSI = stronger signal)
-      if (Math.abs(aRssi - bRssi) >= rssiThreshold) {
-        return bRssi - aRssi // Higher RSSI comes first
+      // Online devices first
+      if (a.isOnline !== b.isOnline) {
+        return (b.isOnline ? 1 : 0) - (a.isOnline ? 1 : 0)
       }
 
-      // Secondary sort: Use stability index for devices with similar RSSI
-      const aStability = deviceOrderStabilityRef.current.get(a.id) ?? 0
-      const bStability = deviceOrderStabilityRef.current.get(b.id) ?? 0
-      return aStability - bStability
-    })
+      // Then by RSSI (higher is better)
+      const aRssi = a.rssi || -100
+      const bRssi = b.rssi || -100
+      if (Math.abs(aRssi - bRssi) >= 5) {
+        return bRssi - aRssi
+      }
 
-    // Update stability indices based on new order
-    sorted.forEach((device, index) => {
-      deviceOrderStabilityRef.current.set(device.id, index)
+      // Finally by device name for stability
+      return (a.name || "").localeCompare(b.name || "")
     })
-    lastSortOrderRef.current = sorted.map((d) => d.id)
 
     return sorted
   }, [])

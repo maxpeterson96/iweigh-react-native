@@ -257,24 +257,18 @@ export class DeviceMonitor {
     const mergedDevice = this.deviceParser.createStableDeviceData(stableDevice, iweighDevice, device, now)
     this.dataManager.updateDevice(deviceId, mergedDevice, now)
 
-    const shouldUpdateUI = !stableDevice || this.deviceParser.isSignificantChange(stableDevice, iweighDevice)
-
-    if (!shouldUpdateUI) {
-      this.dataManager.notifyDeviceCallback(deviceId, mergedDevice)
-      return
-    }
+    // Always update UI for any device changes to ensure real-time updates
+    const shouldUpdateUI = !stableDevice || this.deviceParser.isSignificantChange(stableDevice, iweighDevice) || 
+                          (stableDevice && (stableDevice.isOnline !== iweighDevice.isOnline))
 
     console.log(
-      `Significant update for ${mergedDevice.name}: GVW=${mergedDevice.gvw}kg, broadcast=${mergedDevice.weightBroadcastEnabled}, configured=${mergedDevice.isConfigured}, FSK=${mergedDevice.isFskEnabled}`,
+      `Update for ${mergedDevice.name}: GVW=${mergedDevice.gvw}kg, broadcast=${mergedDevice.weightBroadcastEnabled}, configured=${mergedDevice.isConfigured}, FSK=${mergedDevice.isFskEnabled}, shouldUpdate=${shouldUpdateUI}`,
     )
 
     this.dataManager.addPendingUpdate(deviceId, mergedDevice)
 
-    if (this.dataManager.shouldUpdateUI(deviceId)) {
-      this.dataManager.flushPendingUpdates()
-    } else {
-      this.dataManager.scheduleThrottledUpdate()
-    }
+    // For real-time weight monitoring, always flush updates immediately
+    this.dataManager.flushPendingUpdates()
 
     this.dataManager.notifyDeviceCallback(deviceId, mergedDevice)
   }
