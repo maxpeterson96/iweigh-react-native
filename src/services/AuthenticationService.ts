@@ -193,13 +193,35 @@ export default class AuthenticationService {
   static async isTokenExpired(): Promise<boolean> {
     try {
       const user = await AuthenticationService.getUser()
-      if (!user) return true
+      if (!user) {
+        console.log('[AuthService] isTokenExpired: No user found')
+        return true
+      }
+      
       const { tokens } = user
-      if (!tokens || !tokens.issued || !tokens.expires_in) return true
+      if (!tokens || !tokens.issued || !tokens.expires_in) {
+        console.log('[AuthService] isTokenExpired: Invalid token data')
+        return true
+      }
+      
       const issued = new Date(tokens.issued).getTime()
       const expiresInMs = tokens.expires_in * 1000
       const now = Date.now()
-      return now > issued + expiresInMs
+      const expiresAt = issued + expiresInMs
+      
+      // Add 5 minute buffer before token actually expires
+      const bufferMs = 5 * 60 * 1000 // 5 minutes
+      const isExpired = now > (expiresAt - bufferMs)
+      
+      console.log('[AuthService] isTokenExpired:', {
+        issued: new Date(issued).toISOString(),
+        expiresAt: new Date(expiresAt).toISOString(),
+        now: new Date(now).toISOString(),
+        isExpired,
+        secondsUntilExpiry: Math.floor((expiresAt - now) / 1000)
+      })
+      
+      return isExpired
     } catch (error) {
       logError('isTokenExpired', error)
       return true
@@ -208,15 +230,39 @@ export default class AuthenticationService {
 
   static async tryAutoLogin(): Promise<'authenticated' | 'refreshing' | 'unauthenticated'> {
     try {
+      console.log('[AuthService] tryAutoLogin: Starting authentication check')
       const user = await AuthenticationService.getUser()
-      if (!user) return 'unauthenticated'
+      if (!user) {
+        console.log('[AuthService] tryAutoLogin: No user found in storage')
+        return 'unauthenticated'
+      }
+      
+      console.log('[AuthService] tryAutoLogin: User found, checking token expiration')
       const expired = await AuthenticationService.isTokenExpired()
-      if (!expired) return 'authenticated'
-      // Try refresh
+      
+      if (!expired) {
+        console.log('[AuthService] tryAutoLogin: Token is still valid')
+        return 'authenticated'
+      }
+      
+      // Token is expired, check if refresh token is also expired
+      console.log('[AuthService] tryAutoLogin: Token expired, checking refresh token')
+      const refreshTokenExpired = await AuthenticationService.isRefreshTokenExpired()
+      
+      if (refreshTokenExpired) {
+        console.log('[AuthService] tryAutoLogin: Refresh token is expired, signing out')
+        await AuthenticationService.signOut()
+        return 'unauthenticated'
+      }
+      
+      // Token is expired but refresh token is valid, try to refresh
+      console.log('[AuthService] tryAutoLogin: Attempting token refresh')
       try {
         await AuthenticationService.refreshToken(user.username)
+        console.log('[AuthService] tryAutoLogin: Token refresh successful')
         return 'authenticated'
-      } catch {
+      } catch (refreshError) {
+        console.error('[AuthService] tryAutoLogin: Token refresh failed:', refreshError)
         await AuthenticationService.signOut()
         return 'unauthenticated'
       }
@@ -569,6 +615,72 @@ export default class AuthenticationService {
       }
     } catch (error) {
       logError('refreshPermissionsCache', error)
+    }
+  }
+
+  /**
+   * Checks if refresh token is expired or missing
+   * Refresh tokens typically have longer expiry (30 days vs 1 hour for access tokens)
+   */
+  static async isRefreshTokenExpired(): Promise<boolean> {
+    try {
+      const refreshToken = await AuthenticationService.getRefreshToken()
+      if (!refreshToken) {
+        console.log('[AuthService] isRefreshTokenExpired: No refresh token found')
+        return true
+      }
+      
+      const user = await AuthenticationService.getUser()
+      if (!user || !user.tokens) {
+        console.log('[AuthService] isRefreshTokenExpired: No user or token data found')
+        return true
+      }
+      
+      // If the user data doesn't have refresh token expiry info, assume it's valid
+      // This is because refresh tokens typically last much longer (30 days)
+      // and the server will reject it if it's actually expired
+      console.log('[AuthService] isRefreshTokenExpired: Refresh token found, assuming valid')
+      return false
+    } catch (error) {
+      logError('isRefreshTokenExpired', error)
+      return true
+    }
+  }
+
+  /**
+   * Checks current authentication status without attempting refresh
+   * Useful for components that just need to know auth state
+   */
+  static async getAuthenticationStatus(): Promise<{
+    isAuthenticated: boolean;
+    tokenExpired: boolean;
+    refreshTokenExpired: boolean;
+  }> {
+    try {
+      const user = await AuthenticationService.getUser()
+      if (!user) {
+        return {
+          isAuthenticated: false,
+          tokenExpired: true,
+          refreshTokenExpired: true,
+        }
+      }
+      
+      const tokenExpired = await AuthenticationService.isTokenExpired()
+      const refreshTokenExpired = await AuthenticationService.isRefreshTokenExpired()
+      
+      return {
+        isAuthenticated: !tokenExpired,
+        tokenExpired,
+        refreshTokenExpired,
+      }
+    } catch (error) {
+      logError('getAuthenticationStatus', error)
+      return {
+        isAuthenticated: false,
+        tokenExpired: true,
+        refreshTokenExpired: true,
+      }
     }
   }
 }

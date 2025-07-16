@@ -1,4 +1,4 @@
-import React, { useEffect } from "react"
+import React, { useEffect, useState } from "react"
 import { StatusBar, Text } from "react-native"
 import { NavigationContainer } from "@react-navigation/native"
 import { createStackNavigator } from "@react-navigation/stack"
@@ -14,6 +14,7 @@ import LinkedVehiclesScreen from "./src/screens/LinkedVehiclesScreen"
 import SignInScreen from "./src/screens/SignInScreen"
 import SignUpScreen from "./src/screens/SignUpScreen"
 import AuthenticationService from "./src/services/AuthenticationService"
+import LoadingScreen from "./src/components/LoadingScreen"
 
 import { Provider } from "react-redux"
 import { store } from "./src/store/store"
@@ -33,23 +34,57 @@ export type RootStackParamList = {
 const Stack = createStackNavigator<RootStackParamList>()
 
 const App = () => {
-  // Initialize permissions cache on app start
+  const [isAppReady, setIsAppReady] = useState(false)
+  const [initialRoute, setInitialRoute] = useState<"SignIn" | "Home">("Home")
+
+  // Initialize app and check authentication on app start
   useEffect(() => {
     const initializeApp = async () => {
       try {
+        console.log('[App] Initializing app...')
+        
         // First clean any invalid permissions from the cache
         await AuthenticationService.cleanPermissionsCache()
         
         // Then initialize the permissions cache
         await AuthenticationService.initializePermissionsCache()
         console.log('[App] Permissions cache initialized')
+
+        // Check authentication status and attempt token refresh
+        console.log('[App] Checking authentication status...')
+        const authState = await AuthenticationService.tryAutoLogin()
+        console.log('[App] Authentication state:', authState)
+        
+        if (authState === 'authenticated') {
+          setInitialRoute("Home")
+          console.log('[App] User is authenticated, navigating to Home')
+        } else {
+          setInitialRoute("SignIn")
+          console.log('[App] User is not authenticated, navigating to SignIn')
+        }
       } catch (error) {
-        console.error('[App] Failed to initialize permissions cache:', error)
+        console.error('[App] Failed to initialize app:', error)
+        // Default to SignIn on error
+        setInitialRoute("SignIn")
+      } finally {
+        setIsAppReady(true)
+        console.log('[App] App initialization complete')
       }
     }
     
     initializeApp()
   }, [])
+
+  // Show loading screen while initializing
+  if (!isAppReady) {
+    return (
+      <Provider store={store}>
+        <SafeAreaProvider>
+          <LoadingScreen loadingText="Initializing app..." />
+        </SafeAreaProvider>
+      </Provider>
+    )
+  }
 
   return (
     <Provider store={store}>
@@ -57,7 +92,7 @@ const App = () => {
       <NavigationContainer>
         <StatusBar barStyle="light-content" backgroundColor="#1D4185" />
         <Stack.Navigator
-          initialRouteName="Home"
+          initialRouteName={initialRoute}
           screenOptions={{
             headerStyle: {
               backgroundColor: "#1D4185", // primary blue
