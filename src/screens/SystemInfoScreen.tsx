@@ -1,6 +1,6 @@
 "use client"
 import { useState, useEffect, useCallback, useRef } from "react"
-import { View, Text, ScrollView, Alert, TouchableOpacity, ActivityIndicator, Dimensions } from "react-native"
+import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, Dimensions, Alert } from "react-native"
 import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
@@ -66,11 +66,8 @@ const SystemInfoScreen = () => {
     return () => {
       isMountedRef.current = false
       if (device?.id) {
-        console.log(`SystemInfoScreen unmounting, disconnecting from device: ${device.name}`)
+        console.log(`SystemInfoScreen unmounting, cancelling operations for device: ${device.name}`)
         BleManager.cancelDeviceOperations(device.id)
-        BleManager.disconnect(device.id).catch((error) => {
-          console.warn("Failed to disconnect during SystemInfoScreen cleanup:", error)
-        })
       }
     }
   }, [])
@@ -113,9 +110,14 @@ const SystemInfoScreen = () => {
     setConnectionProgress("Connecting to device...")
 
     try {
-      await BleManager.connect(device.id, (message, attempt) => {
-        setConnectionProgress(`${message}`)
-      })
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected) {
+        await BleManager.connect(device.id, (message, attempt) => {
+          setConnectionProgress(`${message}`)
+        })
+      } else {
+        console.log(`Device ${device.id} is already connected, skipping connection attempt`)
+      }
 
       setConnectionState("connected")
       setConnectionProgress("Connected successfully")
@@ -341,6 +343,24 @@ const SystemInfoScreen = () => {
         },
       ],
     )
+  }
+
+  // Helper function for graceful connection attempts
+  const ensureConnection = async (): Promise<boolean> => {
+    if (!device?.id) return false
+    
+    try {
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected) {
+        console.log(`Silent reconnection attempt for ${device.name}...`)
+        await BleManager.connect(device.id)
+        console.log(`Silent reconnection successful for ${device.name}`)
+      }
+      return true
+    } catch (error) {
+      console.warn(`Silent reconnection failed for ${device.name}:`, error)
+      return false
+    }
   }
 
   const isOnline = device.isOnline !== false

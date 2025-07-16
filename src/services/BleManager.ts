@@ -104,7 +104,17 @@ class BleManagerService {
     this.connectionManager.cancelDeviceOperations(deviceId)
   }
 
+  async isDeviceConnected(deviceId: string): Promise<boolean> {
+    return this.connectionManager.isDeviceConnected(deviceId)
+  }
+
   async connect(deviceId: string, onProgress?: (message: string, attempt: number) => void): Promise<void> {
+    // Check if already connected before attempting to connect
+    const isConnected = await this.isDeviceConnected(deviceId)
+    if (isConnected) {
+      console.log(`Device ${deviceId} is already connected, skipping connection attempt`)
+      return
+    }
     return this.connectionManager.connect(deviceId, onProgress)
   }
 

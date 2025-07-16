@@ -86,15 +86,12 @@ const SettingsScreen = () => {
   useEffect(() => {
     connectAndLoadSettings()
 
-    // Disconnect when component unmounts
+    // Cancel operations when component unmounts
     return () => {
       isMountedRef.current = false
       if (device?.id) {
-        console.log(`SettingsScreen unmounting, disconnecting from device: ${device.name}`)
+        console.log(`SettingsScreen unmounting, cancelling operations for device: ${device.name}`)
         BleManager.cancelDeviceOperations(device.id)
-        BleManager.disconnect(device.id).catch((error) => {
-          console.warn("Failed to disconnect during SettingsScreen cleanup:", error)
-        })
       }
     }
   }, [])
@@ -131,9 +128,14 @@ const SettingsScreen = () => {
     setConnectionProgress("Connecting to device...")
 
     try {
-      await BleManager.connect(device.id, (message, attempt) => {
-        setConnectionProgress(`${message}`)
-      })
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected) {
+        await BleManager.connect(device.id, (message, attempt) => {
+          setConnectionProgress(`${message}`)
+        })
+      } else {
+        console.log(`Device ${device.id} is already connected, skipping connection attempt`)
+      }
 
       setConnectionState("connected")
       setConnectionProgress("Connected successfully")
@@ -451,6 +453,24 @@ const SettingsScreen = () => {
           { text: "Retry", onPress: () => handleSaveSettings() },
         ],
       )
+    }
+  }
+
+  // Helper function for graceful connection attempts
+  const ensureConnection = async (): Promise<boolean> => {
+    if (!device?.id) return false
+
+    try {
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected) {
+        console.log(`Silent reconnection attempt for ${device.name}...`)
+        await BleManager.connect(device.id)
+        console.log(`Silent reconnection successful for ${device.name}`)
+      }
+      return true
+    } catch (error) {
+      console.warn(`Silent reconnection failed for ${device.name}:`, error)
+      return false
     }
   }
 

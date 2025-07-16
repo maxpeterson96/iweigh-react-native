@@ -5,6 +5,7 @@ import { useRoute, useFocusEffect, useNavigation } from "@react-navigation/nativ
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
+import LoadingScreen from "../components/LoadingScreen"
 import type { DeviceDetails, IWeighDevice } from "../types/Device"
 import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
@@ -31,11 +32,14 @@ const DeviceDetailsScreen = () => {
   const [deviceDetails, setDeviceDetails] = useState<DeviceDetails | null>(null)
   const [connectionState, setConnectionState] = useState<ConnectionState>("disconnected")
   const [refreshing, setRefreshing] = useState(false)
-  const [backgroundConnectionAttempted, setBackgroundConnectionAttempted] = useState(false)
+  const [isInitialLoading, setIsInitialLoading] = useState(true)
+  const [connectionMessage, setConnectionMessage] = useState<string>("")
   const [lastWeightUpdate, setLastWeightUpdate] = useState<Date>(new Date())
   const [showDropdownMenu, setShowDropdownMenu] = useState(false)
   const menuButtonRef = useRef<RNView | null>(null)
   const [dropdownPosition, setDropdownPosition] = useState<{ top: number; left?: number } | null>(null)
+  const connectionMonitorCleanupRef = useRef<(() => void) | null>(null)
+  const isMountedRef = useRef(true)
 
   // Permission state using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
@@ -58,21 +62,177 @@ const DeviceDetailsScreen = () => {
   )
 
   useEffect(() => {
-    // Attempt background connection if needed, and clean up on unmount
-    const needsConnection = shouldAttemptConnection()
-
-    if (needsConnection && !backgroundConnectionAttempted) {
-      attemptBackgroundConnection()
-    }
+    // Establish persistent connection on mount and maintain it
+    establishPersistentConnection()
 
     // Cleanup function to disconnect when component unmounts
     return () => {
+      // Mark component as unmounted
+      isMountedRef.current = false
+      
+      // Clean up connection monitoring
+      if (connectionMonitorCleanupRef.current) {
+        connectionMonitorCleanupRef.current()
+        connectionMonitorCleanupRef.current = null
+      }
+      
       if (device?.id) {
         console.log(`DeviceDetailsScreen unmounting, disconnecting from device: ${device.name}`)
         BleManager.cancelDeviceOperations(device.id)
+        BleManager.disconnect(device.id).catch((error) => {
+          console.warn("Failed to disconnect during DeviceDetailsScreen cleanup:", error)
+        })
       }
     }
   }, [])
+
+  // Establish and maintain persistent connection
+  const establishPersistentConnection = async () => {
+    if (!device?.id || !isMountedRef.current) {
+      if (isMountedRef.current) setIsInitialLoading(false)
+      return
+    }
+
+    try {
+      if (!isMountedRef.current) return
+      setConnectionState("connecting")
+      setConnectionMessage("Connecting to Device...")
+      console.log(`Establishing persistent connection to ${device.name}...`)
+
+      // Set a timeout to prevent infinite loading
+      const connectionTimeout = setTimeout(() => {
+        if (!isMountedRef.current) return
+        console.warn(`Connection timeout for ${device.name}, continuing with broadcast data only`)
+        setConnectionState("failed")
+        setConnectionMessage("Connection failed")
+        setIsInitialLoading(false)
+      }, 15000) // 15 second timeout
+
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected && isMountedRef.current) {
+        // Use progress callback to update connection messages
+        await BleManager.connect(device.id, (message: string, attempt: number) => {
+          if (isMountedRef.current) {
+            setConnectionMessage(message)
+          }
+        })
+      }
+
+      clearTimeout(connectionTimeout)
+      if (!isMountedRef.current) return
+      
+      setConnectionState("connected")
+      setConnectionMessage("Connected successfully")
+      console.log(`Persistent connection established to ${device.name}`)
+
+      // Load device details if not already loaded
+      if (!deviceDetails && isMountedRef.current) {
+        setConnectionMessage("Loading device details...")
+        const details = await BleManager.readDeviceDetails(device.id)
+        if (isMountedRef.current) setDeviceDetails(details)
+      }
+
+      // Start monitoring connection health
+      if (isMountedRef.current) startConnectionMonitoring()
+    } catch (error) {
+      console.error("Failed to establish persistent connection:", error)
+      if (!isMountedRef.current) return
+      
+      setConnectionState("failed")
+      setConnectionMessage("Connection failed, retrying...")
+      // Retry connection after delay only if still mounted
+      setTimeout(() => {
+        if (isMountedRef.current) {
+          establishPersistentConnection()
+        }
+      }, 3000)
+    } finally {
+      if (isMountedRef.current) setIsInitialLoading(false)
+    }
+  }
+
+  // Monitor connection health and silently reconnect if needed
+  const startConnectionMonitoring = () => {
+    // Clear any existing monitoring
+    if (connectionMonitorCleanupRef.current) {
+      connectionMonitorCleanupRef.current()
+    }
+
+    const connectionCheckInterval = setInterval(async () => {
+      if (!device?.id || !isMountedRef.current) {
+        clearInterval(connectionCheckInterval)
+        return
+      }
+
+      try {
+        const isConnected = await BleManager.isDeviceConnected(device.id)
+        if (!isConnected && connectionState === "connected" && isMountedRef.current) {
+          console.log(`Connection lost to ${device.name}, attempting silent reconnection...`)
+          setConnectionState("connecting")
+          
+          await BleManager.connect(device.id)
+          if (isMountedRef.current) {
+            setConnectionState("connected")
+            console.log(`Silent reconnection successful to ${device.name}`)
+          }
+        }
+      } catch (error) {
+        console.warn("Connection monitoring check failed:", error)
+        if (connectionState === "connected" && isMountedRef.current) {
+          setConnectionState("failed")
+          // Retry establishing connection using silent reconnection only if still mounted
+          setTimeout(() => {
+            if (isMountedRef.current) {
+              attemptSilentReconnection()
+            }
+          }, 5000)
+        }
+      }
+    }, 10000) // Check every 10 seconds
+
+    // Store cleanup function
+    connectionMonitorCleanupRef.current = () => clearInterval(connectionCheckInterval)
+  }
+
+  // Silent reconnection without affecting loading state
+  const attemptSilentReconnection = async () => {
+    if (!device?.id || !isMountedRef.current) return
+
+    try {
+      if (!isMountedRef.current) return
+      setConnectionState("connecting")
+      console.log(`Attempting silent reconnection to ${device.name}...`)
+
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected && isMountedRef.current) {
+        await BleManager.connect(device.id)
+      }
+
+      if (!isMountedRef.current) return
+      setConnectionState("connected")
+      console.log(`Silent reconnection successful to ${device.name}`)
+
+      // Load device details if not already loaded
+      if (!deviceDetails && isMountedRef.current) {
+        const details = await BleManager.readDeviceDetails(device.id)
+        if (isMountedRef.current) setDeviceDetails(details)
+      }
+
+      // Restart monitoring connection health
+      if (isMountedRef.current) startConnectionMonitoring()
+    } catch (error) {
+      console.error("Silent reconnection failed:", error)
+      if (!isMountedRef.current) return
+      
+      setConnectionState("failed")
+      // Retry connection after delay only if still mounted
+      setTimeout(() => {
+        if (isMountedRef.current) {
+          attemptSilentReconnection()
+        }
+      }, 5000)
+    }
+  }
 
   // BLE device update handler
   const handleDeviceUpdate = useCallback((updatedDevice: IWeighDevice) => {
@@ -80,35 +240,6 @@ const DeviceDetailsScreen = () => {
     setDevice(updatedDevice)
     setLastWeightUpdate(new Date())
   }, [])
-
-  // Determine if a background connection is needed
-  const shouldAttemptConnection = (): boolean => {
-    // Only attempt connection if we're missing critical data that's not in extended broadcast
-    const hasBasicData = device.gvw > 0 || (device.axleGroups && device.axleGroups.length > 0)
-    return !hasBasicData
-  }
-
-  // Attempt to connect in the background and fetch details
-  const attemptBackgroundConnection = async () => {
-    setBackgroundConnectionAttempted(true)
-    setConnectionState("connecting")
-
-    try {
-      console.log(`Attempting background connection to ${device.name}...`)
-
-      await BleManager.connect(device.id)
-      setConnectionState("connected")
-
-      console.log(`Successfully connected to ${device.name}`)
-
-      const details = await BleManager.readDeviceDetails(device.id)
-      setDeviceDetails(details)
-    } catch (error) {
-      console.error("Background connection error:", error)
-      setConnectionState("failed")
-      console.log("Background connection failed, showing real-time broadcast data only")
-    }
-  }
 
   // Pull-to-refresh handler
   const onRefresh = async () => {
@@ -118,7 +249,8 @@ const DeviceDetailsScreen = () => {
         const details = await BleManager.readDeviceDetails(device.id)
         setDeviceDetails(details)
       } else {
-        await attemptBackgroundConnection()
+        // Try to re-establish connection if not connected (using silent reconnection)
+        await attemptSilentReconnection()
       }
     } catch (error) {
       console.error("Refresh error:", error)
@@ -172,6 +304,7 @@ const DeviceDetailsScreen = () => {
   }
 
   const handleSetupDevice = () => {
+    setShowDropdownMenu(false)
     if (permissionsLoading) return // Wait for permissions to load
     if (!permissions.sensorSetupRead) {
       Alert.alert("Permission Denied", getPermissionErrorMessage("sensorSetupRead"))
@@ -239,6 +372,21 @@ const DeviceDetailsScreen = () => {
 
   // Utility: convert kg to lbs
   const kgToLbs = (kg: number) => Math.round(kg * 2.20462)
+
+  // Show loading screen while establishing initial connection
+  if (isInitialLoading) {
+    return (
+      <View style={styles.container}>
+        <LoadingScreen
+          loadingText="Connecting to Device"
+          subtext={connectionMessage || `Establishing connection to ${device.name || 'device'}...`}
+          containerStyle={styles.loadingContainer}
+          textStyle={styles.loadingText}
+          subtextStyle={styles.loadingSubtext}
+        />
+      </View>
+    )
+  }
 
   return (
     <ScrollView

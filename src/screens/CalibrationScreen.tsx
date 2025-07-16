@@ -70,15 +70,12 @@ const CalibrationScreen = () => {
       loadAxleGroupsAndCalibration()
     }
 
-    // Clean up BLE connection on unmount
+    // Clean up BLE operations on unmount
     return () => {
       isMountedRef.current = false
       if (device?.id) {
-        console.log(`CalibrationScreen unmounting, disconnecting from device: ${device.name}`)
+        console.log(`CalibrationScreen unmounting, cancelling operations for device: ${device.name}`)
         BleManager.cancelDeviceOperations(device.id)
-        BleManager.disconnect(device.id).catch((error) => {
-          console.warn("Failed to disconnect during CalibrationScreen cleanup:", error)
-        })
       }
     }
   }, [device])
@@ -132,10 +129,14 @@ const CalibrationScreen = () => {
     setConnectionProgress("Connecting to device...")
 
     try {
-
-      await BleManager.connect(device.id, (message, attempt) => {
-        setConnectionProgress(`${message}`)
-      })
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected) {
+        await BleManager.connect(device.id, (message, attempt) => {
+          setConnectionProgress(`${message}`)
+        })
+      } else {
+        console.log(`Device ${device.id} is already connected, skipping connection attempt`)
+      }
 
       setConnectionState("connected")
       setConnectionProgress("Connected successfully")
@@ -269,6 +270,24 @@ const CalibrationScreen = () => {
       }
     } finally {
       setIsLoading(false)
+    }
+  }
+
+  // Helper function for graceful connection attempts
+  const ensureConnection = async (): Promise<boolean> => {
+    if (!device?.id) return false
+    
+    try {
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected) {
+        console.log(`Silent reconnection attempt for ${device.name}...`)
+        await BleManager.connect(device.id)
+        console.log(`Silent reconnection successful for ${device.name}`)
+      }
+      return true
+    } catch (error) {
+      console.warn(`Silent reconnection failed for ${device.name}:`, error)
+      return false
     }
   }
 

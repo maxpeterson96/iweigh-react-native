@@ -15,6 +15,15 @@ export class BleConnectionManager {
     return this.bleManager
   }
 
+  async isDeviceConnected(deviceId: string): Promise<boolean> {
+    try {
+      return await this.bleManager.isDeviceConnected(deviceId)
+    } catch (error) {
+      console.error("Error checking device connection status:", error)
+      return false
+    }
+  }
+
   async requestPermissions(): Promise<boolean> {
     try {
       if (Platform.OS === "android") {

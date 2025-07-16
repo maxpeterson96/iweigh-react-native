@@ -272,7 +272,6 @@ const SensorSetupScreen = () => {
     return () => {
       if (device?.id) {
         BleManager.cancelDeviceOperations(device.id)
-        BleManager.disconnect(device.id).catch(() => {})
       }
     }
   }, [device])
@@ -292,7 +291,10 @@ const SensorSetupScreen = () => {
     
     try {
       setIsLoading(true)
-      await BleManager.connect(device.id)
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected) {
+        await BleManager.connect(device.id)
+      }
       const fskSettings = await BleManager.readFskSettings(device.id)
       
       if (fskSettings) {
@@ -378,7 +380,10 @@ const SensorSetupScreen = () => {
         setAvailableSensorOptions(DEFAULT_SENSOR_OPTIONS)
         setSensorDataSource("default")
       }
-      await BleManager.connect(device.id)
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected) {
+        await BleManager.connect(device.id)
+      }
       const details = await BleManager.readDeviceDetails(device.id)
       const existingAxleGroups: AxleGroupConfig[] = []
       for (let groupNumber = 1; groupNumber <= 7; groupNumber++) {
@@ -440,6 +445,24 @@ const SensorSetupScreen = () => {
       setHasLoadedDeviceData(true)
     } finally {
       setIsLoading(false)
+    }
+  }
+
+  // Helper function for graceful connection attempts
+  const ensureConnection = async (): Promise<boolean> => {
+    if (!device?.id) return false
+    
+    try {
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected) {
+        console.log(`Silent reconnection attempt for ${device.name}...`)
+        await BleManager.connect(device.id)
+        console.log(`Silent reconnection successful for ${device.name}`)
+      }
+      return true
+    } catch (error) {
+      console.warn(`Silent reconnection failed for ${device.name}:`, error)
+      return false
     }
   }
 
@@ -533,7 +556,10 @@ const SensorSetupScreen = () => {
           bitfield: `0x${ag.sensorBitfield.toString(16).padStart(2, "0")}`,
         })),
       })
-      await BleManager.connect(device.id)
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected) {
+        await BleManager.connect(device.id)
+      }
       // Write VIN, asset ID, and scale type
       if (data.vin && data.vin.trim()) {
         await BleManager.writeCharacteristic(
@@ -633,7 +659,6 @@ const SensorSetupScreen = () => {
         isConfigured: true,
       }
       await BleManager.updateDeviceInCache(device.id, updatedDevice)
-      await BleManager.disconnect(device.id)
       Alert.alert("Configuration Saved", "Sensor setup has been saved to the device successfully.", [
         {
           text: "OK",
@@ -643,9 +668,6 @@ const SensorSetupScreen = () => {
         },
       ])
     } catch (error) {
-      try {
-        await BleManager.disconnect(device.id)
-      } catch {}
       Alert.alert(
         "Save Failed",
         `Failed to save configuration to device: ${error instanceof Error ? error.message : "Unknown error"}. Would you like to retry?`,

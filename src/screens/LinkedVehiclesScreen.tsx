@@ -148,9 +148,6 @@ const LinkedVehiclesScreen = () => {
       stopContinuousMonitoring()
       if (device?.id) {
         BleManager.cancelDeviceOperations(device.id)
-        BleManager.disconnect(device.id).catch((error) => {
-          console.warn("Failed to disconnect during LinkedVehiclesScreen cleanup:", error)
-        })
       }
     }
   }, [device.id, stopContinuousMonitoring])
@@ -171,11 +168,16 @@ const LinkedVehiclesScreen = () => {
     setConnectionProgress("Connecting to device...")
 
     try {
-      await BleManager.connect(device.id, (message, attempt) => {
-        if (isMountedRef.current) {
-          setConnectionProgress(`${message}`)
-        }
-      })
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected) {
+        await BleManager.connect(device.id, (message, attempt) => {
+          if (isMountedRef.current) {
+            setConnectionProgress(`${message}`)
+          }
+        })
+      } else {
+        console.log(`Device ${device.id} is already connected, skipping connection attempt`)
+      }
       if (!isMountedRef.current) return
       setConnectionState("connected")
       setConnectionProgress("Connected successfully")
@@ -389,6 +391,24 @@ const LinkedVehiclesScreen = () => {
   const handleRetryConnection = () => {
     if (!isLoadingRef.current) {
       loadLinkedVehiclesData()
+    }
+  }
+
+  // Helper function for graceful connection attempts
+  const ensureConnection = async (): Promise<boolean> => {
+    if (!device?.id) return false
+    
+    try {
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected) {
+        console.log(`Silent reconnection attempt for ${device.name}...`)
+        await BleManager.connect(device.id)
+        console.log(`Silent reconnection successful for ${device.name}`)
+      }
+      return true
+    } catch (error) {
+      console.warn(`Silent reconnection failed for ${device.name}:`, error)
+      return false
     }
   }
 
