@@ -24,6 +24,7 @@ import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
 import LinkedVehicleCard from "../components/LinkedVehicleCard"
 import NearbyTrailerCard from "../components/NearbyTrailerCard"
+import RetryButton from "../components/RetryButton"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 
 type LinkedVehiclesScreenRouteProp = RouteProp<RootStackParamList, "LinkedVehicles">
@@ -549,11 +550,7 @@ const LinkedVehiclesScreen = () => {
       )}
 
       {connectionState === "failed" && (
-        <View style={styles.retrySection}>
-          <TouchableOpacity style={styles.retryButton} onPress={handleRetryConnection}>
-            <Text style={styles.retryButtonText}>Retry Connection</Text>
-          </TouchableOpacity>
-        </View>
+        <RetryButton onPress={handleRetryConnection} />
       )}
     </ScrollView>
   )

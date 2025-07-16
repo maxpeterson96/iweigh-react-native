@@ -18,6 +18,7 @@ import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
 import InfoRow from "../components/InfoRow"
 import SensorCard from "../components/SensorCard"
+import RetryButton from "../components/RetryButton"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 
 type SystemInfoScreenRouteProp = RouteProp<RootStackParamList, "SystemInfo">
@@ -487,11 +488,7 @@ const SystemInfoScreen = () => {
         )}
 
         {connectionState === "failed" && (
-          <View style={styles.retrySection}>
-            <TouchableOpacity style={styles.retryButton} onPress={connectAndLoadSystemInfo}>
-              <Text style={styles.retryButtonText}>Retry Connection</Text>
-            </TouchableOpacity>
-          </View>
+          <RetryButton onPress={connectAndLoadSystemInfo} />
         )}
       </ScrollView>
     </View>

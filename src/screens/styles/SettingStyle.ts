@@ -207,20 +207,6 @@ export const styles = StyleSheet.create({
     textAlign: "center",
     fontStyle: "italic",
   },
-  retrySection: {
-    padding: 20,
-  },
-  retryButton: {
-    backgroundColor: "#d9a322",
-    borderRadius: 8,
-    paddingVertical: 16,
-    alignItems: "center",
-  },
-  retryButtonText: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: "#FFFFFF",
-  },
   modalOverlay: {
     flex: 1,
     backgroundColor: "rgba(0, 0, 0, 0.5)",

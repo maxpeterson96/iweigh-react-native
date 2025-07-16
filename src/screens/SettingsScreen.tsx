@@ -27,6 +27,7 @@ import StatusCard from "../components/StatusCard"
 import SettingInput from "../components/SettingInput"
 import SettingSwitch from "../components/SettingSwitch"
 import SettingSelect from "../components/SettingSelect"
+import RetryButton from "../components/RetryButton"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 
 type SettingsScreenRouteProp = RouteProp<RootStackParamList, "Settings">
@@ -603,11 +604,7 @@ const SettingsScreen = () => {
 
       {/* Retry Connection */}
       {connectionState === "failed" && (
-        <View style={styles.retrySection}>
-          <TouchableOpacity style={styles.retryButton} onPress={connectAndLoadSettings}>
-            <Text style={styles.retryButtonText}>Retry Connection</Text>
-          </TouchableOpacity>
-        </View>
+        <RetryButton onPress={connectAndLoadSettings} />
       )}
 
       {/* Baudrate Selection Modal */}

@@ -365,19 +365,4 @@ export const styles = StyleSheet.create({
     fontWeight: "500",
     color: "#111827",
   },
-  retrySection: {
-    alignItems: "center",
-    paddingVertical: 20,
-  },
-  retryButton: {
-    backgroundColor: "#1D4185",
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 8,
-  },
-  retryButtonText: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: "#FFFFFF",
-  },
 })

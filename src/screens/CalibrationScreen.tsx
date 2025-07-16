@@ -24,6 +24,7 @@ import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
 import CalibrationCard from "../components/CalibrationCard"
 import AxleGroupListItem from "../components/AxleGroupListItem"
+import RetryButton from "../components/RetryButton"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 
 // CalibrationScreen: Handles calibration of axle groups for a device
@@ -673,11 +674,7 @@ const CalibrationScreen = () => {
 
         {/* Show retry button if connection failed */}
         {connectionState === "failed" && (
-          <View style={styles.retrySection}>
-            <TouchableOpacity style={styles.retryButton} onPress={handleRetryConnection}>
-              <Text style={styles.retryButtonText}>Retry Connection</Text>
-            </TouchableOpacity>
-          </View>
+          <RetryButton onPress={handleRetryConnection} />
         )}
       </ScrollView>
 
