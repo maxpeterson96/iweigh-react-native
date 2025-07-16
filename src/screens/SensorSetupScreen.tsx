@@ -17,7 +17,9 @@ import AxleGroupCard from "../components/AxleGroupCard"
 import SettingSwitch from "../components/SettingSwitch"
 import VinScanner from "../components/VinScanner"
 import LoadingScreen from "../components/LoadingScreen"
-import { useLazyGetDevicePortsQuery, useLazyGetDeviceLatestConfigurationQuery } from "../store/apiSlice"
+import { useLazyGetDevicePortsQuery } from "../store/apiSlice"
+// DEPRECATED: useLazyGetDeviceLatestConfigurationQuery - commenting out existing configuration API
+// import { useLazyGetDevicePortsQuery, useLazyGetDeviceLatestConfigurationQuery } from "../store/apiSlice"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import {
   SensorSetupData,
@@ -253,7 +255,8 @@ const SensorSetupScreen = () => {
   const [showVinScanner, setShowVinScanner] = useState(false)
   const [isPreconfigLoading, setIsPreconfigLoading] = useState(false)
   const [getDevicePorts] = useLazyGetDevicePortsQuery()
-  const [getDeviceLatestConfig] = useLazyGetDeviceLatestConfigurationQuery()
+  // DEPRECATED: Commenting out existing configuration API hook
+  // const [getDeviceLatestConfig] = useLazyGetDeviceLatestConfigurationQuery()
 
   useEffect(() => {
     if (device) {
@@ -1289,7 +1292,8 @@ const SensorSetupScreen = () => {
   useEffect(() => {
     if (!device) return
     ;(async () => {
-      setIsPreconfigLoading(true)
+      // DEPRECATED: Removed preconfig loading since we're no longer fetching existing configuration
+      // setIsPreconfigLoading(true)
       let finalSensorOptions = DEFAULT_SENSOR_OPTIONS
       let sensorSource: "api" | "default" = "default"
 
@@ -1317,7 +1321,9 @@ const SensorSetupScreen = () => {
       setAvailableSensorOptions(finalSensorOptions)
       setSensorDataSource(sensorSource)
 
-      // Step 2: Fetch the latest configuration from the cloud.
+      // Step 2: DEPRECATED - Fetch the latest configuration from the cloud (commented out)
+      // This entire block is deprecated and should be removed in future versions
+      /*
       try {
         console.log(`[Config] Fetching latest configuration for S/N: ${device.serialNumber}`)
         const response = await getDeviceLatestConfig(device.serialNumber).unwrap()
@@ -1456,14 +1462,18 @@ const SensorSetupScreen = () => {
           console.error("[Config] Error fetching device configuration:", err)
         }
       }
-      setIsPreconfigLoading(false)
+      */
+      // DEPRECATED: Removed preconfig loading state since we're no longer fetching existing configuration
+      // setIsPreconfigLoading(false)
     })()
-  }, [device, getDevicePorts, getDeviceLatestConfig])
+  }, [device, getDevicePorts]) // DEPRECATED: removed getDeviceLatestConfig from dependencies
 
   if (!permissions.sensorSetupRead) {
     return null
   }
 
+  // DEPRECATED: Commented out preconfig loading screen since we're no longer fetching existing configuration
+  /*
   if (isPreconfigLoading) {
     return (
       <View style={styles.container}>
@@ -1480,6 +1490,7 @@ const SensorSetupScreen = () => {
       </View>
     )
   }
+  */
 
   return (
     <View style={styles.container}>
