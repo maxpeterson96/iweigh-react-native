@@ -29,6 +29,7 @@ import SettingSwitch from "../components/SettingSwitch"
 import SettingSelect from "../components/SettingSelect"
 import RetryButton from "../components/RetryButton"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
+import { useConnection } from "../context/ConnectionContext"
 
 type SettingsScreenRouteProp = RouteProp<RootStackParamList, "Settings">
 type SettingsNavigationProp = StackNavigationProp<RootStackParamList, "Settings">
@@ -70,6 +71,9 @@ const SettingsScreen = () => {
 
   // Permissions using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
+
+  // Connection context to check for ongoing reconnections
+  const { isDeviceReconnecting } = useConnection()
 
   // Start configuration polling on focus
   useFocusEffect(
@@ -120,6 +124,13 @@ const SettingsScreen = () => {
     setConnectionProgress("Connecting to device...")
 
     try {
+      // Check if DeviceDetailsScreen is currently reconnecting to avoid redundant attempts
+      if (isDeviceReconnecting(device.id)) {
+        setConnectionProgress("Waiting for existing connection...")
+        // Wait a bit for the ongoing reconnection to complete
+        await new Promise(resolve => setTimeout(resolve, 2000))
+      }
+
       const isConnected = await BleManager.isDeviceConnected(device.id)
       if (!isConnected) {
         await BleManager.connect(device.id, (message, attempt) => {

@@ -20,6 +20,7 @@ import InfoRow from "../components/InfoRow"
 import SensorCard from "../components/SensorCard"
 import RetryButton from "../components/RetryButton"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
+import { useConnection } from "../context/ConnectionContext"
 
 type SystemInfoScreenRouteProp = RouteProp<RootStackParamList, "SystemInfo">
 type SystemInfoNavigationProp = StackNavigationProp<RootStackParamList, "SystemInfo">
@@ -46,6 +47,9 @@ const SystemInfoScreen = () => {
 
   // Permissions using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
+
+  // Connection context to check for ongoing reconnections
+  const { isDeviceReconnecting } = useConnection()
 
   // Focus/unfocus handling
   useFocusEffect(
@@ -102,6 +106,13 @@ const SystemInfoScreen = () => {
     setConnectionProgress("Connecting to device...")
 
     try {
+      // Check if DeviceDetailsScreen is currently reconnecting to avoid redundant attempts
+      if (isDeviceReconnecting(device.id)) {
+        setConnectionProgress("Waiting for existing connection...")
+        // Wait a bit for the ongoing reconnection to complete
+        await new Promise(resolve => setTimeout(resolve, 2000))
+      }
+
       const isConnected = await BleManager.isDeviceConnected(device.id)
       if (!isConnected) {
         await BleManager.connect(device.id, (message, attempt) => {

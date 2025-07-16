@@ -21,6 +21,7 @@ import { useLazyGetDevicePortsQuery } from "../store/apiSlice"
 // DEPRECATED: useLazyGetDeviceLatestConfigurationQuery - commenting out existing configuration API
 // import { useLazyGetDevicePortsQuery, useLazyGetDeviceLatestConfigurationQuery } from "../store/apiSlice"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
+import { useConnection } from "../context/ConnectionContext"
 import {
   SensorSetupData,
   AxleGroupConfig,
@@ -252,6 +253,9 @@ const SensorSetupScreen = () => {
   // Permissions using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
 
+  // Connection context to check for ongoing reconnections
+  const { isDeviceReconnecting } = useConnection()
+
   const [showVinScanner, setShowVinScanner] = useState(false)
   const [isPreconfigLoading, setIsPreconfigLoading] = useState(false)
   const [getDevicePorts] = useLazyGetDevicePortsQuery()
@@ -291,6 +295,13 @@ const SensorSetupScreen = () => {
     
     try {
       setIsLoading(true)
+      
+      // Check if DeviceDetailsScreen is currently reconnecting to avoid redundant attempts
+      if (isDeviceReconnecting(device.id)) {
+        // Wait a bit for the ongoing reconnection to complete
+        await new Promise(resolve => setTimeout(resolve, 2000))
+      }
+      
       const isConnected = await BleManager.isDeviceConnected(device.id)
       if (!isConnected) {
         await BleManager.connect(device.id)
@@ -380,6 +391,13 @@ const SensorSetupScreen = () => {
         setAvailableSensorOptions(DEFAULT_SENSOR_OPTIONS)
         setSensorDataSource("default")
       }
+      
+      // Check if DeviceDetailsScreen is currently reconnecting to avoid redundant attempts
+      if (isDeviceReconnecting(device.id)) {
+        // Wait a bit for the ongoing reconnection to complete
+        await new Promise(resolve => setTimeout(resolve, 2000))
+      }
+      
       const isConnected = await BleManager.isDeviceConnected(device.id)
       if (!isConnected) {
         await BleManager.connect(device.id)
@@ -453,6 +471,12 @@ const SensorSetupScreen = () => {
     if (!device?.id) return false
     
     try {
+      // Check if DeviceDetailsScreen is currently reconnecting to avoid redundant attempts
+      if (isDeviceReconnecting(device.id)) {
+        // Wait a bit for the ongoing reconnection to complete
+        await new Promise(resolve => setTimeout(resolve, 2000))
+      }
+      
       const isConnected = await BleManager.isDeviceConnected(device.id)
       if (!isConnected) {
         console.log(`Silent reconnection attempt for ${device.name}...`)
@@ -556,6 +580,13 @@ const SensorSetupScreen = () => {
           bitfield: `0x${ag.sensorBitfield.toString(16).padStart(2, "0")}`,
         })),
       })
+      
+      // Check if DeviceDetailsScreen is currently reconnecting to avoid redundant attempts
+      if (isDeviceReconnecting(device.id)) {
+        // Wait a bit for the ongoing reconnection to complete
+        await new Promise(resolve => setTimeout(resolve, 2000))
+      }
+      
       const isConnected = await BleManager.isDeviceConnected(device.id)
       if (!isConnected) {
         await BleManager.connect(device.id)

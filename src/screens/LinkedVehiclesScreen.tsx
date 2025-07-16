@@ -26,6 +26,7 @@ import LinkedVehicleCard from "../components/LinkedVehicleCard"
 import NearbyTrailerCard from "../components/NearbyTrailerCard"
 import RetryButton from "../components/RetryButton"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
+import { useConnection } from "../context/ConnectionContext"
 
 type LinkedVehiclesScreenRouteProp = RouteProp<RootStackParamList, "LinkedVehicles">
 type LinkedVehiclesNavigationProp = StackNavigationProp<RootStackParamList, "LinkedVehicles">
@@ -53,6 +54,9 @@ const LinkedVehiclesScreen = () => {
   
   // Permissions using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
+
+  // Connection context to check for ongoing reconnections
+  const { isDeviceReconnecting } = useConnection()
 
   // LinkedVehiclesScreen: Manage and display linked trailers for a device
   // Imports and setup
@@ -161,6 +165,13 @@ const LinkedVehiclesScreen = () => {
     setConnectionProgress("Connecting to device...")
 
     try {
+      // Check if DeviceDetailsScreen is currently reconnecting to avoid redundant attempts
+      if (isDeviceReconnecting(device.id)) {
+        setConnectionProgress("Waiting for existing connection...")
+        // Wait a bit for the ongoing reconnection to complete
+        await new Promise(resolve => setTimeout(resolve, 2000))
+      }
+
       const isConnected = await BleManager.isDeviceConnected(device.id)
       if (!isConnected) {
         await BleManager.connect(device.id, (message, attempt) => {

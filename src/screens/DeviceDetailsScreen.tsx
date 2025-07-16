@@ -5,7 +5,9 @@ import { useRoute, useFocusEffect, useNavigation } from "@react-navigation/nativ
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
+import { useConnection } from "../context/ConnectionContext"
 import LoadingScreen from "../components/LoadingScreen"
+import ReconnectionIndicator from "../components/ReconnectionIndicator"
 import type { DeviceDetails, IWeighDevice } from "../types/Device"
 import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
@@ -44,6 +46,9 @@ const DeviceDetailsScreen = () => {
 
   // Permission state using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
+
+  // Connection context for coordinating reconnection across screens
+  const { setReconnecting, clearReconnecting, isDeviceReconnecting } = useConnection()
 
   const DROPDOWN_MENU_WIDTH = 200
 
@@ -189,14 +194,24 @@ const DeviceDetailsScreen = () => {
           console.log(`Connection lost to ${device.name}, attempting silent reconnection...`)
           setConnectionState("connecting")
           
+          // Set reconnection state in context to show floating indicator
+          setReconnecting(device.id, "Trying to reconnect...")
+          
           await BleManager.connect(device.id)
           if (isMountedRef.current) {
             setConnectionState("connected")
             console.log(`Silent reconnection successful to ${device.name}`)
+            
+            // Clear reconnection state from context
+            clearReconnecting()
           }
         }
       } catch (error) {
         console.warn("Connection monitoring check failed:", error)
+        
+        // Clear reconnection state on error
+        clearReconnecting()
+        
         if (connectionState === "connected" && isMountedRef.current) {
           setConnectionState("failed")
           // Retry establishing connection using silent reconnection only if still mounted
@@ -222,6 +237,9 @@ const DeviceDetailsScreen = () => {
       setConnectionState("connecting")
       console.log(`Attempting silent reconnection to ${device.name}...`)
 
+      // Set reconnection state in context to show floating indicator
+      setReconnecting(device.id, "Trying to reconnect...")
+
       const isConnected = await BleManager.isDeviceConnected(device.id)
       if (!isConnected && isMountedRef.current) {
         await BleManager.connect(device.id)
@@ -230,6 +248,9 @@ const DeviceDetailsScreen = () => {
       if (!isMountedRef.current) return
       setConnectionState("connected")
       console.log(`Silent reconnection successful to ${device.name}`)
+
+      // Clear reconnection state from context
+      clearReconnecting()
 
       // Load device details using GATT polling if not already loaded
       if (!deviceDetails && isMountedRef.current) {
@@ -259,6 +280,10 @@ const DeviceDetailsScreen = () => {
       }
     } catch (error) {
       console.error("Silent reconnection failed:", error)
+      
+      // Clear reconnection state on error
+      clearReconnecting()
+      
       if (!isMountedRef.current) return
       
       setConnectionState("failed")
@@ -516,13 +541,15 @@ const DeviceDetailsScreen = () => {
   }
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={[
-        styles.scrollContent,
-        {
-          paddingBottom: Math.max(20, insets.bottom + 20),
-        },
+    <View style={styles.container}>
+      <ReconnectionIndicator />
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingBottom: Math.max(20, insets.bottom + 20),
+          },
       ]}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       showsVerticalScrollIndicator={false}
@@ -713,6 +740,7 @@ const DeviceDetailsScreen = () => {
         </DropdownMenu>
       </View>
     </ScrollView>
+    </View>
   )
 }
 
