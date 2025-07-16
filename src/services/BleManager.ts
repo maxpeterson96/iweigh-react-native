@@ -1,4 +1,4 @@
-import type { IWeighDevice, DeviceDetails } from "../types/Device"
+import type { IWeighDevice, DeviceDetails, AxleGroup } from "../types/Device"
 import { BleConnectionManager } from "./ble/BleConnectionManager"
 import { DeviceParser } from "./ble/DeviceParser"
 import { DeviceDataManager } from "./ble/DeviceDataManager"
@@ -291,6 +291,39 @@ class BleManagerService {
       onProgress,
       deviceId,
     )
+  }
+
+  // Optimized GATT polling methods for screen-specific characteristics
+  async readDeviceDetailsScreenData(
+    deviceId: string,
+    onProgress?: (message: string, attempt: number) => void,
+  ): Promise<{
+    gvw: number
+    gcw?: number
+    serialNumber?: string
+    friendlyName?: string
+    scaleType?: string
+    weightBroadcast?: boolean
+    scaleStatus?: number
+    sequenceNumber?: number
+    axleGroups: AxleGroup[]
+  }> {
+    return this.characteristicManager.readDeviceDetailsScreenData(deviceId, onProgress)
+  }
+
+  async readSettingsScreenData(
+    deviceId: string,
+    onProgress?: (message: string, attempt: number) => void,
+  ): Promise<{
+    assetId: string
+    weightBroadcast: boolean
+    j1939Baudrate: "auto" | "250kbps" | "500kbps"
+    fskEnabled?: boolean
+    datastreamEnabled?: boolean
+    datastreamMode?: "RES10" | "RES20" | "OBM10" | "OBM20"
+    weightUnits?: "kg" | "lb"
+  }> {
+    return this.characteristicManager.readSettingsScreenData(deviceId, onProgress)
   }
 
   decodeBase64ToBytes(base64: string): number[] {

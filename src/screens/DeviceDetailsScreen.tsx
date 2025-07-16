@@ -39,6 +39,7 @@ const DeviceDetailsScreen = () => {
   const menuButtonRef = useRef<RNView | null>(null)
   const [dropdownPosition, setDropdownPosition] = useState<{ top: number; left?: number } | null>(null)
   const connectionMonitorCleanupRef = useRef<(() => void) | null>(null)
+  const gattPollingCleanupRef = useRef<(() => void) | null>(null)
   const isMountedRef = useRef(true)
 
   // Permission state using custom hook
@@ -46,17 +47,17 @@ const DeviceDetailsScreen = () => {
 
   const DROPDOWN_MENU_WIDTH = 200
 
-  // Register/unregister BLE device update callback on focus
+  // Start GATT polling on focus
   useFocusEffect(
     useCallback(() => {
       console.log(`DeviceDetailsScreen focused for device ${device.name}`)
 
-      // Register for real-time updates for this specific device
-      BleManager.registerDeviceUpdateCallback(device.id, handleDeviceUpdate)
+      // Start GATT polling for real-time updates
+      startGattPolling()
 
       return () => {
         console.log(`DeviceDetailsScreen unfocused for device ${device.name}`)
-        BleManager.unregisterDeviceUpdateCallback(device.id)
+        stopGattPolling()
       }
     }, [device.id, device.name]),
   )
@@ -70,6 +71,9 @@ const DeviceDetailsScreen = () => {
       // Mark component as unmounted
       isMountedRef.current = false
       
+      // Stop GATT polling
+      stopGattPolling()
+      
       // Clean up connection monitoring
       if (connectionMonitorCleanupRef.current) {
         connectionMonitorCleanupRef.current()
@@ -77,11 +81,8 @@ const DeviceDetailsScreen = () => {
       }
       
       if (device?.id) {
-        console.log(`DeviceDetailsScreen unmounting, disconnecting from device: ${device.name}`)
+        console.log(`DeviceDetailsScreen unmounting, cancelling operations for device: ${device.name}`)
         BleManager.cancelDeviceOperations(device.id)
-        BleManager.disconnect(device.id).catch((error) => {
-          console.warn("Failed to disconnect during DeviceDetailsScreen cleanup:", error)
-        })
       }
     }
   }, [])
@@ -125,15 +126,33 @@ const DeviceDetailsScreen = () => {
       setConnectionMessage("Connected successfully")
       console.log(`Persistent connection established to ${device.name}`)
 
-      // Load device details if not already loaded
+      // Load initial device details using GATT polling if not already loaded
       if (!deviceDetails && isMountedRef.current) {
         setConnectionMessage("Loading device details...")
-        const details = await BleManager.readDeviceDetails(device.id)
-        if (isMountedRef.current) setDeviceDetails(details)
+        const gattData = await BleManager.readDeviceDetailsScreenData(device.id)
+        
+        if (isMountedRef.current) {
+          const initialDetails: DeviceDetails = {
+            firmwareVersion: "",
+            vin: "",
+            gvw: gattData.gvw,
+            gcw: gattData.gcw || 0,
+            scaleStatus: gattData.scaleStatus || 0,
+            sequenceNumber: gattData.sequenceNumber || 0,
+            uptime: 0,
+            weightBroadcast: gattData.weightBroadcast || false,
+            axleGroups: gattData.axleGroups,
+            linkedDevices: [],
+          }
+          setDeviceDetails(initialDetails)
+        }
       }
 
-      // Start monitoring connection health
-      if (isMountedRef.current) startConnectionMonitoring()
+      // Start monitoring connection health and GATT polling
+      if (isMountedRef.current) {
+        startConnectionMonitoring()
+        startGattPolling()
+      }
     } catch (error) {
       console.error("Failed to establish persistent connection:", error)
       if (!isMountedRef.current) return
@@ -212,14 +231,32 @@ const DeviceDetailsScreen = () => {
       setConnectionState("connected")
       console.log(`Silent reconnection successful to ${device.name}`)
 
-      // Load device details if not already loaded
+      // Load device details using GATT polling if not already loaded
       if (!deviceDetails && isMountedRef.current) {
-        const details = await BleManager.readDeviceDetails(device.id)
-        if (isMountedRef.current) setDeviceDetails(details)
+        const gattData = await BleManager.readDeviceDetailsScreenData(device.id)
+        
+        if (isMountedRef.current) {
+          const initialDetails: DeviceDetails = {
+            firmwareVersion: "",
+            vin: "",
+            gvw: gattData.gvw,
+            gcw: gattData.gcw || 0,
+            scaleStatus: gattData.scaleStatus || 0,
+            sequenceNumber: gattData.sequenceNumber || 0,
+            uptime: 0,
+            weightBroadcast: gattData.weightBroadcast || false,
+            axleGroups: gattData.axleGroups,
+            linkedDevices: [],
+          }
+          setDeviceDetails(initialDetails)
+        }
       }
 
-      // Restart monitoring connection health
-      if (isMountedRef.current) startConnectionMonitoring()
+      // Restart monitoring connection health and GATT polling
+      if (isMountedRef.current) {
+        startConnectionMonitoring()
+        startGattPolling()
+      }
     } catch (error) {
       console.error("Silent reconnection failed:", error)
       if (!isMountedRef.current) return
@@ -234,20 +271,110 @@ const DeviceDetailsScreen = () => {
     }
   }
 
-  // BLE device update handler
-  const handleDeviceUpdate = useCallback((updatedDevice: IWeighDevice) => {
-    console.log(`Real-time weight update for ${updatedDevice.name}: GVW=${updatedDevice.gvw}kg`)
-    setDevice(updatedDevice)
-    setLastWeightUpdate(new Date())
-  }, [])
+  // GATT polling for real-time device data updates
+  const startGattPolling = () => {
+    // Clear any existing polling
+    stopGattPolling()
+
+    const pollingInterval = setInterval(async () => {
+      if (!device?.id || !isMountedRef.current || connectionState !== "connected") {
+        return
+      }
+
+      try {
+        // Poll device details screen specific characteristics
+        const gattData = await BleManager.readDeviceDetailsScreenData(device.id)
+        
+        if (!isMountedRef.current) return
+
+        // Update device state with GATT data
+        const updatedDevice: IWeighDevice = {
+          ...device,
+          gvw: gattData.gvw,
+          gcw: gattData.gcw,
+          serialNumber: gattData.serialNumber || device.serialNumber,
+          friendlyName: gattData.friendlyName || device.friendlyName,
+          name: gattData.friendlyName || device.name,
+          scaleType: gattData.scaleType || device.scaleType,
+          weightBroadcastEnabled: gattData.weightBroadcast,
+          axleGroups: gattData.axleGroups,
+        }
+
+        setDevice(updatedDevice)
+        setLastWeightUpdate(new Date())
+
+        // Update device details with GATT data
+        const updatedDetails: DeviceDetails = {
+          firmwareVersion: deviceDetails?.firmwareVersion || "",
+          vin: deviceDetails?.vin || "",
+          gvw: gattData.gvw,
+          gcw: gattData.gcw || 0,
+          scaleStatus: gattData.scaleStatus || 0,
+          sequenceNumber: gattData.sequenceNumber || 0,
+          uptime: deviceDetails?.uptime || 0,
+          weightBroadcast: gattData.weightBroadcast || false,
+          axleGroups: gattData.axleGroups,
+          linkedDevices: deviceDetails?.linkedDevices || [],
+        }
+
+        setDeviceDetails(updatedDetails)
+
+        console.log(`GATT polling update for ${device.name}: GVW=${gattData.gvw}kg, axles=${gattData.axleGroups.length}`)
+      } catch (error) {
+        console.warn("GATT polling failed:", error)
+        // Don't stop polling on single failures, just log the error
+      }
+    }, 2000) // Poll every 2 seconds for real-time weight updates
+
+    // Store cleanup function
+    gattPollingCleanupRef.current = () => clearInterval(pollingInterval)
+  }
+
+  const stopGattPolling = () => {
+    if (gattPollingCleanupRef.current) {
+      gattPollingCleanupRef.current()
+      gattPollingCleanupRef.current = null
+    }
+  }
 
   // Pull-to-refresh handler
   const onRefresh = async () => {
     setRefreshing(true)
     try {
       if (connectionState === "connected") {
-        const details = await BleManager.readDeviceDetails(device.id)
-        setDeviceDetails(details)
+        // Use GATT polling to refresh device data
+        const gattData = await BleManager.readDeviceDetailsScreenData(device.id)
+        
+        // Update device state with fresh GATT data
+        const updatedDevice: IWeighDevice = {
+          ...device,
+          gvw: gattData.gvw,
+          gcw: gattData.gcw,
+          serialNumber: gattData.serialNumber || device.serialNumber,
+          friendlyName: gattData.friendlyName || device.friendlyName,
+          name: gattData.friendlyName || device.name,
+          scaleType: gattData.scaleType || device.scaleType,
+          weightBroadcastEnabled: gattData.weightBroadcast,
+          axleGroups: gattData.axleGroups,
+        }
+
+        setDevice(updatedDevice)
+
+        // Update device details with fresh GATT data
+        const updatedDetails: DeviceDetails = {
+          firmwareVersion: deviceDetails?.firmwareVersion || "",
+          vin: deviceDetails?.vin || "",
+          gvw: gattData.gvw,
+          gcw: gattData.gcw || 0,
+          scaleStatus: gattData.scaleStatus || 0,
+          sequenceNumber: gattData.sequenceNumber || 0,
+          uptime: deviceDetails?.uptime || 0,
+          weightBroadcast: gattData.weightBroadcast || false,
+          axleGroups: gattData.axleGroups,
+          linkedDevices: deviceDetails?.linkedDevices || [],
+        }
+
+        setDeviceDetails(updatedDetails)
       } else {
         // Try to re-establish connection if not connected (using silent reconnection)
         await attemptSilentReconnection()

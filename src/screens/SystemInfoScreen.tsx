@@ -47,15 +47,12 @@ const SystemInfoScreen = () => {
   // Permissions using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
 
-  // Register/unregister for BLE device updates on focus
+  // Focus/unfocus handling
   useFocusEffect(
     useCallback(() => {
       console.log(`SystemInfoScreen focused for device ${device.name}`)
-      BleManager.registerDeviceUpdateCallback(device.id, handleDeviceUpdate)
-
       return () => {
         console.log(`SystemInfoScreen unfocused for device ${device.name}`)
-        BleManager.unregisterDeviceUpdateCallback(device.id)
       }
     }, [device.id, device.name]),
   )
@@ -98,11 +95,6 @@ const SystemInfoScreen = () => {
       }
     }
   }, [permissions.configurationProfilesRead, permissionsLoading])
-
-  const handleDeviceUpdate = useCallback((updatedDevice: IWeighDevice) => {
-    console.log("System info screen received device update:", updatedDevice.name)
-    setDevice(updatedDevice)
-  }, [])
 
   // Connect to device and load system information
   const connectAndLoadSystemInfo = async () => {

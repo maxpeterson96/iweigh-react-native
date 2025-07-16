@@ -130,11 +130,9 @@ const LinkedVehiclesScreen = () => {
       if (isLoadingRef.current) {
         return
       }
-      BleManager.registerDeviceUpdateCallback(device.id, handleDeviceUpdate)
       BleManager.registerGlobalUpdateCallback(handleGlobalDeviceUpdate)
       loadLinkedVehiclesData()
       return () => {
-        BleManager.unregisterDeviceUpdateCallback(device.id)
         BleManager.unregisterGlobalUpdateCallback(handleGlobalDeviceUpdate)
         stopContinuousMonitoring()
       }
@@ -151,11 +149,6 @@ const LinkedVehiclesScreen = () => {
       }
     }
   }, [device.id, stopContinuousMonitoring])
-
-  // Update device state when BLE device changes
-  const handleDeviceUpdate = useCallback((updatedDevice: IWeighDevice) => {
-    setDevice(updatedDevice)
-  }, [])
 
   // Load linked vehicles and nearby trailers
   const loadLinkedVehiclesData = async () => {

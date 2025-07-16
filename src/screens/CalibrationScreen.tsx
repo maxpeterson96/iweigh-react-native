@@ -99,26 +99,12 @@ const CalibrationScreen = () => {
 
   useFocusEffect(
     useCallback(() => {
-      // Register/unregister BLE device update callback on focus
       console.log(`CalibrationScreen focused for device ${device?.name}`)
-      if (device) {
-        BleManager.registerDeviceUpdateCallback(device.id, handleDeviceUpdate)
-      }
-
       return () => {
         console.log(`CalibrationScreen unfocused for device ${device?.name}`)
-        if (device) {
-          BleManager.unregisterDeviceUpdateCallback(device.id)
-        }
       }
     }, [device]),
   )
-
-  // BLE device update handler
-  const handleDeviceUpdate = useCallback((updatedDevice: IWeighDevice) => {
-    console.log("Calibration screen received device update:", updatedDevice.name)
-    // Device update logic can be added here if needed
-  }, [])
 
   // Load axle group configuration and calibration data from device
   const loadAxleGroupsAndCalibration = async () => {

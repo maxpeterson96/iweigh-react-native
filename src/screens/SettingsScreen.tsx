@@ -51,6 +51,7 @@ const SettingsScreen = () => {
   const [connectionProgress, setConnectionProgress] = useState<string>("")
   const [saveProgress, setSaveProgress] = useState<string>("")
   const [isLoading, setIsLoading] = useState(true)
+  const configPollingCleanupRef = useRef<(() => void) | null>(null)
 
   // Settings state
   const [settings, setSettings] = useState<DeviceSettings>({
@@ -70,15 +71,15 @@ const SettingsScreen = () => {
   // Permissions using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
 
-  // Register/unregister for BLE device updates on focus
+  // Start configuration polling on focus
   useFocusEffect(
     useCallback(() => {
       console.log(`SettingsScreen focused for device ${device.name}`)
-      BleManager.registerDeviceUpdateCallback(device.id, handleDeviceUpdate)
+      startConfigPolling()
 
       return () => {
         console.log(`SettingsScreen unfocused for device ${device.name}`)
-        BleManager.unregisterDeviceUpdateCallback(device.id)
+        stopConfigPolling()
       }
     }, [device.id, device.name]),
   )
@@ -89,6 +90,7 @@ const SettingsScreen = () => {
     // Cancel operations when component unmounts
     return () => {
       isMountedRef.current = false
+      stopConfigPolling()
       if (device?.id) {
         console.log(`SettingsScreen unmounting, cancelling operations for device: ${device.name}`)
         BleManager.cancelDeviceOperations(device.id)
@@ -112,16 +114,6 @@ const SettingsScreen = () => {
       )
     }
   }, [permissions.preferencesRead, permissionsLoading])
-
-  const handleDeviceUpdate = useCallback((updatedDevice: IWeighDevice) => {
-    console.log(
-      "Settings screen received device update:",
-      updatedDevice.name,
-      "broadcast enabled:",
-      updatedDevice.weightBroadcastEnabled,
-    )
-    setDevice(updatedDevice)
-  }, [])
 
   const connectAndLoadSettings = async () => {
     setConnectionState("connecting")
@@ -158,115 +150,24 @@ const SettingsScreen = () => {
     try {
       setConnectionProgress("Loading device settings...")
 
-      // Read Friendly Name (Asset ID)
-      const friendlyNameData = await BleManager.readCharacteristic(
-        device.id,
-        BleConstants.IWEIGH_SERVICE_UUID,
-        BleConstants.FRIENDLY_NAME_UUID,
-      )
+      // Use optimized GATT method to read settings-relevant characteristics
+      const settingsData = await BleManager.readSettingsScreenData(device.id)
 
-      // Read Weight Broadcast setting
-      const weightBroadcastData = await BleManager.readCharacteristic(
-        device.id,
-        BleConstants.IWEIGH_SERVICE_UUID,
-        BleConstants.WEIGHT_BROADCAST_UUID,
-      )
-
-      // Read J1939 Baudrate setting
-      const baudrateData = await BleManager.readCharacteristic(
-        device.id,
-        BleConstants.IWEIGH_SERVICE_UUID,
-        BleConstants.J1939_BAUDRATE_UUID,
-      )
-
-      // Parse the basic data
-      const assetId = friendlyNameData ? decodeBase64ToString(friendlyNameData) : ""
-      const weightBroadcast = weightBroadcastData ? BleManager.decodeBase64ToBytes(weightBroadcastData)[0] === 1 : true
-
-      let j1939Baudrate: "auto" | "250kbps" | "500kbps" = "auto"
-      if (baudrateData) {
-        const baudrateValue = BleManager.decodeBase64ToBytes(baudrateData)[0]
-        switch (baudrateValue) {
-          case 0:
-            j1939Baudrate = "auto"
-            break
-          case 1:
-            j1939Baudrate = "250kbps"
-            break
-          case 2:
-            j1939Baudrate = "500kbps"
-            break
-        }
-      }
-
-      // Initialize settings with basic values
+      // Update settings state with GATT data
       const newSettings = {
-        assetId: assetId.trim(),
-        weightBroadcast,
-        j1939Baudrate,
-        fskEnabled: false,
-        datastreamEnabled: false,
-        datastreamMode: "RES10" as "RES10" | "RES20" | "OBM10" | "OBM20",
-      }
-
-      // Read FSK settings if device supports FSK
-      if (device.supportsFsk) {
-        try {
-          const fskEnabledData = await BleManager.readCharacteristic(
-            device.id,
-            BleConstants.IWEIGH_SERVICE_UUID,
-            BleConstants.FSK_ENABLED_UUID,
-          )
-          if (fskEnabledData) {
-            newSettings.fskEnabled = BleManager.decodeBase64ToBytes(fskEnabledData)[0] === 1
-          }
-        } catch (error) {
-          console.warn("Failed to read FSK enabled:", error)
-        }
-
-        try {
-          const datastreamEnabledData = await BleManager.readCharacteristic(
-            device.id,
-            BleConstants.IWEIGH_SERVICE_UUID,
-            BleConstants.DATASTREAM_ENABLED_UUID,
-          )
-          if (datastreamEnabledData) {
-            newSettings.datastreamEnabled = BleManager.decodeBase64ToBytes(datastreamEnabledData)[0] === 1
-          }
-        } catch (error) {
-          console.warn("Failed to read datastream enabled:", error)
-        }
-
-        try {
-          const datastreamModeData = await BleManager.readCharacteristic(
-            device.id,
-            BleConstants.IWEIGH_SERVICE_UUID,
-            BleConstants.DATASTREAM_MODE_UUID,
-          )
-          if (datastreamModeData) {
-            const modeValue = BleManager.decodeBase64ToBytes(datastreamModeData)[0]
-            switch (modeValue) {
-              case 0:
-                newSettings.datastreamMode = "RES10"
-                break
-              case 1:
-                newSettings.datastreamMode = "RES20"
-                break
-              case 2:
-                newSettings.datastreamMode = "OBM10"
-                break
-              case 3:
-                newSettings.datastreamMode = "OBM20"
-                break
-            }
-          }
-        } catch (error) {
-          console.warn("Failed to read datastream mode:", error)
-        }
+        assetId: settingsData.assetId,
+        weightBroadcast: settingsData.weightBroadcast,
+        j1939Baudrate: settingsData.j1939Baudrate,
+        fskEnabled: settingsData.fskEnabled || false,
+        datastreamEnabled: settingsData.datastreamEnabled || false,
+        datastreamMode: settingsData.datastreamMode || "RES10",
       }
 
       setSettings(newSettings)
       setConnectionProgress("Settings loaded successfully")
+      
+      // Start configuration polling after initial load
+      startConfigPolling()
     } catch (error) {
       console.error("Failed to load settings:", error)
       if (isMountedRef.current) {
@@ -504,6 +405,60 @@ const SettingsScreen = () => {
   }
 
   const isOnline = device.isOnline !== false
+
+  // Configuration GATT polling for real-time settings updates
+  const startConfigPolling = () => {
+    // Clear any existing polling
+    stopConfigPolling()
+
+    const pollingInterval = setInterval(async () => {
+      if (!device?.id || !isMountedRef.current || connectionState !== "connected") {
+        return
+      }
+
+      try {
+        // Poll settings screen specific characteristics
+        const settingsData = await BleManager.readSettingsScreenData(device.id)
+
+        if (!isMountedRef.current) return
+
+        // Update settings state with fresh GATT data
+        setSettings({
+          assetId: settingsData.assetId,
+          weightBroadcast: settingsData.weightBroadcast,
+          j1939Baudrate: settingsData.j1939Baudrate,
+          fskEnabled: settingsData.fskEnabled || false,
+          datastreamEnabled: settingsData.datastreamEnabled || false,
+          datastreamMode: settingsData.datastreamMode || "RES10",
+        })
+
+        // Update device state if needed
+        const updatedDevice: IWeighDevice = {
+          ...device,
+          friendlyName: settingsData.assetId,
+          name: settingsData.assetId || device.name,
+          weightBroadcastEnabled: settingsData.weightBroadcast,
+        }
+
+        setDevice(updatedDevice)
+
+        console.log(`Config polling update for ${device.name}: broadcast=${settingsData.weightBroadcast}, assetId=${settingsData.assetId}`)
+      } catch (error) {
+        console.warn("Config polling failed:", error)
+        // Don't stop polling on single failures, just log the error
+      }
+    }, 5000) // Poll every 5 seconds for configuration updates
+
+    // Store cleanup function
+    configPollingCleanupRef.current = () => clearInterval(pollingInterval)
+  }
+
+  const stopConfigPolling = () => {
+    if (configPollingCleanupRef.current) {
+      configPollingCleanupRef.current()
+      configPollingCleanupRef.current = null
+    }
+  }
 
   if (isLoading) {
     return (
