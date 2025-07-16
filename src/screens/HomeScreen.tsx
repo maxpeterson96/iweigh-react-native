@@ -2,6 +2,7 @@ import React from "react"
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs"
 import { View, Text, StyleSheet } from "react-native"
 import ScanScreen from "./ScanScreen"
+import QRScannerScreen from "./QRScannerScreen"
 
 // Tab navigation param list
 export type HomeTabParamList = {
@@ -20,19 +21,6 @@ const PreconfigScreen = () => {
       <Text style={styles.placeholderTitle}>Preconfig</Text>
       <Text style={styles.placeholderSubtitle}>
         Coming soon - Device preconfiguration settings
-      </Text>
-    </View>
-  )
-}
-
-// Placeholder component for QR Scanner tab
-const QRScannerScreen = () => {
-  return (
-    <View style={styles.placeholderContainer}>
-      <Text style={styles.placeholderIcon}>QR</Text>
-      <Text style={styles.placeholderTitle}>QR Scanner</Text>
-      <Text style={styles.placeholderSubtitle}>
-        Coming soon - QR code scanning functionality
       </Text>
     </View>
   )
