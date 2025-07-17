@@ -164,8 +164,8 @@ const DeviceDetailsScreen = () => {
         
         if (isMountedRef.current) {
           const initialDetails: DeviceDetails = {
-            firmwareVersion: "",
-            vin: "",
+            firmwareVersion: gattData.firmwareVersion || "",
+            vin: gattData.vin || "",
             gvw: gattData.gvw,
             gcw: gattData.gcw || 0,
             scaleStatus: gattData.scaleStatus || 0,
@@ -284,8 +284,8 @@ const DeviceDetailsScreen = () => {
         
         if (isMountedRef.current) {
           const initialDetails: DeviceDetails = {
-            firmwareVersion: "",
-            vin: "",
+            firmwareVersion: gattData.firmwareVersion || "",
+            vin: gattData.vin || "",
             gvw: gattData.gvw,
             gcw: gattData.gcw || 0,
             scaleStatus: gattData.scaleStatus || 0,
@@ -356,8 +356,8 @@ const DeviceDetailsScreen = () => {
 
         // Update device details with fresh GATT data (no cache)
         const updatedDetails: DeviceDetails = {
-          firmwareVersion: deviceDetails?.firmwareVersion || "",
-          vin: deviceDetails?.vin || "",
+          firmwareVersion: gattData.firmwareVersion || deviceDetails?.firmwareVersion || "",
+          vin: gattData.vin || deviceDetails?.vin || "",
           gvw: gattData.gvw,
           gcw: gattData.gcw || 0,
           scaleStatus: gattData.scaleStatus || 0,
@@ -413,8 +413,8 @@ const DeviceDetailsScreen = () => {
 
         // Update device details with fresh GATT data
         const updatedDetails: DeviceDetails = {
-          firmwareVersion: deviceDetails?.firmwareVersion || "",
-          vin: deviceDetails?.vin || "",
+          firmwareVersion: gattData.firmwareVersion || deviceDetails?.firmwareVersion || "",
+          vin: gattData.vin || deviceDetails?.vin || "",
           gvw: gattData.gvw,
           gcw: gattData.gcw || 0,
           scaleStatus: gattData.scaleStatus || 0,

@@ -645,6 +645,8 @@ export class CharacteristicManager {
     gcw?: number
     serialNumber?: string
     friendlyName?: string
+    firmwareVersion?: string
+    vin?: string
     scaleType?: string
     weightBroadcast?: boolean
     scaleStatus?: number
@@ -666,6 +668,8 @@ export class CharacteristicManager {
           gcw: undefined as number | undefined,
           serialNumber: undefined as string | undefined,
           friendlyName: undefined as string | undefined,
+          firmwareVersion: undefined as string | undefined,
+          vin: undefined as string | undefined,
           scaleType: undefined as string | undefined,
           weightBroadcast: undefined as boolean | undefined,
           scaleStatus: undefined as number | undefined,
@@ -723,6 +727,32 @@ export class CharacteristicManager {
           }
         } catch (error) {
           console.warn("Failed to read friendly name:", error)
+        }
+
+        // Read Firmware Version (displayed in device details)
+        try {
+          const firmwareChar = await device.readCharacteristicForService(
+            BleConstants.IWEIGH_SERVICE_UUID,
+            BleConstants.FIRMWARE_VERSION_UUID,
+          )
+          if (firmwareChar.value) {
+            data.firmwareVersion = this.decodeBase64ToString(firmwareChar.value).trim()
+          }
+        } catch (error) {
+          console.warn("Failed to read firmware version:", error)
+        }
+
+        // Read VIN (Vehicle Identification Number - displayed in device details)
+        try {
+          const vinChar = await device.readCharacteristicForService(
+            BleConstants.IWEIGH_SERVICE_UUID,
+            BleConstants.VIN_UUID,
+          )
+          if (vinChar.value) {
+            data.vin = this.decodeBase64ToString(vinChar.value).trim()
+          }
+        } catch (error) {
+          console.warn("Failed to read VIN:", error)
         }
 
         // Read Scale Type (Asset type display)

@@ -302,6 +302,8 @@ class BleManagerService {
     gcw?: number
     serialNumber?: string
     friendlyName?: string
+    firmwareVersion?: string
+    vin?: string
     scaleType?: string
     weightBroadcast?: boolean
     scaleStatus?: number
