@@ -63,7 +63,9 @@ const CalibrationScreen = () => {
   const { permissions, loading: permissionsLoading } = usePermissions()
 
   // Connection context to check for ongoing reconnections
-  const { isDeviceReconnecting } = useConnection()
+  const { 
+    isDeviceReconnecting
+  } = useConnection()
 
   // Ref to track component mount status
   const isMountedRef = useRef(true)

@@ -217,7 +217,7 @@ export class DeviceDataManager {
 
   // Add device stability tracking
   private deviceStabilityCache: Map<string, IWeighDevice> = new Map()
-  private readonly STABILITY_CACHE_DURATION = 30000 // 30 seconds
+  private readonly STABILITY_CACHE_DURATION = 60000 // Increased to 60 seconds for better stability
 
   // Enhanced device update with stability caching
   updateDeviceWithStability(deviceId: string, device: IWeighDevice, timestamp: number): IWeighDevice {
@@ -230,7 +230,10 @@ export class DeviceDataManager {
       !device.id ||
       !device.name ||
       device.name.trim() === "" ||
-      device.name === "Unknown Device"
+      device.name === "Unknown Device" ||
+      !device.serialNumber ||
+      device.serialNumber === "Unknown" ||
+      device.serialNumber.trim() === ""
 
     if (hasInsufficientData && (existingStable || existingDevice)) {
       console.log(`Device ${deviceId} has insufficient data, preserving existing stable data`)
@@ -238,7 +241,7 @@ export class DeviceDataManager {
       const baseDevice = existingStable || existingDevice!
       const preservedDevice: IWeighDevice = {
         ...baseDevice,
-        // Only update fields that have valid new data
+        // Always update these fields from new device data if valid
         rssi: typeof device.rssi === "number" && !isNaN(device.rssi) ? device.rssi : baseDevice.rssi || -100,
         isOnline: device.isOnline !== false, // Always trust the online status from the broadcast
         lastSeen: timestamp,
@@ -257,11 +260,15 @@ export class DeviceDataManager {
           Array.isArray(device.axleGroups) && device.axleGroups.length > 0
             ? device.axleGroups
             : baseDevice.axleGroups || [],
-        // Use new serial number if it's valid, otherwise preserve existing
-        serialNumber: 
-          device.serialNumber && device.serialNumber !== "Unknown" && device.serialNumber.trim() !== ""
-            ? device.serialNumber
-            : baseDevice.serialNumber || deviceId.slice(-8).toUpperCase(),
+        // Preserve all essential display data to prevent blank cards
+        name: baseDevice.name && baseDevice.name !== "Unknown Device" ? baseDevice.name : device.name || `Device ${baseDevice.serialNumber || deviceId.slice(-6)}`,
+        serialNumber: baseDevice.serialNumber && baseDevice.serialNumber !== "Unknown" ? baseDevice.serialNumber : device.serialNumber || deviceId.slice(-8).toUpperCase(),
+        scaleType: baseDevice.scaleType || device.scaleType || "iWeigh",
+        friendlyName: baseDevice.friendlyName || device.friendlyName,
+        vin: baseDevice.vin || device.vin,
+        deviceType: baseDevice.deviceType || device.deviceType,
+        supportsFsk: baseDevice.supportsFsk ?? device.supportsFsk ?? device.serialNumber?.startsWith("004") ?? false,
+        linkedDevices: baseDevice.linkedDevices || [],
       }
 
       this.discoveredDevices.set(deviceId, preservedDevice)
@@ -278,23 +285,23 @@ export class DeviceDataManager {
 
       const minimalDevice: IWeighDevice = {
         id: deviceId,
-        name: `Device ${deviceId.slice(-6)}`,
-        serialNumber: deviceId.slice(-8).toUpperCase(),
-        scaleType: "iWeigh",
+        name: device.name?.trim() || `Device ${deviceId.slice(-6)}`,
+        serialNumber: device.serialNumber?.trim() || deviceId.slice(-8).toUpperCase(),
+        scaleType: device.scaleType?.trim() || "iWeigh",
         rssi: device.rssi || -100,
-        gvw: 0,
-        gcw: undefined,
-        isConfigured: false,
+        gvw: typeof device.gvw === "number" && !isNaN(device.gvw) ? device.gvw : 0,
+        gcw: typeof device.gcw === "number" && !isNaN(device.gcw) ? device.gcw : undefined,
+        isConfigured: device.isConfigured ?? false,
         isOnline: device.isOnline !== false,
-        friendlyName: undefined,
-        vin: undefined,
-        axleGroups: [],
-        weightBroadcastEnabled: undefined,
-        isFskEnabled: undefined,
-        fskCurrentlyConnected: undefined,
-        trailerConnected: undefined,
-        linkedDevices: [],
-        supportsFsk: false,
+        friendlyName: device.friendlyName?.trim() || undefined,
+        vin: device.vin?.trim() || undefined,
+        axleGroups: Array.isArray(device.axleGroups) ? device.axleGroups : [],
+        weightBroadcastEnabled: device.weightBroadcastEnabled,
+        isFskEnabled: device.isFskEnabled,
+        fskCurrentlyConnected: device.fskCurrentlyConnected,
+        trailerConnected: device.trailerConnected,
+        linkedDevices: Array.isArray(device.linkedDevices) ? device.linkedDevices : [],
+        supportsFsk: device.supportsFsk ?? device.serialNumber?.startsWith("004") ?? false,
         lastSeen: timestamp,
       }
 
@@ -314,16 +321,20 @@ export class DeviceDataManager {
       stableDevice = {
         ...existingStable,
         ...device,
-        // Preserve essential fields that shouldn't be lost
+        // Preserve essential fields that shouldn't be lost to prevent blank cards
         id: device.id || existingStable.id,
         name:
           device.name?.trim() && device.name.trim() !== "" && device.name !== "Unknown Device"
             ? device.name.trim()
-            : existingStable.name || `Device ${device.serialNumber || deviceId.slice(-6)}`,
+            : existingStable.name && existingStable.name !== "Unknown Device"
+              ? existingStable.name
+              : `Device ${device.serialNumber || existingStable.serialNumber || deviceId.slice(-6)}`,
         serialNumber:
           device.serialNumber?.trim() && device.serialNumber.trim() !== "" && device.serialNumber !== "Unknown"
             ? device.serialNumber.trim()
-            : existingStable.serialNumber || deviceId.slice(-8).toUpperCase(),
+            : existingStable.serialNumber && existingStable.serialNumber !== "Unknown"
+              ? existingStable.serialNumber
+              : deviceId.slice(-8).toUpperCase(),
         scaleType:
           device.isConfigured && device.scaleType?.trim() && device.scaleType.trim() !== ""
             ? device.scaleType.trim()

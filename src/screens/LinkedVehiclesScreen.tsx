@@ -38,7 +38,6 @@ const LinkedVehiclesScreen = () => {
   const { device: initialDevice } = route.params
   const isMountedRef = useRef(true)
   const isLoadingRef = useRef(false)
-  const monitoringIntervalRef = useRef<NodeJS.Timeout | null>(null)
   const lastLinkedVehiclesCheckRef = useRef<string>("")
 
   const [device, setDevice] = useState<IWeighDevice>(initialDevice)
@@ -71,37 +70,19 @@ const LinkedVehiclesScreen = () => {
     return trailers
   }, [])
 
-  // Start and stop continuous monitoring of linked vehicles
-  const startContinuousMonitoring = useCallback(() => {
-    if (monitoringIntervalRef.current) {
-      clearInterval(monitoringIntervalRef.current)
-    }
-    monitoringIntervalRef.current = setInterval(async () => {
-      if (!isMountedRef.current || connectionState !== "connected" || isLoadingRef.current) {
-        return
+  // Update nearby trailers from discovered devices
+  const updateNearbyTrailers = useCallback(() => {
+    try {
+      const discoveredDevices = BleManager.getDiscoveredDevices()
+      const linkedSerialNumbers = linkedVehicles.map((lv) => lv.serialNumber)
+      const filtered = filterNearbyTrailers(discoveredDevices, linkedSerialNumbers)
+      if (isMountedRef.current) {
+        setNearbyTrailers(filtered)
       }
-      try {
-        // Check linked vehicles periodically (every 10 seconds)
-        const currentLinkedVehicles = await loadLinkedVehiclesQuiet()
-        // Update nearby trailers from discovered devices
-        const discoveredDevices = BleManager.getDiscoveredDevices()
-        const linkedSerialNumbers = currentLinkedVehicles.map((lv) => lv.serialNumber)
-        const filtered = filterNearbyTrailers(discoveredDevices, linkedSerialNumbers)
-        if (isMountedRef.current) {
-          setNearbyTrailers(filtered)
-        }
-      } catch (error) {
-        console.warn("Continuous monitoring error:", error)
-      }
-    }, 10000)
-  }, [connectionState, filterNearbyTrailers])
-
-  const stopContinuousMonitoring = useCallback(() => {
-    if (monitoringIntervalRef.current) {
-      clearInterval(monitoringIntervalRef.current)
-      monitoringIntervalRef.current = null
+    } catch (error) {
+      console.warn("Error updating nearby trailers:", error)
     }
-  }, [])
+  }, [linkedVehicles, filterNearbyTrailers])
 
   // Handle global BLE device updates and update UI
   // Global device update handler - stable reference
@@ -138,21 +119,20 @@ const LinkedVehiclesScreen = () => {
       loadLinkedVehiclesData()
       return () => {
         BleManager.unregisterGlobalUpdateCallback(handleGlobalDeviceUpdate)
-        stopContinuousMonitoring()
       }
-    }, [device.id, device.name, handleGlobalDeviceUpdate, stopContinuousMonitoring]),
+    }, [device.id, device.name, handleGlobalDeviceUpdate]),
   )
 
   // Clean up on unmount
   useEffect(() => {
     return () => {
       isMountedRef.current = false
-      stopContinuousMonitoring()
       if (device?.id) {
+        console.log(`LinkedVehiclesScreen unmounting, cancelling operations for device: ${device.name}`)
         BleManager.cancelDeviceOperations(device.id)
       }
     }
-  }, [device.id, stopContinuousMonitoring])
+  }, [device.id])
 
   // Load linked vehicles and nearby trailers
   const loadLinkedVehiclesData = async () => {
@@ -192,7 +172,8 @@ const LinkedVehiclesScreen = () => {
       await loadNearbyTrailers(linkedVehiclesData)
       if (!isMountedRef.current) return
       setConnectionProgress("Linked vehicles loaded successfully")
-      startContinuousMonitoring()
+      // Update nearby trailers on initial load
+      updateNearbyTrailers()
     } catch (error) {
       if (isMountedRef.current) {
         setConnectionState("failed")
@@ -284,7 +265,6 @@ const LinkedVehiclesScreen = () => {
     if (refreshing || isLoadingRef.current) return
     setRefreshing(true)
     try {
-      stopContinuousMonitoring()
       await loadLinkedVehiclesData()
     } catch (error) {
       if (isMountedRef.current) {
@@ -312,7 +292,6 @@ const LinkedVehiclesScreen = () => {
           text: "Link",
           onPress: async () => {
             setIsLinking(true)
-            stopContinuousMonitoring()
             try {
               // First, unlink any existing trailer (slot 1)
               if (linkedVehicles.length > 0) {
@@ -324,7 +303,8 @@ const LinkedVehiclesScreen = () => {
               await loadNearbyTrailers(updatedLinkedVehicles)
               if (isMountedRef.current) {
                 Alert.alert("Success", `Trailer "${trailer.name}" has been linked successfully.`)
-                startContinuousMonitoring()
+                // Update nearby trailers after linking
+                updateNearbyTrailers()
               }
             } catch (error) {
               if (isMountedRef.current) {
@@ -332,7 +312,7 @@ const LinkedVehiclesScreen = () => {
                   "Link Failed",
                   `Failed to link trailer: ${error instanceof Error ? error.message : "Unknown error"}. Would you like to retry?`,
                   [
-                    { text: "Cancel", style: "cancel", onPress: () => startContinuousMonitoring() },
+                    { text: "Cancel", style: "cancel" },
                     { text: "Retry", onPress: () => handleLinkTrailer(trailer) },
                   ],
                 )
@@ -361,14 +341,14 @@ const LinkedVehiclesScreen = () => {
         style: "destructive",
         onPress: async () => {
           setIsUnlinking(true)
-          stopContinuousMonitoring()
           try {
             await BleManager.unlinkVehicle(device.id, linkedVehicle.slot, (message, attempt) => {})
             const updatedLinkedVehicles = await loadLinkedVehicles()
             await loadNearbyTrailers(updatedLinkedVehicles)
             if (isMountedRef.current) {
               Alert.alert("Success", "Trailer has been unlinked successfully.")
-              startContinuousMonitoring()
+              // Update nearby trailers after unlinking
+              updateNearbyTrailers()
             }
           } catch (error) {
             if (isMountedRef.current) {
@@ -376,7 +356,7 @@ const LinkedVehiclesScreen = () => {
                 "Unlink Failed",
                 `Failed to unlink trailer: ${error instanceof Error ? error.message : "Unknown error"}. Would you like to retry?`,
                 [
-                  { text: "Cancel", style: "cancel", onPress: () => startContinuousMonitoring() },
+                  { text: "Cancel", style: "cancel" },
                   { text: "Retry", onPress: () => handleUnlinkTrailer(linkedVehicle) },
                 ],
               )

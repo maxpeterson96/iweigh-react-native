@@ -1,3 +1,20 @@
+/*
+ * DeviceDetailsScreen - GATT Polling Screen
+ * 
+ * This screen establishes the primary GATT connection and handles real-time device data.
+ * 
+ * Connection Flow:
+ * 1. On mount: Connect to device
+ * 2. Start continuous GATT polling (every 2 seconds) with fresh reads (NO CACHE)
+ * 3. Other screens do only one-time GATT reads when needed
+ * 4. On unmount: Disconnect and stop GATT polling
+ * 
+ * Key Features:
+ * - All GATT reads are fresh from device (no caching)
+ * - Uses ConnectionContext to track reconnection state
+ * - Only this screen maintains persistent connection and continuous polling
+ */
+
 "use client"
 import { useState, useEffect, useCallback, useRef } from "react"
 import { View, Text, ScrollView, Alert, RefreshControl, TouchableOpacity, Modal, findNodeHandle, Dimensions } from "react-native"
@@ -48,7 +65,11 @@ const DeviceDetailsScreen = () => {
   const { permissions, loading: permissionsLoading } = usePermissions()
 
   // Connection context for coordinating reconnection across screens
-  const { setReconnecting, clearReconnecting, isDeviceReconnecting } = useConnection()
+  const { 
+    setReconnecting, 
+    clearReconnecting, 
+    isDeviceReconnecting
+  } = useConnection()
 
   const DROPDOWN_MENU_WIDTH = 200
 
@@ -86,8 +107,13 @@ const DeviceDetailsScreen = () => {
       }
       
       if (device?.id) {
-        console.log(`DeviceDetailsScreen unmounting, cancelling operations for device: ${device.name}`)
+        console.log(`DeviceDetailsScreen unmounting, disconnecting from device: ${device.name}`)
+        // Cancel any pending operations first
         BleManager.cancelDeviceOperations(device.id)
+        // Then disconnect from the device
+        BleManager.disconnect(device.id).catch((error) => {
+          console.warn(`Failed to disconnect from ${device.name} on unmount:`, error)
+        })
       }
     }
   }, [])
@@ -131,7 +157,7 @@ const DeviceDetailsScreen = () => {
       setConnectionMessage("Connected successfully")
       console.log(`Persistent connection established to ${device.name}`)
 
-      // Load initial device details using GATT polling if not already loaded
+      // Load initial device details using direct GATT reads (no cache)
       if (!deviceDetails && isMountedRef.current) {
         setConnectionMessage("Loading device details...")
         const gattData = await BleManager.readDeviceDetailsScreenData(device.id)
@@ -252,7 +278,7 @@ const DeviceDetailsScreen = () => {
       // Clear reconnection state from context
       clearReconnecting()
 
-      // Load device details using GATT polling if not already loaded
+      // Load device details using direct GATT reads (no cache) if not already loaded
       if (!deviceDetails && isMountedRef.current) {
         const gattData = await BleManager.readDeviceDetailsScreenData(device.id)
         
@@ -296,7 +322,7 @@ const DeviceDetailsScreen = () => {
     }
   }
 
-  // GATT polling for real-time device data updates
+  // GATT polling for real-time device data updates - NO CACHE, ALWAYS READ FRESH FROM DEVICE
   const startGattPolling = () => {
     // Clear any existing polling
     stopGattPolling()
@@ -307,12 +333,12 @@ const DeviceDetailsScreen = () => {
       }
 
       try {
-        // Poll device details screen specific characteristics
+        // Direct GATT read - always fresh data, no caching
         const gattData = await BleManager.readDeviceDetailsScreenData(device.id)
         
         if (!isMountedRef.current) return
 
-        // Update device state with GATT data
+        // Update device state with fresh GATT data (no cache)
         const updatedDevice: IWeighDevice = {
           ...device,
           gvw: gattData.gvw,
@@ -328,7 +354,7 @@ const DeviceDetailsScreen = () => {
         setDevice(updatedDevice)
         setLastWeightUpdate(new Date())
 
-        // Update device details with GATT data
+        // Update device details with fresh GATT data (no cache)
         const updatedDetails: DeviceDetails = {
           firmwareVersion: deviceDetails?.firmwareVersion || "",
           vin: deviceDetails?.vin || "",
@@ -344,7 +370,7 @@ const DeviceDetailsScreen = () => {
 
         setDeviceDetails(updatedDetails)
 
-        console.log(`GATT polling update for ${device.name}: GVW=${gattData.gvw}kg, axles=${gattData.axleGroups.length}`)
+        console.log(`GATT polling update for ${device.name}: GVW=${gattData.gvw}kg, axles=${gattData.axleGroups.length} [FRESH READ]`)
       } catch (error) {
         console.warn("GATT polling failed:", error)
         // Don't stop polling on single failures, just log the error

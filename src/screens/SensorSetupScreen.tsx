@@ -275,6 +275,7 @@ const SensorSetupScreen = () => {
     }
     return () => {
       if (device?.id) {
+        console.log(`SensorSetupScreen unmounting, cancelling operations for device: ${device.name}`)
         BleManager.cancelDeviceOperations(device.id)
       }
     }

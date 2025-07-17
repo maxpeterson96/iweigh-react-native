@@ -202,9 +202,10 @@ export class DeviceMonitor {
       return
     }
 
+    // For scan screen, never give up - just limit the exponential backoff
     if (this.restartAttempts >= this.maxRestartAttempts) {
-      console.error("Max restart attempts reached, giving up")
-      return
+      console.warn("Max restart attempts reached, resetting counter and continuing")
+      this.restartAttempts = 0 // Reset to continue trying
     }
 
     this.isRestarting = true
@@ -229,11 +230,14 @@ export class DeviceMonitor {
       await this.startMonitoringInternal()
 
       console.log("Monitoring restarted successfully")
+      this.restartAttempts = 0 // Reset on success
     } catch (error) {
       console.error("Failed to restart monitoring:", error)
       this.isRestarting = false
 
-      const delay = Math.min(this.baseRestartDelay * Math.pow(2, this.restartAttempts), 15000)
+      // For scan screen, use shorter delays and always retry
+      const delay = Math.min(this.baseRestartDelay * Math.pow(1.5, Math.min(this.restartAttempts, 5)), 5000)
+      console.log(`Will retry restart in ${delay}ms`)
       setTimeout(() => {
         this.restartMonitoringInternal()
       }, delay)
@@ -357,6 +361,7 @@ export class DeviceMonitor {
           `restarting=${this.isRestarting}`,
       )
 
+      // For scan screen, be more aggressive about restarting
       if (this.consecutiveHealthFailures >= this.MAX_HEALTH_FAILURES) {
         console.error("Multiple consecutive health failures, forcing restart")
         this.consecutiveHealthFailures = 0
@@ -367,6 +372,12 @@ export class DeviceMonitor {
         console.log("Health check recovered")
         this.consecutiveHealthFailures = 0
       }
+    }
+
+    // Additional check: if monitoring is not active at all, restart immediately
+    if (!isMonitoringActive && !this.isRestarting) {
+      console.warn("Monitoring is not active, forcing immediate restart")
+      this.restartMonitoringInternal()
     }
 
     this.lastHealthCheck = now

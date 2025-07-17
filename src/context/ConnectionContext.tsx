@@ -27,19 +27,21 @@ export const ConnectionProvider: React.FC<ConnectionProviderProps> = ({ children
   })
 
   const setReconnecting = useCallback((deviceId: string, message: string) => {
-    setConnectionState({
+    setConnectionState(prev => ({
+      ...prev,
       isReconnecting: true,
       reconnectingDeviceId: deviceId,
       message,
-    })
+    }))
   }, [])
 
   const clearReconnecting = useCallback(() => {
-    setConnectionState({
+    setConnectionState(prev => ({
+      ...prev,
       isReconnecting: false,
       reconnectingDeviceId: null,
       message: '',
-    })
+    }))
   }, [])
 
   const isDeviceReconnecting = useCallback((deviceId: string): boolean => {

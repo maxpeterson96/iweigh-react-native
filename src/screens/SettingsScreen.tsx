@@ -68,22 +68,25 @@ const SettingsScreen = () => {
   const [showBaudrateModal, setShowBaudrateModal] = useState(false)
   const [showDatastreamModeModal, setShowDatastreamModeModal] = useState(false)
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
 
   // Permissions using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
 
   // Connection context to check for ongoing reconnections
-  const { isDeviceReconnecting } = useConnection()
+  const { 
+    isDeviceReconnecting
+  } = useConnection()
 
-  // Start configuration polling on focus
+  // No polling needed - SettingsScreen only does initial read and manual refresh
   useFocusEffect(
     useCallback(() => {
       console.log(`SettingsScreen focused for device ${device.name}`)
-      startConfigPolling()
+      // No continuous polling needed, DeviceDetailsScreen handles that
 
       return () => {
         console.log(`SettingsScreen unfocused for device ${device.name}`)
-        stopConfigPolling()
+        // No polling to stop
       }
     }, [device.id, device.name]),
   )
@@ -94,7 +97,6 @@ const SettingsScreen = () => {
     // Cancel operations when component unmounts
     return () => {
       isMountedRef.current = false
-      stopConfigPolling()
       if (device?.id) {
         console.log(`SettingsScreen unmounting, cancelling operations for device: ${device.name}`)
         BleManager.cancelDeviceOperations(device.id)
@@ -143,7 +145,7 @@ const SettingsScreen = () => {
       setConnectionState("connected")
       setConnectionProgress("Connected successfully")
 
-      // Load current settings from device
+      // Load current settings from device using direct GATT read (no cache)
       await loadDeviceSettings()
     } catch (error) {
       console.error("Connection error:", error)
@@ -161,7 +163,7 @@ const SettingsScreen = () => {
     try {
       setConnectionProgress("Loading device settings...")
 
-      // Use optimized GATT method to read settings-relevant characteristics
+      // Use direct GATT read to get settings-relevant characteristics (no cache)
       const settingsData = await BleManager.readSettingsScreenData(device.id)
 
       // Update settings state with GATT data
@@ -177,8 +179,7 @@ const SettingsScreen = () => {
       setSettings(newSettings)
       setConnectionProgress("Settings loaded successfully")
       
-      // Start configuration polling after initial load
-      startConfigPolling()
+      // Note: Don't start config polling here - it's handled by connection logic
     } catch (error) {
       console.error("Failed to load settings:", error)
       if (isMountedRef.current) {
@@ -417,59 +418,17 @@ const SettingsScreen = () => {
 
   const isOnline = device.isOnline !== false
 
-  // Configuration GATT polling for real-time settings updates
-  const startConfigPolling = () => {
-    // Clear any existing polling
-    stopConfigPolling()
-
-    const pollingInterval = setInterval(async () => {
-      if (!device?.id || !isMountedRef.current || connectionState !== "connected") {
-        return
-      }
-
-      try {
-        // Poll settings screen specific characteristics
-        const settingsData = await BleManager.readSettingsScreenData(device.id)
-
-        if (!isMountedRef.current) return
-
-        // Update settings state with fresh GATT data
-        setSettings({
-          assetId: settingsData.assetId,
-          weightBroadcast: settingsData.weightBroadcast,
-          j1939Baudrate: settingsData.j1939Baudrate,
-          fskEnabled: settingsData.fskEnabled || false,
-          datastreamEnabled: settingsData.datastreamEnabled || false,
-          datastreamMode: settingsData.datastreamMode || "RES10",
-        })
-
-        // Update device state if needed
-        const updatedDevice: IWeighDevice = {
-          ...device,
-          friendlyName: settingsData.assetId,
-          name: settingsData.assetId || device.name,
-          weightBroadcastEnabled: settingsData.weightBroadcast,
-        }
-
-        setDevice(updatedDevice)
-
-        console.log(`Config polling update for ${device.name}: broadcast=${settingsData.weightBroadcast}, assetId=${settingsData.assetId}`)
-      } catch (error) {
-        console.warn("Config polling failed:", error)
-        // Don't stop polling on single failures, just log the error
-      }
-    }, 5000) // Poll every 5 seconds for configuration updates
-
-    // Store cleanup function
-    configPollingCleanupRef.current = () => clearInterval(pollingInterval)
-  }
-
-  const stopConfigPolling = () => {
-    if (configPollingCleanupRef.current) {
-      configPollingCleanupRef.current()
-      configPollingCleanupRef.current = null
+  // Refresh settings data from device when user pulls to refresh
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true)
+    try {
+      await loadDeviceSettings()
+    } catch (error) {
+      console.error("Refresh failed:", error)
+    } finally {
+      setRefreshing(false)
     }
-  }
+  }, [])
 
   if (isLoading) {
     return (

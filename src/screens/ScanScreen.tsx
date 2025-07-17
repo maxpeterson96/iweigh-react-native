@@ -154,21 +154,13 @@ const ScanScreen = (props: any) => {
       }
 
       updateDebounceRef.current = setTimeout(() => {
-        // Filter out devices with invalid data, but be less strict about incomplete devices coming back online
+        // Always accept devices with valid IDs - don't filter out incomplete devices
+        // This prevents blank cards by maintaining device continuity
         const validDevices = updatedDevices.filter((device) => {
-          if (!device?.id) return false;
-          
-          // During restart, be more strict about device validation
-          if (isRestarting) {
-            if (!device.name || device.name.trim() === "" || !device.serialNumber || device.serialNumber === "Unknown" || device.serialNumber.trim() === "") {
-              return false;
-            }
-          }
-          
-          return true;
+          return device?.id; // Only require ID, allow incomplete data
         });
 
-        // Always update devices for real-time weight monitoring - no RSSI throttling
+        // Always update devices for real-time weight monitoring
         setDevices((prevDevices) => {
           // Check if there are any actual changes to avoid unnecessary renders
           if (deepEqual(prevDevices, validDevices)) {
@@ -198,14 +190,14 @@ const ScanScreen = (props: any) => {
         }
       }, 50); // Reduced debounce for faster real-time updates
     },
-    [isRestarting],
+    [], // Remove isRestarting dependency to prevent re-creation
   )
 
   // Register/unregister for BLE updates when screen is focused
   useFocusEffect(
     useCallback(() => {
-      // Clear any cached data to ensure fresh real-time updates
-      BleManager.clearDevices()
+      // Don't clear devices on focus - preserve existing data to prevent re-rendering
+      // Only clear on explicit refresh
       
       // Register for continuous real-time updates
       BleManager.registerGlobalUpdateCallback(handleRealTimeUpdates)
@@ -213,9 +205,24 @@ const ScanScreen = (props: any) => {
       // Check if monitoring is active
       setIsMonitoring(BleManager.getMonitoringStatus())
 
-      // Start with empty device list and wait for real-time updates
-      setDevices([])
-      setScanStatus("Starting real-time monitoring...")
+      // Load existing devices to maintain continuity
+      const existingDevices = BleManager.getDiscoveredDevices()
+      if (existingDevices.length > 0) {
+        const validDevices = existingDevices.filter((device) => device?.id)
+        setDevices(validDevices)
+        const onlineDevices = validDevices.filter((d) => d.isOnline !== false).length
+        const offlineDevices = validDevices.length - onlineDevices
+
+        if (offlineDevices > 0) {
+          setScanStatus(
+            `Monitoring ${onlineDevices} online, ${offlineDevices} offline device${validDevices.length === 1 ? "" : "s"}`,
+          )
+        } else {
+          setScanStatus(`Monitoring ${validDevices.length} device${validDevices.length === 1 ? "" : "s"}`)
+        }
+      } else {
+        setScanStatus("Real-time monitoring active")
+      }
 
       return () => {
         BleManager.unregisterGlobalUpdateCallback(handleRealTimeUpdates)
@@ -238,7 +245,7 @@ const ScanScreen = (props: any) => {
     initializeBle()
   }, [])
 
-  // Monitor BLE health and auto-recover if needed
+  // Monitor BLE health and auto-recover if needed - ensure continuous monitoring
   useEffect(() => {
     const startHealthMonitoring = () => {
       if (healthCheckIntervalRef.current) {
@@ -252,34 +259,9 @@ const ScanScreen = (props: any) => {
         const currentMonitoringStatus = BleManager.getMonitoringStatus()
         setIsMonitoring(currentMonitoringStatus)
 
-        if (!health.isHealthy && currentMonitoringStatus) {
-          setScanStatus("Monitoring connection unstable - attempting recovery...")
-
-          // Schedule automatic restart if health continues to fail
-          if (!autoRestartTimeoutRef.current) {
-            autoRestartTimeoutRef.current = setTimeout(async () => {
-              try {
-                setIsRestarting(true)
-                await BleManager.restartMonitoring()
-                setScanStatus("Monitoring restarted automatically")
-                // Clear restart state after delay
-                setTimeout(() => {
-                  setIsRestarting(false)
-                }, 3000)
-              } catch (error) {
-                setScanStatus("Auto-restart failed - manual refresh may be needed")
-                setIsRestarting(false)
-              }
-              autoRestartTimeoutRef.current = null
-            }, 15000)
-          }
-        } else if (health.isHealthy && autoRestartTimeoutRef.current) {
-          clearTimeout(autoRestartTimeoutRef.current)
-          autoRestartTimeoutRef.current = null
-        }
-
-        if (!currentMonitoringStatus && isMonitoring) {
-          setScanStatus("Monitoring stopped - attempting restart...")
+        // Always ensure monitoring is active for scan screen
+        if (!currentMonitoringStatus) {
+          setScanStatus("Monitoring stopped - restarting immediately...")
 
           setTimeout(async () => {
             try {
@@ -291,10 +273,55 @@ const ScanScreen = (props: any) => {
                 setIsRestarting(false)
               }, 2000)
             } catch (error) {
-              setScanStatus("Failed to restart monitoring - manual refresh needed")
+              setScanStatus("Failed to restart monitoring - retrying...")
               setIsRestarting(false)
+              // Retry after a shorter delay for scan screen
+              setTimeout(async () => {
+                try {
+                  await BleManager.startMonitoring()
+                  setIsMonitoring(true)
+                } catch (retryError) {
+                  console.error("Monitoring restart retry failed:", retryError)
+                }
+              }, 1000)
             }
-          }, 2000)
+          }, 500) // Faster restart for scan screen
+        }
+
+        // Handle unhealthy monitoring but don't stop, just attempt recovery
+        if (!health.isHealthy && currentMonitoringStatus) {
+          setScanStatus("Monitoring connection unstable - attempting recovery...")
+
+          // Only schedule restart if not already scheduled
+          if (!autoRestartTimeoutRef.current) {
+            autoRestartTimeoutRef.current = setTimeout(async () => {
+              try {
+                setIsRestarting(true)
+                await BleManager.restartMonitoring()
+                setScanStatus("Monitoring restarted automatically")
+                // Clear restart state after delay
+                setTimeout(() => {
+                  setIsRestarting(false)
+                }, 3000)
+              } catch (error) {
+                setScanStatus("Auto-restart failed - will retry")
+                setIsRestarting(false)
+                // Continue retrying for scan screen
+                setTimeout(async () => {
+                  try {
+                    await BleManager.startMonitoring()
+                    setIsMonitoring(true)
+                  } catch (retryError) {
+                    console.error("Health recovery retry failed:", retryError)
+                  }
+                }, 2000)
+              }
+              autoRestartTimeoutRef.current = null
+            }, 10000) // Reduced timeout for faster recovery
+          }
+        } else if (health.isHealthy && autoRestartTimeoutRef.current) {
+          clearTimeout(autoRestartTimeoutRef.current)
+          autoRestartTimeoutRef.current = null
         }
       }, 3000)
     }
@@ -324,7 +351,7 @@ const ScanScreen = (props: any) => {
         filterDebounceRef.current = null
       }
     }
-  }, [isMonitoring])
+  }, []) // Remove isMonitoring dependency to prevent restarts
 
   // Request BLE permissions and start monitoring if allowed
   const initializeBle = async () => {
@@ -386,7 +413,7 @@ const ScanScreen = (props: any) => {
     }
 
     try {
-      // Clear all cached device data
+      // Only clear devices on explicit refresh, not on automatic restarts
       BleManager.clearDevices()
       setDevices([])
 
@@ -619,7 +646,7 @@ const ScanScreen = (props: any) => {
   const validateAndNormalizeDevice = useCallback(
     (item: IWeighDevice): IWeighDevice => {
       // Always return a valid device object, even for incomplete data
-      if (!item) {
+      if (!item || !item.id) {
         return {
           id: `unknown-${Date.now()}-${Math.random()}`,
           name: "Unknown Device",
@@ -643,26 +670,25 @@ const ScanScreen = (props: any) => {
         }
       }
 
-      // Use device ID or generate a stable one
-      const deviceId = item.id || `device-${item.serialNumber || Date.now()}`
-
       // Get existing device data from the devices state to preserve information
-      const existingDevice = devices.find((d) => d.id === deviceId)
+      const existingDevice = devices.find((d) => d.id === item.id)
 
       const normalizedDevice: IWeighDevice = {
         ...item,
-        id: deviceId,
-        // Preserve existing name if current name is empty/invalid, otherwise use current name
+        id: item.id,
+        // Always preserve valid names and never show empty names
         name:
-          item.name?.trim() && item.name.trim() !== ""
+          item.name?.trim() && item.name.trim() !== "" && item.name !== "Unknown Device"
             ? item.name.trim()
-            : existingDevice?.name?.trim() && existingDevice.name.trim() !== ""
+            : existingDevice?.name?.trim() && existingDevice.name.trim() !== "" && existingDevice.name !== "Unknown Device"
               ? existingDevice.name.trim()
               : item.friendlyName?.trim()
                 ? item.friendlyName.trim()
-                : `Device ${item.serialNumber || deviceId.slice(-6) || "Unknown"}`,
+                : item.serialNumber && item.serialNumber !== "Unknown"
+                  ? `Device ${item.serialNumber}`
+                  : `Device ${item.id.slice(-6) || "Unknown"}`,
 
-        // Preserve existing serial number if current is invalid
+        // Always preserve valid serial numbers
         serialNumber:
           item.serialNumber?.trim() && item.serialNumber.trim() !== "" && item.serialNumber !== "Unknown"
             ? item.serialNumber.trim()
@@ -670,14 +696,14 @@ const ScanScreen = (props: any) => {
                 existingDevice.serialNumber.trim() !== "" &&
                 existingDevice.serialNumber !== "Unknown"
               ? existingDevice.serialNumber.trim()
-              : deviceId.slice(-8)?.toUpperCase() || "Unknown",
+              : item.id.slice(-8)?.toUpperCase() || "Unknown",
 
         scaleType: item.scaleType?.trim() || existingDevice?.scaleType?.trim() || "iWeigh",
-        rssi: typeof item.rssi === "number" && !isNaN(item.rssi) ? item.rssi : -100,
+        rssi: typeof item.rssi === "number" && !isNaN(item.rssi) ? item.rssi : existingDevice?.rssi || -100,
         gvw: typeof item.gvw === "number" && !isNaN(item.gvw) ? item.gvw : existingDevice?.gvw || 0,
         gcw: typeof item.gcw === "number" && !isNaN(item.gcw) ? item.gcw : existingDevice?.gcw,
         isConfigured: Boolean(item.isConfigured ?? existingDevice?.isConfigured ?? false),
-        isOnline: item.isOnline !== false,
+        isOnline: item.isOnline !== false, // Default to online for new devices
         friendlyName: item.friendlyName?.trim() || existingDevice?.friendlyName?.trim() || undefined,
         vin: item.vin?.trim() || existingDevice?.vin?.trim() || undefined,
         axleGroups: Array.isArray(item.axleGroups) ? item.axleGroups : existingDevice?.axleGroups || [],
@@ -687,12 +713,18 @@ const ScanScreen = (props: any) => {
         trailerConnected: item.trailerConnected ?? existingDevice?.trailerConnected,
         linkedDevices: Array.isArray(item.linkedDevices) ? item.linkedDevices : existingDevice?.linkedDevices || [],
         supportsFsk: item.supportsFsk ?? existingDevice?.supportsFsk ?? item.serialNumber?.startsWith("004") ?? false,
-        lastSeen: item.lastSeen || Date.now(),
+        lastSeen: item.lastSeen || existingDevice?.lastSeen || Date.now(),
       }
 
-      // Final validation - ensure we never have empty essential fields
-      if (!normalizedDevice.name || normalizedDevice.name.trim() === "") {
-        normalizedDevice.name = existingDevice?.name?.trim() || `Device ${normalizedDevice.serialNumber}`
+      // Final validation - ensure we never have empty essential fields that would cause blank cards
+      if (!normalizedDevice.name || normalizedDevice.name.trim() === "" || normalizedDevice.name === "Unknown Device") {
+        if (existingDevice?.name?.trim() && existingDevice.name !== "Unknown Device") {
+          normalizedDevice.name = existingDevice.name
+        } else if (normalizedDevice.serialNumber && normalizedDevice.serialNumber !== "Unknown") {
+          normalizedDevice.name = `Device ${normalizedDevice.serialNumber}`
+        } else {
+          normalizedDevice.name = `Device ${normalizedDevice.id.slice(-6)}`
+        }
       }
 
       if (
@@ -701,16 +733,9 @@ const ScanScreen = (props: any) => {
         normalizedDevice.serialNumber.trim() === ""
       ) {
         normalizedDevice.serialNumber =
-          existingDevice?.serialNumber?.trim() || normalizedDevice.id.slice(-8).toUpperCase()
-      }
-
-      // Ensure name is never just "Device Unknown"
-      if (
-        normalizedDevice.name === "Device Unknown" &&
-        existingDevice?.name &&
-        existingDevice.name !== "Device Unknown"
-      ) {
-        normalizedDevice.name = existingDevice.name
+          existingDevice?.serialNumber?.trim() && existingDevice.serialNumber !== "Unknown"
+            ? existingDevice.serialNumber
+            : normalizedDevice.id.slice(-8).toUpperCase()
       }
 
       return normalizedDevice
