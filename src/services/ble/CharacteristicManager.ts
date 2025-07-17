@@ -705,12 +705,33 @@ export class CharacteristicManager {
 
         // Read Serial Number (Asset ID display)
         try {
+          console.log(`CharacteristicManager: Reading serial number from UUID: ${BleConstants.SERIAL_NUMBER_UUID}`)
           const serialChar = await device.readCharacteristicForService(
             BleConstants.IWEIGH_SERVICE_UUID,
             BleConstants.SERIAL_NUMBER_UUID,
           )
+          console.log(`CharacteristicManager: Serial number characteristic read result:`, {
+            hasValue: !!serialChar.value,
+            rawValue: serialChar.value,
+            base64Length: serialChar.value?.length || 0
+          })
           if (serialChar.value) {
-            data.serialNumber = this.decodeBase64ToString(serialChar.value).trim()
+            // Debug: Let's see what the bytes look like
+            const bytes = this.decodeBase64ToBytes(serialChar.value)
+            console.log(`CharacteristicManager: Raw bytes from base64:`, bytes)
+            
+            // Try both string and hex decoding
+            const decodedString = this.decodeBase64ToString(serialChar.value).trim()
+            const decodedHex = this.decodeBase64ToHex(serialChar.value)
+            
+            console.log(`CharacteristicManager: Decoded as string: "${decodedString}" (length: ${decodedString.length})`)
+            console.log(`CharacteristicManager: Decoded as hex: "${decodedHex}" (length: ${decodedHex.length})`)
+            
+            // Use hex if string is empty, otherwise use string
+            data.serialNumber = decodedString.length > 0 ? decodedString : decodedHex
+            console.log(`CharacteristicManager: Final serial number: "${data.serialNumber}"`)
+          } else {
+            console.warn("CharacteristicManager: Serial number characteristic returned null value")
           }
         } catch (error) {
           console.warn("Failed to read serial number:", error)

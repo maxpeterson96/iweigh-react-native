@@ -150,6 +150,9 @@ const DeviceDetailsScreen = () => {
       return
     }
 
+    // Declare timeout variable outside try-catch for access in both blocks
+    let connectionTimeout: NodeJS.Timeout | null = null
+
     try {
       if (!isMountedRef.current) return
       setConnectionState("connecting")
@@ -157,13 +160,14 @@ const DeviceDetailsScreen = () => {
       console.log(`Establishing persistent connection to ${device.name}...`)
 
       // Set a timeout to prevent infinite loading
-      const connectionTimeout = setTimeout(() => {
+      connectionTimeout = setTimeout(() => {
         if (!isMountedRef.current) return
-        console.warn(`Connection timeout for ${device.name}, continuing with broadcast data only`)
+        console.warn(`Connection timeout for ${device.name}, failed to load device data`)
         setConnectionState("failed")
-        setConnectionMessage("Connection failed")
+        setConnectionMessage("Connection timeout - failed to load device data")
         setIsInitialLoading(false)
-      }, 15000) // 15 second timeout
+        // Could show an error alert here if needed
+      }, 30000) // 30 second timeout (increased from 15s to allow more time for data loading)
 
       const isConnected = await BleManager.isDeviceConnected(device.id)
       if (!isConnected && isMountedRef.current) {
@@ -187,6 +191,17 @@ const DeviceDetailsScreen = () => {
         setConnectionMessage("Reading device information from GATT...")
         console.log(`DeviceDetailsScreen: Reading ALL device data from GATT characteristics for ${device.id} (ignoring advertisement data)`)
         const gattData = await BleManager.readDeviceDetailsScreenData(device.id)
+        
+        // Debug: Log the GATT data to see what we're receiving
+        console.log(`DeviceDetailsScreen: GATT data received:`, {
+          serialNumber: gattData.serialNumber,
+          friendlyName: gattData.friendlyName,
+          firmwareVersion: gattData.firmwareVersion,
+          vin: gattData.vin,
+          scaleType: gattData.scaleType,
+          gvw: gattData.gvw,
+          gcw: gattData.gcw
+        })
         
         if (isMountedRef.current) {
           // Replace ALL device data with GATT readings - advertisement data is ignored
@@ -223,6 +238,16 @@ const DeviceDetailsScreen = () => {
             linkedDevices: [],
           }
           setDeviceDetails(initialDetails)
+          
+          // Clear the connection timeout since we successfully loaded data
+          if (connectionTimeout) {
+            clearTimeout(connectionTimeout)
+            connectionTimeout = null
+          }
+          
+          // Data successfully loaded - stop showing loading screen
+          setIsInitialLoading(false)
+          console.log(`DeviceDetailsScreen: Initial data load complete for ${device.id}`)
         }
       }
 
@@ -235,6 +260,12 @@ const DeviceDetailsScreen = () => {
       console.error("Failed to establish persistent connection:", error)
       if (!isMountedRef.current) return
       
+      // Clear the timeout since we're handling the error
+      if (connectionTimeout) {
+        clearTimeout(connectionTimeout)
+        connectionTimeout = null
+      }
+      
       setConnectionState("failed")
       setConnectionMessage("Connection failed, retrying...")
       // Retry connection after delay only if still mounted
@@ -243,9 +274,8 @@ const DeviceDetailsScreen = () => {
           establishPersistentConnection()
         }
       }, 3000)
-    } finally {
-      if (isMountedRef.current) setIsInitialLoading(false)
     }
+    // Note: Removed finally block - loading only stops when data is successfully loaded
   }
 
   // Monitor connection health and silently reconnect if needed
@@ -612,13 +642,13 @@ const DeviceDetailsScreen = () => {
   // Utility: convert kg to lbs
   const kgToLbs = (kg: number) => Math.round(kg * 2.20462)
 
-  // Show loading screen while establishing initial connection
+  // Show loading screen while establishing initial connection and loading data
   if (isInitialLoading) {
     return (
       <View style={styles.container}>
         <LoadingScreen
-          loadingText="Connecting to Device"
-          subtext={connectionMessage || `Establishing connection to ${device.name || 'device'}...`}
+          loadingText="Loading Device Data"
+          subtext={connectionMessage || `Connecting and reading device information...`}
           containerStyle={styles.loadingContainer}
           textStyle={styles.loadingText}
           subtextStyle={styles.loadingSubtext}
@@ -665,11 +695,13 @@ const DeviceDetailsScreen = () => {
         <View style={[styles.deviceHeader, !isOnline && styles.deviceHeaderOffline]}>
           <View style={styles.deviceHeaderContent}>
             <View style={styles.deviceHeaderLeft}>
+              {/* Asset ID: Always show serial number (S/N) */}
               <Text style={styles.assetIdLabel}>
-                Asset ID: <Text style={styles.assetIdValue}>{device.serialNumber || displayName}</Text>
+                Asset ID: <Text style={styles.assetIdValue}>{device.serialNumber || "S/N: Unknown"}</Text>
               </Text>
+              {/* Device: Show friendly name if available, otherwise device name */}
               <Text style={styles.deviceLabel}>
-                Device: <Text style={styles.deviceValue}>{displayName}</Text>
+                Device: <Text style={styles.deviceValue}>{device.friendlyName || displayName}</Text>
               </Text>
               <Text style={styles.assetTypeLabel}>
                 Asset Type: <Text style={styles.assetTypeValue}>
