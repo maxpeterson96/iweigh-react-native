@@ -1,7 +1,5 @@
 # Air-Weigh BLE App
 
-[![React Native](https://img.shields.io/badge/React%20Native-0.80.0-blue.svg)](https://reactnative.dev/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.0.4-blue)](https://www.typescriptlang.org/)
 [![License](https://img.shields.io/badge/License-Private-red.svg)]()
 
 ### Key Technologies
