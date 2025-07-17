@@ -106,9 +106,18 @@ const ScanScreen = (props: any) => {
   const [isRestarting, setIsRestarting] = useState(false)
   const [signedIn, setSignedIn] = useState<boolean>(false)
 
-  // Refs for stable sorting - simplified
+  // Refs for stable sorting with sticky positioning
   const lastSortOrderRef = useRef<string[]>([])
   const lastStatusUpdateRef = useRef<number>(0)
+  // Sticky positioning configuration - prevents constant device reordering due to minor RSSI fluctuations
+  // Adjust these values based on your environment:
+  // - RSSI_CHANGE_THRESHOLD: Higher values = more stable positioning, lower values = more responsive to signal changes
+  // - POSITION_STABILITY_TIME: Higher values = devices stay in position longer, lower values = faster repositioning
+  // - For 50+ device environments, recommended: threshold=12-15dBm, stability=5-8 seconds
+  const devicePositionStabilityRef = useRef<Map<string, { position: number, rssi: number, timestamp: number }>>(new Map())
+  const RSSI_CHANGE_THRESHOLD = 20 // Only reorder if RSSI changes by 12dBm or more (range: 8-20dBm)
+  const POSITION_STABILITY_TIME = 5000 // Wait 5 seconds before allowing position changes (range: 3000-10000ms)
+  const DEBUG_STICKY_POSITIONING = false // Set to true to see sticky positioning logs in console
 
   // Enhanced monitoring stability
   const healthCheckIntervalRef = useRef<NodeJS.Timeout | null>(null)
@@ -236,7 +245,8 @@ const ScanScreen = (props: any) => {
 
       return () => {
         BleManager.unregisterGlobalUpdateCallback(handleRealTimeUpdates)
-        // Clean up debounce timers
+        // Clean up stability tracking and debounce timers
+        devicePositionStabilityRef.current.clear()
         if (searchDebounceRef.current) {
           clearTimeout(searchDebounceRef.current)
         }
@@ -347,7 +357,8 @@ const ScanScreen = (props: any) => {
         clearTimeout(autoRestartTimeoutRef.current)
         autoRestartTimeoutRef.current = null
       }
-      // Clean up debounce timers
+      // Clean up stability tracking and debounce timers
+      devicePositionStabilityRef.current.clear()
       if (searchDebounceRef.current) {
         clearTimeout(searchDebounceRef.current)
         searchDebounceRef.current = null
@@ -417,6 +428,10 @@ const ScanScreen = (props: any) => {
     setIsRestarting(true)
     setScanStatus("Starting fresh scan...")
 
+    // Clear stability tracking on refresh to allow fresh positioning
+    devicePositionStabilityRef.current.clear()
+    lastSortOrderRef.current = []
+
     if (autoRestartTimeoutRef.current) {
       clearTimeout(autoRestartTimeoutRef.current)
       autoRestartTimeoutRef.current = null
@@ -482,29 +497,131 @@ const ScanScreen = (props: any) => {
     [navigation],
   )
 
-  // Sort devices by signal strength - simplified for real-time performance
+  // Enhanced sorting with sticky positioning to prevent constant reordering
   const getStableSortedDevices = useCallback((deviceList: IWeighDevice[]): IWeighDevice[] => {
-    const sorted = [...deviceList]
+    const now = Date.now()
+    const currentStability = devicePositionStabilityRef.current
 
-    // Simple sort by RSSI and online status
-    sorted.sort((a, b) => {
+    // First, create a map of current devices for quick lookup
+    const currentDevices = new Map<string, IWeighDevice>()
+    deviceList.forEach(device => {
+      if (device?.id) {
+        currentDevices.set(device.id, device)
+      }
+    })
+
+    // Update stability tracking for all devices
+    currentDevices.forEach((device, deviceId) => {
+      const existing = currentStability.get(deviceId)
+      const currentRssi = device.rssi || -100
+
+      if (!existing) {
+        // New device - add to stability tracking
+        currentStability.set(deviceId, {
+          position: -1, // Will be set after initial sort
+          rssi: currentRssi,
+          timestamp: now
+        })
+      } else {
+        // Check if RSSI change is significant enough to warrant reordering
+        const rssiDifference = Math.abs(currentRssi - existing.rssi)
+        
+        if (rssiDifference >= RSSI_CHANGE_THRESHOLD) {
+          // Significant RSSI change - update the tracking but only if enough time has passed
+          const timeSinceLastChange = now - existing.timestamp
+          if (timeSinceLastChange >= POSITION_STABILITY_TIME) {
+            if (DEBUG_STICKY_POSITIONING) {
+              console.log(`[StickyPos] Device ${deviceId} RSSI change: ${existing.rssi} -> ${currentRssi} (${rssiDifference}dBm), allowing reorder after ${timeSinceLastChange}ms`)
+            }
+            existing.rssi = currentRssi
+            existing.timestamp = now
+            existing.position = -1 // Mark for reordering
+          } else {
+            if (DEBUG_STICKY_POSITIONING) {
+              console.log(`[StickyPos] Device ${deviceId} RSSI change: ${existing.rssi} -> ${currentRssi} (${rssiDifference}dBm), but too soon (${timeSinceLastChange}ms < ${POSITION_STABILITY_TIME}ms)`)
+            }
+          }
+        } else {
+          // Minor RSSI change - just update the RSSI but keep position stable
+          if (DEBUG_STICKY_POSITIONING && rssiDifference > 0) {
+            console.log(`[StickyPos] Device ${deviceId} minor RSSI change: ${existing.rssi} -> ${currentRssi} (${rssiDifference}dBm), position stays stable`)
+          }
+          existing.rssi = currentRssi
+        }
+      }
+    })
+
+    // Remove stability tracking for devices that are no longer present
+    const currentDeviceIds = new Set(currentDevices.keys())
+    for (const [deviceId] of currentStability) {
+      if (!currentDeviceIds.has(deviceId)) {
+        currentStability.delete(deviceId)
+      }
+    }
+
+    // Get the previous sort order
+    const previousOrder = lastSortOrderRef.current
+
+    // Create initial sorted list based on RSSI and status
+    const initialSort = [...deviceList].sort((a, b) => {
       // Online devices first
       if (a.isOnline !== b.isOnline) {
         return (b.isOnline ? 1 : 0) - (a.isOnline ? 1 : 0)
       }
 
-      // Then by RSSI (higher is better)
+      // Then by RSSI (higher is better) - but only if both devices need reordering
+      const aStability = currentStability.get(a.id || '')
+      const bStability = currentStability.get(b.id || '')
       const aRssi = a.rssi || -100
       const bRssi = b.rssi || -100
-      if (Math.abs(aRssi - bRssi) >= 5) {
-        return bRssi - aRssi
+
+      // If both devices are marked for reordering, sort by RSSI
+      if (aStability?.position === -1 && bStability?.position === -1) {
+        if (Math.abs(aRssi - bRssi) >= RSSI_CHANGE_THRESHOLD) {
+          return bRssi - aRssi
+        }
+      }
+
+      // If only one device is marked for reordering, prioritize it
+      if (aStability?.position === -1 && bStability?.position !== -1) {
+        return aRssi > bRssi ? -1 : 1
+      }
+      if (bStability?.position === -1 && aStability?.position !== -1) {
+        return bRssi > aRssi ? 1 : -1
+      }
+
+      // Both devices are stable - try to maintain previous order
+      if (previousOrder.length > 0) {
+        const aIndex = previousOrder.indexOf(a.id || '')
+        const bIndex = previousOrder.indexOf(b.id || '')
+        
+        if (aIndex !== -1 && bIndex !== -1) {
+          return aIndex - bIndex
+        }
+        if (aIndex !== -1) return -1
+        if (bIndex !== -1) return 1
       }
 
       // Finally by device name for stability
       return (a.name || "").localeCompare(b.name || "")
     })
 
-    return sorted
+    // Update position tracking and store new order
+    const newOrder: string[] = []
+    initialSort.forEach((device, index) => {
+      if (device?.id) {
+        const stability = currentStability.get(device.id)
+        if (stability) {
+          stability.position = index
+        }
+        newOrder.push(device.id)
+      }
+    })
+
+    // Store the new order for next comparison
+    lastSortOrderRef.current = newOrder
+
+    return initialSort
   }, [])
 
   // Toggle favorite status for a device
