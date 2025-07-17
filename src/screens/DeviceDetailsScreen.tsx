@@ -1,18 +1,25 @@
 /*
- * DeviceDetailsScreen - GATT Polling Screen
+ * DeviceDetailsScreen - GATT-Only Data Screen
  * 
- * This screen establishes the primary GATT connection and handles real-time device data.
+ * This screen reads ALL device data from GATT characteristics, NOT from advertisement data.
+ * Advertisement data is used ONLY in ScanScreen for device discovery and basic listing.
+ * 
+ * Data Source Separation:
+ * - ScanScreen: Uses advertisement data for discovery, device cards, and real-time weight display
+ * - DeviceDetailsScreen: Uses GATT characteristics for ALL device information and configuration
  * 
  * Connection Flow:
- * 1. On mount: Connect to device
- * 2. Start continuous GATT polling (every 2 seconds) with fresh reads (NO CACHE)
- * 3. Other screens do only one-time GATT reads when needed
- * 4. On unmount: Disconnect and stop GATT polling
+ * 1. On mount: Connect to device using only basic ID/name from scan screen
+ * 2. Read ALL device details from GATT characteristics (serial, name, weights, config, etc.)
+ * 3. Start continuous GATT polling (every 2 seconds) with fresh reads (NO CACHE)
+ * 4. Other screens do only one-time GATT reads when needed
+ * 5. On unmount: Disconnect and stop GATT polling
  * 
  * Key Features:
  * - All GATT reads are fresh from device (no caching)
  * - Uses ConnectionContext to track reconnection state
  * - Only this screen maintains persistent connection and continuous polling
+ * - Advertisement data is completely ignored once connected
  */
 
 "use client"
@@ -47,7 +54,25 @@ const DeviceDetailsScreen = () => {
   const { device: initialDevice } = route.params
 
   // State for device, connection, dropdown, etc.
-  const [device, setDevice] = useState<IWeighDevice>(initialDevice)
+  // Initialize with ONLY the essential data needed for connection (id, name)
+  // ALL device details and weights will be read from GATT characteristics, not advertisement data
+  const [device, setDevice] = useState<IWeighDevice>({
+    id: initialDevice.id,
+    name: initialDevice.name || "Unknown Device",
+    rssi: initialDevice.rssi || -100,
+    isOnline: true, // Assume online if we can navigate to it
+    lastSeen: Date.now(),
+    // Everything else will be populated from GATT reads
+    serialNumber: "Loading...",
+    scaleType: "Loading...",
+    gvw: 0,
+    gcw: undefined,
+    friendlyName: undefined,
+    vin: undefined,
+    axleGroups: [],
+    isConfigured: false,
+    weightBroadcastEnabled: undefined,
+  })
   const [deviceDetails, setDeviceDetails] = useState<DeviceDetails | null>(null)
   const [connectionState, setConnectionState] = useState<ConnectionState>("disconnected")
   const [refreshing, setRefreshing] = useState(false)
@@ -157,12 +182,34 @@ const DeviceDetailsScreen = () => {
       setConnectionMessage("Connected successfully")
       console.log(`Persistent connection established to ${device.name}`)
 
-      // Load initial device details using direct GATT reads (no cache)
-      if (!deviceDetails && isMountedRef.current) {
-        setConnectionMessage("Loading device details...")
+      // Load initial device details using direct GATT reads (no advertisement data used)
+      if (isMountedRef.current) {
+        setConnectionMessage("Reading device information from GATT...")
+        console.log(`DeviceDetailsScreen: Reading ALL device data from GATT characteristics for ${device.id} (ignoring advertisement data)`)
         const gattData = await BleManager.readDeviceDetailsScreenData(device.id)
         
         if (isMountedRef.current) {
+          // Replace ALL device data with GATT readings - advertisement data is ignored
+          const updatedDevice: IWeighDevice = {
+            // Preserve only connection-essential fields
+            id: device.id,
+            rssi: device.rssi,
+            isOnline: device.isOnline,
+            lastSeen: device.lastSeen,
+            // Replace everything else with GATT data
+            name: gattData.friendlyName || gattData.serialNumber || "Unknown Device",
+            serialNumber: gattData.serialNumber || "Unknown",
+            friendlyName: gattData.friendlyName,
+            vin: gattData.vin,
+            scaleType: gattData.scaleType || "iWeigh",
+            gvw: gattData.gvw,
+            gcw: gattData.gcw,
+            weightBroadcastEnabled: gattData.weightBroadcast,
+            axleGroups: gattData.axleGroups,
+            isConfigured: (gattData.scaleStatus && (gattData.scaleStatus & 0x04) !== 0) || false,
+          }
+          setDevice(updatedDevice)
+
           const initialDetails: DeviceDetails = {
             firmwareVersion: gattData.firmwareVersion || "",
             vin: gattData.vin || "",
@@ -278,7 +325,7 @@ const DeviceDetailsScreen = () => {
       // Clear reconnection state from context
       clearReconnecting()
 
-      // Load device details using direct GATT reads (no cache) if not already loaded
+      // Load device details using GATT characteristics only (no advertisement data)
       if (!deviceDetails && isMountedRef.current) {
         const gattData = await BleManager.readDeviceDetailsScreenData(device.id)
         
@@ -333,22 +380,29 @@ const DeviceDetailsScreen = () => {
       }
 
       try {
-        // Direct GATT read - always fresh data, no caching
+        // Direct GATT read - always fresh data from device, no advertisement data or caching
         const gattData = await BleManager.readDeviceDetailsScreenData(device.id)
         
         if (!isMountedRef.current) return
 
-        // Update device state with fresh GATT data (no cache)
+        // Update device state with fresh GATT data only (no advertisement data fallbacks)
         const updatedDevice: IWeighDevice = {
-          ...device,
+          // Preserve connection metadata
+          id: device.id,
+          rssi: device.rssi,
+          isOnline: device.isOnline,
+          lastSeen: Date.now(),
+          // All device data from GATT characteristics
           gvw: gattData.gvw,
           gcw: gattData.gcw,
-          serialNumber: gattData.serialNumber || device.serialNumber,
-          friendlyName: gattData.friendlyName || device.friendlyName,
-          name: gattData.friendlyName || device.name,
-          scaleType: gattData.scaleType || device.scaleType,
+          serialNumber: gattData.serialNumber || "Unknown",
+          friendlyName: gattData.friendlyName,
+          name: gattData.friendlyName || gattData.serialNumber || "Unknown Device",
+          scaleType: gattData.scaleType || "iWeigh",
+          vin: gattData.vin,
           weightBroadcastEnabled: gattData.weightBroadcast,
           axleGroups: gattData.axleGroups,
+          isConfigured: (gattData.scaleStatus && (gattData.scaleStatus & 0x04) !== 0) || false,
         }
 
         setDevice(updatedDevice)
@@ -370,7 +424,7 @@ const DeviceDetailsScreen = () => {
 
         setDeviceDetails(updatedDetails)
 
-        console.log(`GATT polling update for ${device.name}: GVW=${gattData.gvw}kg, axles=${gattData.axleGroups.length} [FRESH READ]`)
+        console.log(`GATT polling update for ${device.name}: GVW=${gattData.gvw}kg, axles=${gattData.axleGroups.length} [FRESH GATT READ - NO ADVERTISEMENT DATA]`)
       } catch (error) {
         console.warn("GATT polling failed:", error)
         // Don't stop polling on single failures, just log the error
@@ -388,25 +442,32 @@ const DeviceDetailsScreen = () => {
     }
   }
 
-  // Pull-to-refresh handler
+  // Pull-to-refresh handler - reads fresh data from GATT characteristics only
   const onRefresh = async () => {
     setRefreshing(true)
     try {
       if (connectionState === "connected") {
-        // Use GATT polling to refresh device data
+        // Read fresh device data from GATT characteristics (no advertisement data)
         const gattData = await BleManager.readDeviceDetailsScreenData(device.id)
         
-        // Update device state with fresh GATT data
+        // Update device state with fresh GATT data only
         const updatedDevice: IWeighDevice = {
-          ...device,
+          // Preserve connection metadata
+          id: device.id,
+          rssi: device.rssi,
+          isOnline: device.isOnline,
+          lastSeen: Date.now(),
+          // All device data from GATT characteristics
           gvw: gattData.gvw,
           gcw: gattData.gcw,
-          serialNumber: gattData.serialNumber || device.serialNumber,
-          friendlyName: gattData.friendlyName || device.friendlyName,
-          name: gattData.friendlyName || device.name,
-          scaleType: gattData.scaleType || device.scaleType,
+          serialNumber: gattData.serialNumber || "Unknown",
+          friendlyName: gattData.friendlyName,
+          name: gattData.friendlyName || gattData.serialNumber || "Unknown Device",
+          scaleType: gattData.scaleType || "iWeigh",
+          vin: gattData.vin,
           weightBroadcastEnabled: gattData.weightBroadcast,
           axleGroups: gattData.axleGroups,
+          isConfigured: (gattData.scaleStatus && (gattData.scaleStatus & 0x04) !== 0) || false,
         }
 
         setDevice(updatedDevice)

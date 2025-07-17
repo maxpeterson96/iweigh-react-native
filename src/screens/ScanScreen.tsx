@@ -29,7 +29,17 @@ import SignalBars from "../components/SignalBars"
 import DeviceCard from "../components/DeviceCard"
 import AuthenticationService from "../services/AuthenticationService"
 
-// ScanScreen: Main screen for scanning and monitoring BLE devices
+// ScanScreen: Device Discovery and Advertisement Data Display
+// 
+// Data Source Usage:
+// - USES: Advertisement data for device discovery, real-time weight display, and device cards
+// - PASSES: Only minimal connection data (id, name) to DeviceDetailsScreen
+// - DeviceDetailsScreen reads ALL device details from GATT characteristics, NOT advertisement data
+//
+// This separation ensures:
+// - ScanScreen shows real-time advertisement data for overview
+// - DeviceDetailsScreen shows accurate GATT data for configuration and detailed view
+//
 // Imports and setup
 type ScanTabNavigationProp = BottomTabNavigationProp<HomeTabParamList, "ScanTab">
 type RootNavigationProp = StackNavigationProp<RootStackParamList>
@@ -446,11 +456,27 @@ const ScanScreen = (props: any) => {
   }, [])
 
   // Navigate to device details when a device is pressed
+  // Pass only minimal data needed for connection - DeviceDetailsScreen will read all device data from GATT
   const handleDevicePress = useCallback(
     (device: IWeighDevice) => {
       // Only navigate if device is online
       if (device.isOnline !== false) {
-        navigation.navigate("DeviceDetails", { device })
+        console.log(`ScanScreen: Navigating to DeviceDetailsScreen with minimal data (id, name) - all device details will be read from GATT`)
+        // Pass only essential connection data - DeviceDetailsScreen reads everything else from GATT
+        const minimalDeviceData: IWeighDevice = {
+          id: device.id,
+          name: device.name || "Unknown Device", 
+          rssi: device.rssi || -100,
+          isOnline: device.isOnline,
+          lastSeen: device.lastSeen || Date.now(),
+          // Placeholder values - DeviceDetailsScreen will replace these with GATT data
+          serialNumber: "Will be read from GATT",
+          scaleType: "Will be read from GATT", 
+          isConfigured: false,
+          gvw: 0,
+          axleGroups: [],
+        }
+        navigation.navigate("DeviceDetails", { device: minimalDeviceData })
       }
     },
     [navigation],
