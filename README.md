@@ -50,7 +50,7 @@ User Action → Screen Component → BLE Manager → Connection Manager → Devi
 Response ← Redux Store ← Business Logic ← Characteristic Manager ← BLE Response
 ```
 
-## 📶 BLE Operations
+## BLE Operations
 
 ### Connection Management
 
@@ -227,7 +227,7 @@ if (!permissions.deviceConnect) {
 }
 ```
 
-## 📁 Project Structure
+## Project Structure
 
 ```
 src/
@@ -280,7 +280,7 @@ src/
 - **`types/`** - TypeScript interfaces and type definitions
 - **`hooks/`** - Custom React hooks for shared logic
 
-## 🔄 Connection Management
+## Connection Management
 
 ### Connection Lifecycle
 
@@ -325,7 +325,7 @@ if (!(await ensureConnection())) {
 const data = await BleManager.readCharacteristic(...)
 ```
 
-## 🛡️ Error Handling
+## Error Handling
 
 ### Error Handling Strategy
 
