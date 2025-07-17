@@ -1,12 +1,16 @@
 # Air-Weigh BLE App
 
 [![License](https://img.shields.io/badge/License-Private-red.svg)]()
+[![React Native](https://img.shields.io/badge/React%20Native-0.80.0-blue.svg)]()
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue.svg)]()
+
+A React Native mobile application for connecting to and managing Air-Weigh BLE devices with real-time weight monitoring and calibration capabilities.
 
 ### Key Technologies
 
 - **React Native** - Cross-platform mobile development
 - **TypeScript** - Type safety and enhanced development experience
-- **React Native** - Bluetooth Low Energy communication
+- **React Native BLE PLX** - Bluetooth Low Energy communication
 - **React Navigation** - Screen navigation and routing
 - **Redux Toolkit** - State management with RTK Query for API calls
 - **React Native Permissions** - Permission handling
