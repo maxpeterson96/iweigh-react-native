@@ -146,7 +146,19 @@ const DeviceDetailsScreen = () => {
   // Establish and maintain persistent connection
   const establishPersistentConnection = async () => {
     if (!device?.id || !isMountedRef.current) {
-      if (isMountedRef.current) setIsInitialLoading(false)
+      if (isMountedRef.current) {
+        // Show alert if device ID is missing and navigate back
+        Alert.alert(
+          "Device Error", 
+          "Device information is missing. Please try again.",
+          [
+            {
+              text: "OK",
+              onPress: () => navigation.goBack()
+            }
+          ]
+        )
+      }
       return
     }
 
@@ -163,10 +175,22 @@ const DeviceDetailsScreen = () => {
       connectionTimeout = setTimeout(() => {
         if (!isMountedRef.current) return
         console.warn(`Connection timeout for ${device.name}, failed to load device data`)
-        setConnectionState("failed")
-        setConnectionMessage("Connection timeout - failed to load device data")
-        setIsInitialLoading(false)
-        // Could show an error alert here if needed
+        
+        // Show alert and navigate back on timeout
+        Alert.alert(
+          "Connection Timeout", 
+          `Failed to connect and read data from ${device.name || "device"} within 30 seconds. Please try again.`,
+          [
+            {
+              text: "OK",
+              onPress: () => {
+                if (isMountedRef.current) {
+                  navigation.goBack()
+                }
+              }
+            }
+          ]
+        )
       }, 30000) // 30 second timeout (increased from 15s to allow more time for data loading)
 
       const isConnected = await BleManager.isDeviceConnected(device.id)
@@ -179,7 +203,6 @@ const DeviceDetailsScreen = () => {
         })
       }
 
-      clearTimeout(connectionTimeout)
       if (!isMountedRef.current) return
       
       setConnectionState("connected")
@@ -190,6 +213,14 @@ const DeviceDetailsScreen = () => {
       if (isMountedRef.current) {
         setConnectionMessage("Reading device information from GATT...")
         console.log(`DeviceDetailsScreen: Reading ALL device data from GATT characteristics for ${device.id} (ignoring advertisement data)`)
+        
+        // Double-check connection before attempting GATT read
+        const stillConnected = await BleManager.isDeviceConnected(device.id)
+        if (!stillConnected) {
+          throw new Error("Device disconnected before reading GATT data")
+        }
+        
+        // This will throw an error if it fails after retries, which will be caught by our catch block
         const gattData = await BleManager.readDeviceDetailsScreenData(device.id)
         
         // Debug: Log the GATT data to see what we're receiving
@@ -202,6 +233,11 @@ const DeviceDetailsScreen = () => {
           gvw: gattData.gvw,
           gcw: gattData.gcw
         })
+        
+        // Validate that we received essential data - if not, throw an error
+        if (!gattData || (gattData.gvw === undefined && !gattData.serialNumber && !gattData.friendlyName)) {
+          throw new Error("Failed to read essential device data from GATT characteristics")
+        }
         
         if (isMountedRef.current) {
           // Replace ALL device data with GATT readings - advertisement data is ignored
@@ -257,7 +293,7 @@ const DeviceDetailsScreen = () => {
         startGattPolling()
       }
     } catch (error) {
-      console.error("Failed to establish persistent connection:", error)
+      console.error("Failed to establish persistent connection or read device data:", error)
       if (!isMountedRef.current) return
       
       // Clear the timeout since we're handling the error
@@ -266,14 +302,26 @@ const DeviceDetailsScreen = () => {
         connectionTimeout = null
       }
       
-      setConnectionState("failed")
-      setConnectionMessage("Connection failed, retrying...")
-      // Retry connection after delay only if still mounted
-      setTimeout(() => {
-        if (isMountedRef.current) {
-          establishPersistentConnection()
-        }
-      }, 3000)
+      // Show alert and navigate back instead of showing incomplete screen
+      const errorMessage = error instanceof Error ? error.message : "Unknown error"
+      const isConnectionError = errorMessage.includes("not connected") || errorMessage.includes("disconnected")
+      
+      Alert.alert(
+        isConnectionError ? "Connection Failed" : "Reading Failed", 
+        isConnectionError 
+          ? `Failed to connect to ${device.name || "device"}. Please try again.`
+          : `Failed to read device data from ${device.name || "device"}. ${errorMessage}`,
+        [
+          {
+            text: "OK",
+            onPress: () => {
+              if (isMountedRef.current) {
+                navigation.goBack()
+              }
+            }
+          }
+        ]
+      )
     }
     // Note: Removed finally block - loading only stops when data is successfully loaded
   }
