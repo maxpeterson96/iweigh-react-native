@@ -1,15 +1,18 @@
-## Overview
+# Air-Weigh BLE App
 
-The Air-Weigh app is designed to connect to BLE-enabled scale devices for truck and trailer weight monitoring. The application provides a robust connection management system, real-time data monitoring, device configuration, and calibration capabilities.
+[![React Native](https://img.shields.io/badge/React%20Native-0.80.0-blue.svg)](https://reactnative.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.0.4-blue)](https://www.typescriptlang.org/)
+[![License](https://img.shields.io/badge/License-Private-red.svg)]()
 
 ### Key Technologies
 
-- **React Native** - Cross-platform mobile development
-- **TypeScript** - Type safety and enhanced development experience
+- **React Native 0.80.0** - Cross-platform mobile development
+- **TypeScript 5.0.4** - Type safety and enhanced development experience
 - **React Native BLE PLX** - Bluetooth Low Energy communication
-- **React Navigation** - Screen navigation and routing
+- **React Navigation 7.x** - Screen navigation and routing
 - **Redux Toolkit** - State management with RTK Query for API calls
-- **React Hook Form** - Form handling and validation
+- **React Native Permissions** - Permission handling
+- **React Native Vision Camera** - QR code and barcode scanning
 
 ## Architecture
 
@@ -18,6 +21,9 @@ The Air-Weigh app is designed to connect to BLE-enabled scale devices for truck 
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │                    UI Layer (Screens)                      │
+│  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐ │
+│  │ HomeScreen  │  │DeviceDetails│  │CalibrationScreen│  │ │
+│  └─────────────┘  └─────────────┘  └─────────────────────┘ │
 ├─────────────────────────────────────────────────────────────┤
 │                  Business Logic Layer                      │
 │  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐ │
@@ -38,11 +44,21 @@ The Air-Weigh app is designed to connect to BLE-enabled scale devices for truck 
 3. **CharacteristicManager** - Read/write operations for BLE characteristics
 4. **DeviceDetailsScreen** - Primary connection manager and health monitor
 
-## BLE Operations
+### Data Flow
+
+```
+User Action → Screen Component → BLE Manager → Connection Manager → Device
+     ↑                                                                ↓
+Response ← Redux Store ← Business Logic ← Characteristic Manager ← BLE Response
+```
+
+## 📶 BLE Operations
 
 ### Connection Management
 
 #### Persistent Connection Model
+
+The app implements a sophisticated persistent connection model to ensure reliable device communication:
 
 ```typescript
 // DeviceDetailsScreen establishes and maintains connection
@@ -66,6 +82,7 @@ const establishPersistentConnection = async () => {
 - **5-second interval checks** for connection status
 - **Silent reconnection** if connection is lost
 - **Automatic cleanup** on component unmount
+- **Connection quality metrics** tracking
 
 ### Characteristic Operations
 
@@ -132,7 +149,7 @@ const ensureConnection = async (): Promise<boolean> => {
 
 ### 2. Retry Mechanism with User-Friendly Messages
 
-**Decision**: Implement 5-retry system with progressive delays and humorous messages.
+**Decision**: Implement 5-retry system with progressive delays and engaging messages.
 
 **Rationale**:
 - **Handles intermittent connection issues** gracefully
@@ -186,11 +203,11 @@ if (!isMountedRef.current) return
 - **Technical logging** at BLE level
 - **Graceful degradation** when possible
 
-**Layers**:
+**Error Handling Layers**:
 1. **UI Layer** - User alerts and retry prompts
-2. **Business Logic** - Operation-specific error handling
-3. **BLE Layer** - Connection and characteristic error recovery
-4. **Platform Layer** - BLE PLX error mapping
+2. **⚙️ Business Logic** - Operation-specific error handling
+3. **📡 BLE Layer** - Connection and characteristic error recovery
+4. **🔧 Platform Layer** - BLE PLX error mapping
 
 ### 5. Permission Management
 
@@ -199,7 +216,7 @@ if (!isMountedRef.current) return
 **Rationale**:
 - **Security compliance** with platform requirements
 - **User transparency** about required permissions
-- **Graceful feature degradation** when permissions denied
+- **Feature degradation** when permissions denied
 - **Consistent permission UX** across the app
 
 **Implementation**:
@@ -212,81 +229,88 @@ if (!permissions.deviceConnect) {
 }
 ```
 
-## Getting Started
-
-### Prerequisites
-
-- Node.js (v18 or higher)
-- React Native development environment
-- Android Studio (for Android development)
-- Xcode (for iOS development)
-- CocoaPods (for iOS dependencies)
-
-## Project Structure
+## 📁 Project Structure
 
 ```
 src/
-├── components/          # Reusable UI components
-│   ├── AppModal.tsx
-│   ├── DeviceCard.tsx
-│   ├── LoadingScreen.tsx
+├── components/           # Reusable UI components
+│   ├── AppModal.tsx         # Modal wrapper component
+│   ├── DeviceCard.tsx       # Device list item display
+│   ├── LoadingScreen.tsx    # Loading states
+│   ├── QRCodeScanner.tsx    # QR code scanning component
+│   ├── SensorCard.tsx       # Sensor status display
 │   └── ...
-├── constants/           # App constants and configurations
-│   └── BleConstants.ts
-├── hooks/              # Custom React hooks
-│   └── usePermissions.ts
-├── screens/            # Screen components
-│   ├── DeviceDetailsScreen.tsx    # Primary connection manager
-│   ├── SensorSetupScreen.tsx      # Device configuration
-│   ├── CalibrationScreen.tsx      # Weight calibration
-│   ├── SettingsScreen.tsx         # Device settings
+├── constants/            # App constants and configurations
+│   └── BleConstants.ts      # BLE service/characteristic UUIDs
+├── hooks/               # Custom React hooks
+│   └── usePermissions.ts    # Permission management hook
+├── screens/             # Screen components
+│   ├── DeviceDetailsScreen.tsx    # 🔗 Primary connection manager
+│   ├── SensorSetupScreen.tsx      # ⚙️ Device configuration
+│   ├── CalibrationScreen.tsx      # ⚖️ Weight calibration
+│   ├── SettingsScreen.tsx         # 🛠️ App settings
+│   ├── QRScannerScreen.tsx        # 📷 QR code scanning
 │   └── ...
-├── services/           # Business logic services
+├── services/            # Business logic services
 │   ├── BleManager.ts              # High-level BLE API
-│   ├── AuthenticationService.ts
+│   ├── AuthenticationService.ts   # User authentication
+│   ├── FavoriteManager.ts         # Device favorites
 │   └── ble/                       # BLE layer components
 │       ├── BleConnectionManager.ts
 │       └── CharacteristicManager.ts
-├── store/              # Redux store and API
-│   ├── store.ts
-│   └── apiSlice.ts
-├── types/              # TypeScript type definitions
-│   ├── Device.ts
+├── store/               # Redux store and API
+│   ├── store.ts            # Redux store configuration
+│   └── apiSlice.ts         # RTK Query API definitions
+├── types/               # TypeScript type definitions
+│   ├── Device.ts           # Device-related types
 │   ├── ComponentInterfaces.ts
 │   └── ...
-└── utils/              # Utility functions
+├── utils/               # Utility functions
+│   ├── permissions.ts      # Permission utilities
+│   ├── validation.ts       # Data validation
+│   └── ...
+└── assets/              # Static assets
+    └── logo.jpeg           # App logo
 ```
 
-## Connection Management
+### Key Directories Explained
+
+- **`components/`** - Reusable UI components used across multiple screens
+- **`screens/`** - Full-screen components that correspond to app routes
+- **`services/`** - Business logic and external service integrations
+- **`store/`** - Redux store configuration and API slice definitions
+- **`types/`** - TypeScript interfaces and type definitions
+- **`hooks/`** - Custom React hooks for shared logic
+
+## 🔄 Connection Management
 
 ### Connection Lifecycle
 
-```
-User navigates to DeviceDetailsScreen
-    ↓
-establishPersistentConnection()
-    ↓
-Check if already connected
-    ↓
-Connect if needed (with progress messages)
-    ↓
-Start connection health monitoring
-    ↓
-User navigates to other screens (connection persists)
-    ↓
-Other screens use ensureConnection() for silent reconnection
-    ↓
-User navigates away from DeviceDetailsScreen
-    ↓
-Cleanup and disconnect
+```mermaid
+graph TD
+    A[User navigates to DeviceDetailsScreen] --> B[establishPersistentConnection]
+    B --> C{Already connected?}
+    C -->|No| D[Connect with progress messages]
+    C -->|Yes| E[Start connection monitoring]
+    D --> E
+    E --> F[User navigates to other screens]
+    F --> G[Connection persists]
+    G --> H{Other screens need data?}
+    H -->|Yes| I[ensureConnection - silent reconnection]
+    H -->|No| J[Continue monitoring]
+    I --> J
+    J --> K[User navigates away from DeviceDetailsScreen]
+    K --> L[Cleanup and disconnect]
 ```
 
 ### Connection States
 
-- **disconnected** - No active connection
-- **connecting** - Establishing connection with retry logic
-- **connected** - Successfully connected and monitoring
-- **failed** - Connection failed after all retries
+| State | Description | User Experience |
+|-------|-------------|-----------------|
+| **🔴 disconnected** | No active connection | "Connect" button visible |
+| **🟡 connecting** | Establishing connection | Progress indicator with retry messages |
+| **🟢 connected** | Successfully connected | Real-time data display |
+| **❌ failed** | Connection failed | Error message with retry option |
 
 ### Silent Reconnection
 
@@ -303,7 +327,7 @@ if (!(await ensureConnection())) {
 const data = await BleManager.readCharacteristic(...)
 ```
 
-## Error Handling
+## 🛡️ Error Handling
 
 ### Error Handling Strategy
 
@@ -315,18 +339,22 @@ const data = await BleManager.readCharacteristic(...)
 ### Error Types and Handling
 
 #### Connection Errors
-- **Device not found** - Prompt user to check device power/proximity
-- **Permission denied** - Guide user to enable required permissions
-- **Timeout** - Retry with exponential backoff
-- **BLE disabled** - Prompt user to enable Bluetooth
+| Error Type | Description | Resolution |
+|------------|-------------|------------|
+| **Device not found** | Device is not discoverable | Check device power and proximity |
+| **Permission denied** | Missing BLE permissions | Guide user to enable permissions |
+| **Timeout** | Connection attempt timed out | Retry with exponential backoff |
+| **BLE disabled** | Bluetooth is turned off | Prompt user to enable Bluetooth |
 
 #### Operation Errors
-- **Characteristic not found** - Log error, continue with other operations
-- **Read/write failed** - Retry with progress indication
-- **Device disconnected** - Attempt silent reconnection
-- **Invalid data** - Validate and provide user feedback
+| Error Type | Description | Resolution |
+|------------|-------------|------------|
+| **Characteristic not found** | Invalid service/characteristic UUID | Log error, continue with other operations |
+| **Read/write failed** | BLE operation unsuccessful | Retry with progress indication |
+| **Device disconnected** | Lost connection during operation | Attempt silent reconnection |
+| **Invalid data** | Received malformed data | Validate and provide user feedback |
 
-#### UI Error Handling
+#### 🎨 UI Error Handling
 ```typescript
 try {
   await performBleOperation()
@@ -342,41 +370,10 @@ try {
 }
 ```
 
-## Testing
+### Error Recovery Patterns
 
-### Key Testing Scenarios
+- **Exponential Backoff**: Increasing delays between retry attempts
+- **Circuit Breaker**: Temporary suspension of operations after repeated failures
+- **Fallback Mechanisms**: Alternative data sources when primary fails
+- **User Notification**: Clear communication about issues and resolutions
 
-#### Connection Testing
-- Fresh device connection
-- Reconnection after signal loss
-- Multiple rapid screen navigation
-- Background/foreground transitions
-- Device power cycle during operation
-
-#### Operation Testing
-- Read operations with connection loss
-- Write operations with retry scenarios
-- Calibration data persistence
-- Configuration save/load cycles
-- Real-time data streaming
-
-#### Error Scenario Testing
-- Device out of range
-- Bluetooth disabled
-- Permission changes
-- App backgrounding during operations
-- Memory pressure situations
-
-**Issue**: Device not connecting
-**Solutions**:
-1. Ensure device is powered on and in range
-2. Check Bluetooth is enabled on phone
-3. Verify location permissions are granted
-4. Clear app cache and restart
-5. Reset device if necessary
-
-**Issue**: Frequent disconnections
-**Solutions**:
-1. Check signal strength and proximity
-3. Reduce interference from other BLE devices
-4. Update device firmware if available
