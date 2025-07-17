@@ -203,9 +203,9 @@ if (!isMountedRef.current) return
 
 **Error Handling Layers**:
 1. **UI Layer** - User alerts and retry prompts
-2. **⚙️ Business Logic** - Operation-specific error handling
-3. **📡 BLE Layer** - Connection and characteristic error recovery
-4. **🔧 Platform Layer** - BLE PLX error mapping
+2. **Business Logic** - Operation-specific error handling
+3. **BLE Layer** - Connection and characteristic error recovery
+4. **Platform Layer** - BLE PLX error mapping
 
 ### 5. Permission Management
 
@@ -352,7 +352,7 @@ const data = await BleManager.readCharacteristic(...)
 | **Device disconnected** | Lost connection during operation | Attempt silent reconnection |
 | **Invalid data** | Received malformed data | Validate and provide user feedback |
 
-#### 🎨 UI Error Handling
+#### UI Error Handling
 ```typescript
 try {
   await performBleOperation()
