@@ -4,10 +4,10 @@
 
 ### Key Technologies
 
-- **React Native 0.80.0** - Cross-platform mobile development
-- **TypeScript 5.0.4** - Type safety and enhanced development experience
-- **React Native BLE PLX** - Bluetooth Low Energy communication
-- **React Navigation 7.x** - Screen navigation and routing
+- **React Native** - Cross-platform mobile development
+- **TypeScript** - Type safety and enhanced development experience
+- **React Native** - Bluetooth Low Energy communication
+- **React Navigation** - Screen navigation and routing
 - **Redux Toolkit** - State management with RTK Query for API calls
 - **React Native Permissions** - Permission handling
 - **React Native Vision Camera** - QR code and barcode scanning
