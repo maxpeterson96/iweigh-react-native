@@ -35,6 +35,8 @@
 	<string>This app uses Bluetooth to connect to and communicate with iWeigh devices for weight measurements and device configuration.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
 	<string>This app uses Bluetooth to connect to iWeigh devices for weight measurements and device configuration.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>This app uses the camera to scan VIN barcodes for vehicle identification.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string></string>
 	<key>RCTNewArchEnabled</key>

@@ -10,11 +10,18 @@ import { BleManager } from "../services/BleManager"
 import { BleConstants } from "../constants/BleConstants"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { styles } from "./styles/SensorSetupStyle"
+import { styles as settingStyles } from "./styles/SettingStyle"
 import AppModal from "../components/AppModal"
 import ModalOption from "../components/ModalOption"
 import AxleGroupCard from "../components/AxleGroupCard"
-import { useLazyGetDevicePortsQuery, useLazyGetDeviceLatestConfigurationQuery } from "../store/apiSlice"
-import AuthenticationService from "../services/AuthenticationService"
+import SettingSwitch from "../components/SettingSwitch"
+import VinScanner from "../components/VinScanner"
+import LoadingScreen from "../components/LoadingScreen"
+import { useLazyGetDevicePortsQuery } from "../store/apiSlice"
+// DEPRECATED: useLazyGetDeviceLatestConfigurationQuery - commenting out existing configuration API
+// import { useLazyGetDevicePortsQuery, useLazyGetDeviceLatestConfigurationQuery } from "../store/apiSlice"
+import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
+import { useConnection } from "../context/ConnectionContext"
 import {
   SensorSetupData,
   AxleGroupConfig,
@@ -212,7 +219,7 @@ const formatApiAxleGroupNameForDisplay = (apiName: string): string => {
 const AXLE_GROUP_NAMES = ["Steer", "Lift", "Pusher", "Drive", "Tag"]
 type SensorSetupScreenRouteProp = RouteProp<RootStackParamList, "SensorSetup">
 type SensorSetupScreenNavigationProp = StackNavigationProp<RootStackParamList, "SensorSetup">
-type SetupStep = "type" | "vin" | "axleGroups" | "confirm"
+type SetupStep = "type" | "vin" | "fsk" | "axleGroups" | "confirm"
 
 const SensorSetupScreen = () => {
   const navigation = useNavigation<SensorSetupScreenNavigationProp>()
@@ -224,6 +231,7 @@ const SensorSetupScreen = () => {
     vin: "",
     assetId: "",
     axleGroups: [],
+    fskEnabled: false,
   })
   const [isLoading, setIsLoading] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
@@ -235,15 +243,24 @@ const SensorSetupScreen = () => {
   const [selectedAxleName, setSelectedAxleName] = useState<string>("")
   const [selectedSensors, setSelectedSensors] = useState<SensorType[]>([])
   const [hasLoadedDeviceData, setHasLoadedDeviceData] = useState(false)
+  const [hasLoadedFskData, setHasLoadedFskData] = useState(false)
   const [showNumberDropdown, setShowNumberDropdown] = useState(false)
   const [showNameDropdown, setShowNameDropdown] = useState(false)
   const [showSensorDropdown, setShowSensorDropdown] = useState(false)
   const [availableSensorOptions, setAvailableSensorOptions] = useState<SensorOption[]>(DEFAULT_SENSOR_OPTIONS)
   const [sensorDataSource, setSensorDataSource] = useState<"api" | "default">("default")
-  const [canEdit, setCanEdit] = useState(false)
-  const [canRead, setCanRead] = useState(false)
+  
+  // Permissions using custom hook
+  const { permissions, loading: permissionsLoading } = usePermissions()
+
+  // Connection context to check for ongoing reconnections
+  const { isDeviceReconnecting } = useConnection()
+
+  const [showVinScanner, setShowVinScanner] = useState(false)
+  const [isPreconfigLoading, setIsPreconfigLoading] = useState(false)
   const [getDevicePorts] = useLazyGetDevicePortsQuery()
-  const [getDeviceLatestConfig] = useLazyGetDeviceLatestConfigurationQuery()
+  // DEPRECATED: Commenting out existing configuration API hook
+  // const [getDeviceLatestConfig] = useLazyGetDeviceLatestConfigurationQuery()
 
   useEffect(() => {
     if (device) {
@@ -253,11 +270,13 @@ const SensorSetupScreen = () => {
         assetId: device.friendlyName || device.name || "",
         vin: device.vin || "",
       }))
+      // Reset loading flags when device changes
+      setHasLoadedFskData(false)
     }
     return () => {
       if (device?.id) {
+        console.log(`SensorSetupScreen unmounting, cancelling operations for device: ${device.name}`)
         BleManager.cancelDeviceOperations(device.id)
-        BleManager.disconnect(device.id).catch(() => {})
       }
     }
   }, [device])
@@ -266,22 +285,59 @@ const SensorSetupScreen = () => {
     if (currentStep === "axleGroups" && device && !hasLoadedDeviceData && !isLoading) {
       loadDeviceData()
     }
-  }, [currentStep, device, hasLoadedDeviceData, isLoading])
+    if (currentStep === "fsk" && device?.supportsFsk && !hasLoadedFskData && !isLoading) {
+      loadFskSettings()
+    }
+  }, [currentStep, device, hasLoadedDeviceData, hasLoadedFskData])
+
+  // Load FSK settings from device
+  const loadFskSettings = async () => {
+    if (!device?.supportsFsk) return
+    
+    try {
+      setIsLoading(true)
+      
+      // Check if DeviceDetailsScreen is currently reconnecting to avoid redundant attempts
+      if (isDeviceReconnecting(device.id)) {
+        // Wait a bit for the ongoing reconnection to complete
+        await new Promise(resolve => setTimeout(resolve, 2000))
+      }
+      
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected) {
+        await BleManager.connect(device.id)
+      }
+      const fskSettings = await BleManager.readFskSettings(device.id)
+      
+      if (fskSettings) {
+        setSetupData((prev) => ({
+          ...prev,
+          fskEnabled: fskSettings.fskEnabled,
+        }))
+      }
+      setHasLoadedFskData(true)
+    } catch (error) {
+      console.error("Failed to load FSK settings:", error)
+      // Continue with default FSK settings (disabled)
+      setHasLoadedFskData(true)
+    } finally {
+      setIsLoading(false)
+    }
+  }
 
   useEffect(() => {
-    ;(async () => {
-      const canEditPerm = await AuthenticationService.hasPermission("sensor_setup_edit", "iweigh")
-      const canReadPerm = await AuthenticationService.hasPermission("sensor_setup_read", "iweigh")
-      console.log("[SensorSetupScreen] Permissions from API:", {
-        sensor_setup_edit: canEditPerm,
-        sensor_setup_read: canReadPerm,
-      })
-      setCanEdit(canEditPerm)
-      setCanRead(canReadPerm)
-      if (!canReadPerm) {
+    console.log("[SensorSetupScreen] Current permissions:", permissions)
+    console.log("[SensorSetupScreen] sensorSetupRead:", permissions.sensorSetupRead)
+    console.log("[SensorSetupScreen] permissionsLoading:", permissionsLoading)
+    
+    // Only check permissions after they've finished loading
+    if (!permissionsLoading) {
+      // Check permissions and redirect if no read access
+      if (!permissions.sensorSetupRead) {
+        console.log("[SensorSetupScreen] Permission denied - showing alert")
         Alert.alert(
           "Permission Denied",
-          "You do not have permission to view sensor setup. Please contact your administrator.",
+          getPermissionErrorMessage("sensorSetupRead"),
           [
             {
               text: "OK",
@@ -290,9 +346,11 @@ const SensorSetupScreen = () => {
           ],
           { cancelable: false },
         )
+      } else {
+        console.log("[SensorSetupScreen] Permission granted - access allowed")
       }
-    })()
-  }, [])
+    }
+  }, [permissions.sensorSetupRead, permissionsLoading])
 
   // Load device data and update setup state
   const loadDeviceData = async () => {
@@ -334,7 +392,17 @@ const SensorSetupScreen = () => {
         setAvailableSensorOptions(DEFAULT_SENSOR_OPTIONS)
         setSensorDataSource("default")
       }
-      await BleManager.connect(device.id)
+      
+      // Check if DeviceDetailsScreen is currently reconnecting to avoid redundant attempts
+      if (isDeviceReconnecting(device.id)) {
+        // Wait a bit for the ongoing reconnection to complete
+        await new Promise(resolve => setTimeout(resolve, 2000))
+      }
+      
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected) {
+        await BleManager.connect(device.id)
+      }
       const details = await BleManager.readDeviceDetails(device.id)
       const existingAxleGroups: AxleGroupConfig[] = []
       for (let groupNumber = 1; groupNumber <= 7; groupNumber++) {
@@ -389,7 +457,8 @@ const SensorSetupScreen = () => {
         vin: prev.vin || details.vin || device.vin || "",
         axleGroups: existingAxleGroups,
       }))
-      setHasLoadedDeviceData(true)
+      setHasLoadedDeviceData(true
+      )
     } catch (error) {
       console.error("Failed to load device data:", error)
       setHasLoadedDeviceData(true)
@@ -398,8 +467,35 @@ const SensorSetupScreen = () => {
     }
   }
 
+  // Helper function for graceful connection attempts
+  const ensureConnection = async (): Promise<boolean> => {
+    if (!device?.id) return false
+    
+    try {
+      // Check if DeviceDetailsScreen is currently reconnecting to avoid redundant attempts
+      if (isDeviceReconnecting(device.id)) {
+        // Wait a bit for the ongoing reconnection to complete
+        await new Promise(resolve => setTimeout(resolve, 2000))
+      }
+      
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected) {
+        console.log(`Silent reconnection attempt for ${device.name}...`)
+        await BleManager.connect(device.id)
+        console.log(`Silent reconnection successful for ${device.name}`)
+      }
+      return true
+    } catch (error) {
+      console.warn(`Silent reconnection failed for ${device.name}:`, error)
+      return false
+    }
+  }
+
   const getStepIndex = (step: SetupStep): number => {
-    const steps: SetupStep[] = ["type", "vin", "axleGroups", "confirm"]
+    // Dynamic steps based on device FSK support
+    const steps: SetupStep[] = device?.supportsFsk 
+      ? ["type", "vin", "fsk", "axleGroups", "confirm"]
+      : ["type", "vin", "axleGroups", "confirm"]
     return steps.indexOf(step)
   }
 
@@ -409,6 +505,8 @@ const SensorSetupScreen = () => {
         return !!setupData.deviceType
       case "vin":
         return setupData.vin.length > 0 && validateVIN(setupData.vin)
+      case "fsk":
+        return !isLoading // FSK step should wait for loading to complete
       case "axleGroups":
         return !isLoading && hasLoadedDeviceData
       case "confirm":
@@ -423,7 +521,9 @@ const SensorSetupScreen = () => {
   }, [currentStep])
 
   const handleContinue = () => {
-    const steps: SetupStep[] = ["type", "vin", "axleGroups", "confirm"]
+    const steps: SetupStep[] = device?.supportsFsk 
+      ? ["type", "vin", "fsk", "axleGroups", "confirm"]
+      : ["type", "vin", "axleGroups", "confirm"]
     const currentIndex = getStepIndex(currentStep)
     if (currentIndex < steps.length - 1) {
       setCurrentStep(steps[currentIndex + 1])
@@ -433,13 +533,29 @@ const SensorSetupScreen = () => {
   }
 
   const handleBack = () => {
-    const steps: SetupStep[] = ["type", "vin", "axleGroups", "confirm"]
+    const steps: SetupStep[] = device?.supportsFsk 
+      ? ["type", "vin", "fsk", "axleGroups", "confirm"]
+      : ["type", "vin", "axleGroups", "confirm"]
     const currentIndex = getStepIndex(currentStep)
     if (currentIndex > 0) {
       setCurrentStep(steps[currentIndex - 1])
     } else {
       navigation.goBack()
     }
+  }
+
+  // Handle VIN scanner
+  const handleOpenVinScanner = () => {
+    setShowVinScanner(true)
+  }
+
+  const handleVinScanned = (scannedVin: string) => {
+    setSetupData((prev: SensorSetupData) => ({ ...prev, vin: scannedVin }))
+    setShowVinScanner(false)
+  }
+
+  const handleCloseVinScanner = () => {
+    setShowVinScanner(false)
   }
 
   // Save configuration to device
@@ -449,6 +565,7 @@ const SensorSetupScreen = () => {
       Alert.alert("Error", "No device selected")
       return
     }
+
     setIsSaving(true)
     try {
       console.log("Saving configuration to device:", {
@@ -464,7 +581,17 @@ const SensorSetupScreen = () => {
           bitfield: `0x${ag.sensorBitfield.toString(16).padStart(2, "0")}`,
         })),
       })
-      await BleManager.connect(device.id)
+      
+      // Check if DeviceDetailsScreen is currently reconnecting to avoid redundant attempts
+      if (isDeviceReconnecting(device.id)) {
+        // Wait a bit for the ongoing reconnection to complete
+        await new Promise(resolve => setTimeout(resolve, 2000))
+      }
+      
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected) {
+        await BleManager.connect(device.id)
+      }
       // Write VIN, asset ID, and scale type
       if (data.vin && data.vin.trim()) {
         await BleManager.writeCharacteristic(
@@ -490,6 +617,17 @@ const SensorSetupScreen = () => {
         BleConstants.SCALE_TYPE_UUID,
         new Uint8Array([scaleTypeValue]),
       )
+
+      // Write FSK settings if device supports FSK
+      if (device.supportsFsk && data.fskEnabled !== undefined) {
+        const fskEnabledBytes = new Uint8Array([data.fskEnabled ? 1 : 0])
+        await BleManager.writeCharacteristic(
+          device.id,
+          BleConstants.IWEIGH_SERVICE_UUID,
+          BleConstants.FSK_ENABLED_UUID,
+          fskEnabledBytes,
+        )
+      }
       // Get current axle groups configured on the device
       const deviceAxleGroups = new Set<number>()
       for (let groupNumber = 1; groupNumber <= 7; groupNumber++) {
@@ -553,7 +691,6 @@ const SensorSetupScreen = () => {
         isConfigured: true,
       }
       await BleManager.updateDeviceInCache(device.id, updatedDevice)
-      await BleManager.disconnect(device.id)
       Alert.alert("Configuration Saved", "Sensor setup has been saved to the device successfully.", [
         {
           text: "OK",
@@ -563,9 +700,6 @@ const SensorSetupScreen = () => {
         },
       ])
     } catch (error) {
-      try {
-        await BleManager.disconnect(device.id)
-      } catch {}
       Alert.alert(
         "Save Failed",
         `Failed to save configuration to device: ${error instanceof Error ? error.message : "Unknown error"}. Would you like to retry?`,
@@ -698,7 +832,10 @@ const SensorSetupScreen = () => {
   }
 
   const renderProgressBar = () => {
-    const steps = ["Type", "VIN", "Axle Groups", "Confirm"]
+    // Dynamic steps based on device FSK support
+    const steps = device?.supportsFsk 
+      ? ["Type", "VIN", "FSK", "Axle Groups", "Confirm"]
+      : ["Type", "VIN", "Axle Groups", "Confirm"]
     const currentIndex = getStepIndex(currentStep)
     return (
       <View style={styles.progressContainer}>
@@ -708,7 +845,9 @@ const SensorSetupScreen = () => {
               style={[styles.progressCircle, index <= currentIndex && styles.progressCircleActive]}
               onPress={() => {
                 if (index < currentIndex) {
-                  const stepNames: SetupStep[] = ["type", "vin", "axleGroups", "confirm"]
+                  const stepNames: SetupStep[] = device?.supportsFsk 
+                    ? ["type", "vin", "fsk", "axleGroups", "confirm"]
+                    : ["type", "vin", "axleGroups", "confirm"]
                   setCurrentStep(stepNames[index])
                 }
               }}
@@ -813,7 +952,7 @@ const SensorSetupScreen = () => {
               autoCapitalize="characters"
               autoCorrect={false}
             />
-            <TouchableOpacity style={styles.barcodeButton}>
+            <TouchableOpacity style={styles.barcodeButton} onPress={handleOpenVinScanner}>
               <Text style={styles.barcodeIcon}>𝄃𝄃𝄂𝄂𝄀𝄁𝄃𝄂𝄂𝄃</Text>
             </TouchableOpacity>
           </View>
@@ -843,6 +982,43 @@ const SensorSetupScreen = () => {
             autoCorrect={false}
           />
           <Text style={styles.fieldHelper}>Optional friendly name to help identify this vehicle in the app</Text>
+        </>,
+      )}
+    </ScrollView>
+  )
+
+  const renderFskStep = () => (
+    <ScrollView style={styles.stepContainer} showsVerticalScrollIndicator={false}>
+      {renderCard(
+        "FSK Settings",
+        <>
+          <Text style={styles.cardDescription}>
+            Configure FSK (Frequency Shift Keying) settings for this iWeigh device. FSK enables wireless communication between tractor and trailer units.
+          </Text>
+          {isLoading ? (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="large" color="#1D4185" />
+              <Text style={styles.loadingText}>Loading FSK settings...</Text>
+              <Text style={styles.loadingSubtext}>Reading current FSK configuration from device</Text>
+            </View>
+          ) : (
+            <>
+              <SettingSwitch
+                label="Enable FSK Communication"
+                description="Enable FSK radio communication between vehicles"
+                value={!!setupData.fskEnabled}
+                onValueChange={(value) => 
+                  setSetupData((prev: SensorSetupData) => ({ 
+                    ...prev, 
+                    fskEnabled: value 
+                  }))
+                }
+                trackColor={{ false: "#E5E5E5", true: "#41851d" }}
+                thumbColor="#FFFFFF"
+                styles={settingStyles}
+              />
+            </>
+          )}
         </>,
       )}
     </ScrollView>
@@ -1093,6 +1269,14 @@ const SensorSetupScreen = () => {
               <Text style={styles.summaryValue}>{setupData.assetId}</Text>
             </View>
           )}
+          {device?.supportsFsk && (
+            <View style={styles.summarySection}>
+              <Text style={styles.summaryLabel}>FSK Communication</Text>
+              <Text style={styles.summaryValue}>
+                {setupData.fskEnabled ? "Enabled" : "Disabled"}
+              </Text>
+            </View>
+          )}
           <View style={styles.summarySection}>
             <Text style={styles.summaryLabel}>Axle Groups ({setupData.axleGroups.length})</Text>
             {setupData.axleGroups.length === 0 ? (
@@ -1139,6 +1323,8 @@ const SensorSetupScreen = () => {
         return renderTypeStep()
       case "vin":
         return renderVinStep()
+      case "fsk":
+        return renderFskStep()
       case "axleGroups":
         return renderAxleGroupsStep()
       case "confirm":
@@ -1160,6 +1346,8 @@ const SensorSetupScreen = () => {
   useEffect(() => {
     if (!device) return
     ;(async () => {
+      // DEPRECATED: Removed preconfig loading since we're no longer fetching existing configuration
+      // setIsPreconfigLoading(true)
       let finalSensorOptions = DEFAULT_SENSOR_OPTIONS
       let sensorSource: "api" | "default" = "default"
 
@@ -1187,7 +1375,9 @@ const SensorSetupScreen = () => {
       setAvailableSensorOptions(finalSensorOptions)
       setSensorDataSource(sensorSource)
 
-      // Step 2: Fetch the latest configuration from the cloud.
+      // Step 2: DEPRECATED - Fetch the latest configuration from the cloud (commented out)
+      // This entire block is deprecated and should be removed in future versions
+      /*
       try {
         console.log(`[Config] Fetching latest configuration for S/N: ${device.serialNumber}`)
         const response = await getDeviceLatestConfig(device.serialNumber).unwrap()
@@ -1326,12 +1516,35 @@ const SensorSetupScreen = () => {
           console.error("[Config] Error fetching device configuration:", err)
         }
       }
+      */
+      // DEPRECATED: Removed preconfig loading state since we're no longer fetching existing configuration
+      // setIsPreconfigLoading(false)
     })()
-  }, [device, getDevicePorts, getDeviceLatestConfig])
+  }, [device, getDevicePorts]) // DEPRECATED: removed getDeviceLatestConfig from dependencies
 
-  if (!canRead) {
+  if (!permissions.sensorSetupRead) {
     return null
   }
+
+  // DEPRECATED: Commented out preconfig loading screen since we're no longer fetching existing configuration
+  /*
+  if (isPreconfigLoading) {
+    return (
+      <View style={styles.container}>
+        <View style={[styles.content, { justifyContent: 'center', alignItems: 'center' }]}>
+          <LoadingScreen
+            loadingText="Loading device configuration..."
+            subtext="Checking for existing preconfig data"
+            containerStyle={styles.loadingContainer}
+            textStyle={styles.loadingText}
+            subtextStyle={styles.loadingSubtext}
+            indicatorColor="#1D4185"
+          />
+        </View>
+      </View>
+    )
+  }
+  */
 
   return (
     <View style={styles.container}>
@@ -1356,8 +1569,24 @@ const SensorSetupScreen = () => {
           )}
         </TouchableOpacity>
       </View>
+      <VinScanner
+        isVisible={showVinScanner}
+        onVinScanned={handleVinScanned}
+        onClose={handleCloseVinScanner}
+      />
     </View>
   )
 }
+
+/*
+ * FSK Step Implementation:
+ * - Added FSK settings step for iWeigh devices that support FSK (device.supportsFsk === true)
+ * - The FSK step appears between VIN and Axle Groups steps
+ * - Loads current FSK settings from device using BleManager.readFskSettings()
+ * - Allows users to enable/disable FSK communication
+ * - Saves FSK settings to device using BleManager.writeCharacteristic()
+ * - Updates progress bar to include FSK step dynamically
+ * - Shows FSK settings in confirmation step
+ */
 
 export default SensorSetupScreen

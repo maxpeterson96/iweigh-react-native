@@ -24,7 +24,9 @@ import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
 import CalibrationCard from "../components/CalibrationCard"
 import AxleGroupListItem from "../components/AxleGroupListItem"
-import AuthenticationService from "../services/AuthenticationService"
+import RetryButton from "../components/RetryButton"
+import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
+import { useConnection } from "../context/ConnectionContext"
 
 // CalibrationScreen: Handles calibration of axle groups for a device
 
@@ -56,8 +58,14 @@ const CalibrationScreen = () => {
   const [showCalibrationModal, setShowCalibrationModal] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [showGroupDropdown, setShowGroupDropdown] = useState(false)
-  const [canEdit, setCanEdit] = useState(false)
-  const [canRead, setCanRead] = useState(false)
+  
+  // Permissions using custom hook
+  const { permissions, loading: permissionsLoading } = usePermissions()
+
+  // Connection context to check for ongoing reconnections
+  const { 
+    isDeviceReconnecting
+  } = useConnection()
 
   // Ref to track component mount status
   const isMountedRef = useRef(true)
@@ -68,67 +76,41 @@ const CalibrationScreen = () => {
       loadAxleGroupsAndCalibration()
     }
 
-    // Clean up BLE connection on unmount
+    // Clean up BLE operations on unmount
     return () => {
       isMountedRef.current = false
       if (device?.id) {
-        console.log(`CalibrationScreen unmounting, disconnecting from device: ${device.name}`)
+        console.log(`CalibrationScreen unmounting, cancelling operations for device: ${device.name}`)
         BleManager.cancelDeviceOperations(device.id)
-        BleManager.disconnect(device.id).catch((error) => {
-          console.warn("Failed to disconnect during CalibrationScreen cleanup:", error)
-        })
       }
     }
   }, [device])
 
   useEffect(() => {
-    ;(async () => {
-      const canEditPerm = await AuthenticationService.hasPermission("calibration_edit", "iweigh")
-      const canReadPerm = await AuthenticationService.hasPermission("calibration_read", "iweigh")
-      console.log("[CalibrationScreen] Permissions from API:", {
-        calibration_edit: canEditPerm,
-        calibration_read: canReadPerm,
-      })
-      setCanEdit(canEditPerm)
-      setCanRead(canReadPerm)
-      if (!canReadPerm) {
-        Alert.alert(
-          "Permission Denied",
-          "You do not have permission to view calibration. Please contact your administrator.",
-          [
-            {
-              text: "OK",
-              onPress: () => navigation.goBack(),
-            },
-          ],
-          { cancelable: false }
-        )
-      }
-    })()
-  }, [])
+    // Check permissions and redirect if no read access
+    if (!permissionsLoading && !permissions.calibrationRead) {
+      Alert.alert(
+        "Permission Denied",
+        getPermissionErrorMessage("calibrationRead"),
+        [
+          {
+            text: "OK",
+            onPress: () => navigation.goBack(),
+          },
+        ],
+        { cancelable: false }
+      )
+    }
+  }, [permissions.calibrationRead, permissionsLoading])
 
   useFocusEffect(
     useCallback(() => {
-      // Register/unregister BLE device update callback on focus
       console.log(`CalibrationScreen focused for device ${device?.name}`)
-      if (device) {
-        BleManager.registerDeviceUpdateCallback(device.id, handleDeviceUpdate)
-      }
-
       return () => {
         console.log(`CalibrationScreen unfocused for device ${device?.name}`)
-        if (device) {
-          BleManager.unregisterDeviceUpdateCallback(device.id)
-        }
       }
     }, [device]),
   )
-
-  // BLE device update handler
-  const handleDeviceUpdate = useCallback((updatedDevice: IWeighDevice) => {
-    console.log("Calibration screen received device update:", updatedDevice.name)
-    // Device update logic can be added here if needed
-  }, [])
 
   // Load axle group configuration and calibration data from device
   const loadAxleGroupsAndCalibration = async () => {
@@ -139,10 +121,21 @@ const CalibrationScreen = () => {
     setConnectionProgress("Connecting to device...")
 
     try {
+      // Check if DeviceDetailsScreen is currently reconnecting to avoid redundant attempts
+      if (isDeviceReconnecting(device.id)) {
+        setConnectionProgress("Waiting for existing connection...")
+        // Wait a bit for the ongoing reconnection to complete
+        await new Promise(resolve => setTimeout(resolve, 2000))
+      }
 
-      await BleManager.connect(device.id, (message, attempt) => {
-        setConnectionProgress(`${message}`)
-      })
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected) {
+        await BleManager.connect(device.id, (message, attempt) => {
+          setConnectionProgress(`${message}`)
+        })
+      } else {
+        console.log(`Device ${device.id} is already connected, skipping connection attempt`)
+      }
 
       setConnectionState("connected")
       setConnectionProgress("Connected successfully")
@@ -276,6 +269,24 @@ const CalibrationScreen = () => {
       }
     } finally {
       setIsLoading(false)
+    }
+  }
+
+  // Helper function for graceful connection attempts
+  const ensureConnection = async (): Promise<boolean> => {
+    if (!device?.id) return false
+    
+    try {
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected) {
+        console.log(`Silent reconnection attempt for ${device.name}...`)
+        await BleManager.connect(device.id)
+        console.log(`Silent reconnection successful for ${device.name}`)
+      }
+      return true
+    } catch (error) {
+      console.warn(`Silent reconnection failed for ${device.name}:`, error)
+      return false
     }
   }
 
@@ -434,7 +445,7 @@ const CalibrationScreen = () => {
     )
   }
 
-  if (!canRead) {
+  if (!permissions.calibrationRead) {
     return null
   }
 
@@ -681,11 +692,7 @@ const CalibrationScreen = () => {
 
         {/* Show retry button if connection failed */}
         {connectionState === "failed" && (
-          <View style={styles.retrySection}>
-            <TouchableOpacity style={styles.retryButton} onPress={handleRetryConnection}>
-              <Text style={styles.retryButtonText}>Retry Connection</Text>
-            </TouchableOpacity>
-          </View>
+          <RetryButton onPress={handleRetryConnection} />
         )}
       </ScrollView>
 

@@ -1,4 +1,4 @@
-import type { IWeighDevice, DeviceDetails } from "../types/Device"
+import type { IWeighDevice, DeviceDetails, AxleGroup } from "../types/Device"
 import { BleConnectionManager } from "./ble/BleConnectionManager"
 import { DeviceParser } from "./ble/DeviceParser"
 import { DeviceDataManager } from "./ble/DeviceDataManager"
@@ -52,6 +52,10 @@ class BleManagerService {
     this.dataManager.clearDevices()
   }
 
+  clearDeviceFromCache(deviceId: string): void {
+    this.dataManager.clearDeviceFromCache(deviceId)
+  }
+
   async refreshDevices(): Promise<void> {
     console.log("Refreshing devices - forcing UI update with current device data")
     this.dataManager.updateDeviceOnlineStatus()
@@ -100,7 +104,17 @@ class BleManagerService {
     this.connectionManager.cancelDeviceOperations(deviceId)
   }
 
+  async isDeviceConnected(deviceId: string): Promise<boolean> {
+    return this.connectionManager.isDeviceConnected(deviceId)
+  }
+
   async connect(deviceId: string, onProgress?: (message: string, attempt: number) => void): Promise<void> {
+    // Check if already connected before attempting to connect
+    const isConnected = await this.isDeviceConnected(deviceId)
+    if (isConnected) {
+      console.log(`Device ${deviceId} is already connected, skipping connection attempt`)
+      return
+    }
     return this.connectionManager.connect(deviceId, onProgress)
   }
 
@@ -277,6 +291,41 @@ class BleManagerService {
       onProgress,
       deviceId,
     )
+  }
+
+  // Optimized GATT polling methods for screen-specific characteristics
+  async readDeviceDetailsScreenData(
+    deviceId: string,
+    onProgress?: (message: string, attempt: number) => void,
+  ): Promise<{
+    gvw: number
+    gcw?: number
+    serialNumber?: string
+    friendlyName?: string
+    firmwareVersion?: string
+    vin?: string
+    scaleType?: string
+    weightBroadcast?: boolean
+    scaleStatus?: number
+    sequenceNumber?: number
+    axleGroups: AxleGroup[]
+  }> {
+    return this.characteristicManager.readDeviceDetailsScreenData(deviceId, onProgress)
+  }
+
+  async readSettingsScreenData(
+    deviceId: string,
+    onProgress?: (message: string, attempt: number) => void,
+  ): Promise<{
+    assetId: string
+    weightBroadcast: boolean
+    j1939Baudrate: "auto" | "250kbps" | "500kbps"
+    fskEnabled?: boolean
+    datastreamEnabled?: boolean
+    datastreamMode?: "RES10" | "RES20" | "OBM10" | "OBM20"
+    weightUnits?: "kg" | "lb"
+  }> {
+    return this.characteristicManager.readSettingsScreenData(deviceId, onProgress)
   }
 
   decodeBase64ToBytes(base64: string): number[] {

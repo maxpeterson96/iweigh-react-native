@@ -24,6 +24,9 @@ import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
 import LinkedVehicleCard from "../components/LinkedVehicleCard"
 import NearbyTrailerCard from "../components/NearbyTrailerCard"
+import RetryButton from "../components/RetryButton"
+import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
+import { useConnection } from "../context/ConnectionContext"
 
 type LinkedVehiclesScreenRouteProp = RouteProp<RootStackParamList, "LinkedVehicles">
 type LinkedVehiclesNavigationProp = StackNavigationProp<RootStackParamList, "LinkedVehicles">
@@ -35,7 +38,6 @@ const LinkedVehiclesScreen = () => {
   const { device: initialDevice } = route.params
   const isMountedRef = useRef(true)
   const isLoadingRef = useRef(false)
-  const monitoringIntervalRef = useRef<NodeJS.Timeout | null>(null)
   const lastLinkedVehiclesCheckRef = useRef<string>("")
 
   const [device, setDevice] = useState<IWeighDevice>(initialDevice)
@@ -48,8 +50,12 @@ const LinkedVehiclesScreen = () => {
   const [isLoading, setIsLoading] = useState(true)
   const [isLinking, setIsLinking] = useState(false)
   const [isUnlinking, setIsUnlinking] = useState(false)
-  const [canEdit, setCanEdit] = useState(false)
-  const [canRead, setCanRead] = useState(false)
+  
+  // Permissions using custom hook
+  const { permissions, loading: permissionsLoading } = usePermissions()
+
+  // Connection context to check for ongoing reconnections
+  const { isDeviceReconnecting } = useConnection()
 
   // LinkedVehiclesScreen: Manage and display linked trailers for a device
   // Imports and setup
@@ -64,37 +70,19 @@ const LinkedVehiclesScreen = () => {
     return trailers
   }, [])
 
-  // Start and stop continuous monitoring of linked vehicles
-  const startContinuousMonitoring = useCallback(() => {
-    if (monitoringIntervalRef.current) {
-      clearInterval(monitoringIntervalRef.current)
-    }
-    monitoringIntervalRef.current = setInterval(async () => {
-      if (!isMountedRef.current || connectionState !== "connected" || isLoadingRef.current) {
-        return
+  // Update nearby trailers from discovered devices
+  const updateNearbyTrailers = useCallback(() => {
+    try {
+      const discoveredDevices = BleManager.getDiscoveredDevices()
+      const linkedSerialNumbers = linkedVehicles.map((lv) => lv.serialNumber)
+      const filtered = filterNearbyTrailers(discoveredDevices, linkedSerialNumbers)
+      if (isMountedRef.current) {
+        setNearbyTrailers(filtered)
       }
-      try {
-        // Check linked vehicles periodically (every 10 seconds)
-        const currentLinkedVehicles = await loadLinkedVehiclesQuiet()
-        // Update nearby trailers from discovered devices
-        const discoveredDevices = BleManager.getDiscoveredDevices()
-        const linkedSerialNumbers = currentLinkedVehicles.map((lv) => lv.serialNumber)
-        const filtered = filterNearbyTrailers(discoveredDevices, linkedSerialNumbers)
-        if (isMountedRef.current) {
-          setNearbyTrailers(filtered)
-        }
-      } catch (error) {
-        console.warn("Continuous monitoring error:", error)
-      }
-    }, 10000)
-  }, [connectionState, filterNearbyTrailers])
-
-  const stopContinuousMonitoring = useCallback(() => {
-    if (monitoringIntervalRef.current) {
-      clearInterval(monitoringIntervalRef.current)
-      monitoringIntervalRef.current = null
+    } catch (error) {
+      console.warn("Error updating nearby trailers:", error)
     }
-  }, [])
+  }, [linkedVehicles, filterNearbyTrailers])
 
   // Handle global BLE device updates and update UI
   // Global device update handler - stable reference
@@ -127,35 +115,24 @@ const LinkedVehiclesScreen = () => {
       if (isLoadingRef.current) {
         return
       }
-      BleManager.registerDeviceUpdateCallback(device.id, handleDeviceUpdate)
       BleManager.registerGlobalUpdateCallback(handleGlobalDeviceUpdate)
       loadLinkedVehiclesData()
       return () => {
-        BleManager.unregisterDeviceUpdateCallback(device.id)
         BleManager.unregisterGlobalUpdateCallback(handleGlobalDeviceUpdate)
-        stopContinuousMonitoring()
       }
-    }, [device.id, device.name, handleGlobalDeviceUpdate, stopContinuousMonitoring]),
+    }, [device.id, device.name, handleGlobalDeviceUpdate]),
   )
 
   // Clean up on unmount
   useEffect(() => {
     return () => {
       isMountedRef.current = false
-      stopContinuousMonitoring()
       if (device?.id) {
+        console.log(`LinkedVehiclesScreen unmounting, cancelling operations for device: ${device.name}`)
         BleManager.cancelDeviceOperations(device.id)
-        BleManager.disconnect(device.id).catch((error) => {
-          console.warn("Failed to disconnect during LinkedVehiclesScreen cleanup:", error)
-        })
       }
     }
-  }, [device.id, stopContinuousMonitoring])
-
-  // Update device state when BLE device changes
-  const handleDeviceUpdate = useCallback((updatedDevice: IWeighDevice) => {
-    setDevice(updatedDevice)
-  }, [])
+  }, [device.id])
 
   // Load linked vehicles and nearby trailers
   const loadLinkedVehiclesData = async () => {
@@ -168,11 +145,23 @@ const LinkedVehiclesScreen = () => {
     setConnectionProgress("Connecting to device...")
 
     try {
-      await BleManager.connect(device.id, (message, attempt) => {
-        if (isMountedRef.current) {
-          setConnectionProgress(`${message}`)
-        }
-      })
+      // Check if DeviceDetailsScreen is currently reconnecting to avoid redundant attempts
+      if (isDeviceReconnecting(device.id)) {
+        setConnectionProgress("Waiting for existing connection...")
+        // Wait a bit for the ongoing reconnection to complete
+        await new Promise(resolve => setTimeout(resolve, 2000))
+      }
+
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected) {
+        await BleManager.connect(device.id, (message, attempt) => {
+          if (isMountedRef.current) {
+            setConnectionProgress(`${message}`)
+          }
+        })
+      } else {
+        console.log(`Device ${device.id} is already connected, skipping connection attempt`)
+      }
       if (!isMountedRef.current) return
       setConnectionState("connected")
       setConnectionProgress("Connected successfully")
@@ -183,7 +172,8 @@ const LinkedVehiclesScreen = () => {
       await loadNearbyTrailers(linkedVehiclesData)
       if (!isMountedRef.current) return
       setConnectionProgress("Linked vehicles loaded successfully")
-      startContinuousMonitoring()
+      // Update nearby trailers on initial load
+      updateNearbyTrailers()
     } catch (error) {
       if (isMountedRef.current) {
         setConnectionState("failed")
@@ -275,7 +265,6 @@ const LinkedVehiclesScreen = () => {
     if (refreshing || isLoadingRef.current) return
     setRefreshing(true)
     try {
-      stopContinuousMonitoring()
       await loadLinkedVehiclesData()
     } catch (error) {
       if (isMountedRef.current) {
@@ -303,7 +292,6 @@ const LinkedVehiclesScreen = () => {
           text: "Link",
           onPress: async () => {
             setIsLinking(true)
-            stopContinuousMonitoring()
             try {
               // First, unlink any existing trailer (slot 1)
               if (linkedVehicles.length > 0) {
@@ -315,7 +303,8 @@ const LinkedVehiclesScreen = () => {
               await loadNearbyTrailers(updatedLinkedVehicles)
               if (isMountedRef.current) {
                 Alert.alert("Success", `Trailer "${trailer.name}" has been linked successfully.`)
-                startContinuousMonitoring()
+                // Update nearby trailers after linking
+                updateNearbyTrailers()
               }
             } catch (error) {
               if (isMountedRef.current) {
@@ -323,7 +312,7 @@ const LinkedVehiclesScreen = () => {
                   "Link Failed",
                   `Failed to link trailer: ${error instanceof Error ? error.message : "Unknown error"}. Would you like to retry?`,
                   [
-                    { text: "Cancel", style: "cancel", onPress: () => startContinuousMonitoring() },
+                    { text: "Cancel", style: "cancel" },
                     { text: "Retry", onPress: () => handleLinkTrailer(trailer) },
                   ],
                 )
@@ -352,14 +341,14 @@ const LinkedVehiclesScreen = () => {
         style: "destructive",
         onPress: async () => {
           setIsUnlinking(true)
-          stopContinuousMonitoring()
           try {
             await BleManager.unlinkVehicle(device.id, linkedVehicle.slot, (message, attempt) => {})
             const updatedLinkedVehicles = await loadLinkedVehicles()
             await loadNearbyTrailers(updatedLinkedVehicles)
             if (isMountedRef.current) {
               Alert.alert("Success", "Trailer has been unlinked successfully.")
-              startContinuousMonitoring()
+              // Update nearby trailers after unlinking
+              updateNearbyTrailers()
             }
           } catch (error) {
             if (isMountedRef.current) {
@@ -367,7 +356,7 @@ const LinkedVehiclesScreen = () => {
                 "Unlink Failed",
                 `Failed to unlink trailer: ${error instanceof Error ? error.message : "Unknown error"}. Would you like to retry?`,
                 [
-                  { text: "Cancel", style: "cancel", onPress: () => startContinuousMonitoring() },
+                  { text: "Cancel", style: "cancel" },
                   { text: "Retry", onPress: () => handleUnlinkTrailer(linkedVehicle) },
                 ],
               )
@@ -389,6 +378,24 @@ const LinkedVehiclesScreen = () => {
     }
   }
 
+  // Helper function for graceful connection attempts
+  const ensureConnection = async (): Promise<boolean> => {
+    if (!device?.id) return false
+    
+    try {
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected) {
+        console.log(`Silent reconnection attempt for ${device.name}...`)
+        await BleManager.connect(device.id)
+        console.log(`Silent reconnection successful for ${device.name}`)
+      }
+      return true
+    } catch (error) {
+      console.warn(`Silent reconnection failed for ${device.name}:`, error)
+      return false
+    }
+  }
+
   // Get color and bars for signal strength
   const getSignalColor = (rssi: number) => {
     if (rssi > -50) return "#41851d"
@@ -407,30 +414,21 @@ const LinkedVehiclesScreen = () => {
   const isOnline = device.isOnline !== false
 
   useEffect(() => {
-    (async () => {
-      const canEditPerm = await AuthenticationService.hasPermission("linked_assets_edit", "iweigh")
-      const canReadPerm = await AuthenticationService.hasPermission("linked_assets_read", "iweigh")
-      console.log("[LinkedVehiclesScreen] Permissions from API:", {
-        linked_assets_edit: canEditPerm,
-        linked_assets_read: canReadPerm,
-      })
-      setCanEdit(canEditPerm)
-      setCanRead(canReadPerm)
-      if (!canReadPerm) {
-        Alert.alert(
-          "Permission Denied",
-          "You do not have permission to view linked vehicles. Please contact your administrator.",
-          [
-            {
-              text: "OK",
-              onPress: () => navigation.goBack(),
-            },
-          ],
-          { cancelable: false }
-        )
-      }
-    })()
-  }, [])
+    // Check permissions and redirect if no read access
+    if (!permissionsLoading && !permissions.linkedAssetsRead) {
+      Alert.alert(
+        "Permission Denied",
+        getPermissionErrorMessage("linkedAssetsRead"),
+        [
+          {
+            text: "OK",
+            onPress: () => navigation.goBack(),
+          },
+        ],
+        { cancelable: false }
+      )
+    }
+  }, [permissions.linkedAssetsRead, permissionsLoading])
 
   if (isLoading) {
     return (
@@ -556,11 +554,7 @@ const LinkedVehiclesScreen = () => {
       )}
 
       {connectionState === "failed" && (
-        <View style={styles.retrySection}>
-          <TouchableOpacity style={styles.retryButton} onPress={handleRetryConnection}>
-            <Text style={styles.retryButtonText}>Retry Connection</Text>
-          </TouchableOpacity>
-        </View>
+        <RetryButton onPress={handleRetryConnection} />
       )}
     </ScrollView>
   )
