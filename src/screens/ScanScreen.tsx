@@ -485,7 +485,25 @@ const ScanScreen = (props: any) => {
     (device: IWeighDevice) => {
       // Only navigate if device is online
       if (device.isOnline !== false) {
+        console.log("DEVICE_FETCH", "Device clicked - navigating to details", {
+          deviceId: device.id,
+          deviceName: device.name,
+          serialNumber: device.serialNumber,
+          scaleType: device.scaleType,
+          isOnline: device.isOnline,
+          isConfigured: device.isConfigured,
+          weightBroadcastEnabled: device.weightBroadcastEnabled,
+          currentGvw: device.gvw,
+          currentGcw: device.gcw,
+          axleGroupsCount: device.axleGroups?.length || 0,
+        })
         navigation.navigate("DeviceDetails", { device })
+      } else {
+        console.log("DEVICE_FETCH", "Device click ignored - device offline", {
+          deviceId: device.id,
+          deviceName: device.name,
+          isOnline: device.isOnline,
+        })
       }
     },
     [navigation],
@@ -881,7 +899,7 @@ const ScanScreen = (props: any) => {
           {/* Weight Information */}
           {normalizedDevice.weightBroadcastEnabled === false ? (
             <View style={styles.deviceFooter}>
-              <View style={[styles.statusBadge, styles.unconfiguredBadge, { marginTop: 8, marginBottom: 12 }]}> 
+              <View style={[styles.statusBadge, styles.unconfiguredBadge, { marginTop: 8, marginBottom: 12 }]}>
                 <Text style={styles.statusBadgeText}>WEIGHT BROADCAST DISABLED</Text>
               </View>
             </View>
@@ -891,7 +909,7 @@ const ScanScreen = (props: any) => {
               {gvw !== undefined && gvw !== null && (
                 <View style={styles.gvwSection}>
                   <Text style={styles.gvwLabel}>GVW: </Text>
-                  <Text style={[styles.gvwValue, { color: getWeightStatusColor(gvw) }]}> 
+                  <Text style={[styles.gvwValue, { color: getWeightStatusColor(gvw) }]}>
                     {gvw.toLocaleString()} kg
                   </Text>
                 </View>
@@ -901,7 +919,7 @@ const ScanScreen = (props: any) => {
               {gcw !== undefined && gcw !== null && (
                 <View style={styles.gcwSection}>
                   <Text style={styles.gcwLabel}>GCW: </Text>
-                  <Text style={[styles.gcwValue, { color: getWeightStatusColor(gcw) }]}> 
+                  <Text style={[styles.gcwValue, { color: getWeightStatusColor(gcw) }]}>
                     {gcw.toLocaleString()} kg
                   </Text>
                 </View>

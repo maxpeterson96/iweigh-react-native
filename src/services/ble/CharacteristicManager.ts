@@ -1,5 +1,5 @@
 import type { Device } from "react-native-ble-plx"
-import type { DeviceDetails, AxleGroup } from "../../types/Device"
+import type { DeviceDetails, AxleGroup, LinkedAsset } from "../../types/Device"
 import type { BleConnectionManager } from "./BleConnectionManager"
 import { BleConstants } from "../../constants/BleConstants"
 
@@ -626,5 +626,387 @@ export class CharacteristicManager {
     }
 
     return linkedDevices
+  }
+
+  async readDeviceInformation(
+    deviceId: string,
+    onProgress?: (message: string, attempt: number) => void,
+  ): Promise<DeviceDetails> {
+    return this.connectionManager.retryOperation(
+      async () => {
+        const startTime = Date.now()
+        console.log("DEVICE_FETCH", "Starting readDeviceInformation", {
+          deviceId,
+          timestamp: startTime,
+        })
+
+        const connectedDevices = await this.connectionManager
+          .getBleManager()
+          .connectedDevices([BleConstants.IWEIGH_SERVICE_UUID])
+        const device = connectedDevices.find((d) => d.id === deviceId)
+        if (!device) {
+          throw new Error("Device not found or not connected")
+        }
+
+        const details: DeviceDetails = {
+          firmwareVersion: "",
+          vin: "",
+          gvw: 0,
+          gcw: 0,
+          scaleStatus: 0,
+          sequenceNumber: 0,
+          uptime: 0,
+          weightBroadcast: false,
+          axleGroups: [],
+          linkedDevices: [],
+        }
+
+        const parallelReadStartTime = Date.now()
+        console.log("DEVICE_FETCH", "Starting parallel characteristic reads", {
+          deviceId,
+          timestamp: parallelReadStartTime,
+        })
+
+        const readOperations = [
+          // Firmware version
+          device.readCharacteristicForService(
+            BleConstants.IWEIGH_SERVICE_UUID,
+            BleConstants.FIRMWARE_VERSION_UUID,
+          ).catch(() => null),
+
+          // VIN
+          device.readCharacteristicForService(
+            BleConstants.IWEIGH_SERVICE_UUID,
+            BleConstants.VIN_UUID,
+          ).catch(() => null),
+
+          // Scale status
+          device.readCharacteristicForService(
+            BleConstants.IWEIGH_SERVICE_UUID,
+            BleConstants.SCALE_STATUS_UUID,
+          ).catch(() => null),
+
+          // Sequence number
+          device.readCharacteristicForService(
+            BleConstants.IWEIGH_SERVICE_UUID,
+            BleConstants.SEQUENCE_NUMBER_UUID,
+          ).catch(() => null),
+
+          // GVW
+          device.readCharacteristicForService(
+            BleConstants.IWEIGH_SERVICE_UUID,
+            BleConstants.GROSS_VEHICLE_WEIGHT_UUID,
+          ).catch(() => null),
+
+          // GCW
+          device.readCharacteristicForService(
+            BleConstants.IWEIGH_SERVICE_UUID,
+            BleConstants.GROSS_COMBINED_WEIGHT_UUID,
+          ).catch(() => null),
+        ]
+
+        const [firmwareChar, vinChar, statusChar, seqChar, gvwChar, gcwChar] = await Promise.all(readOperations)
+        const parallelReadEndTime = Date.now()
+
+        console.log("DEVICE_FETCH", "Parallel characteristic reads completed", {
+          deviceId,
+          parallelReadTime: parallelReadEndTime - parallelReadStartTime,
+          timestamp: parallelReadEndTime,
+        })
+
+        // Process results
+        if (firmwareChar?.value) {
+          details.firmwareVersion = this.decodeBase64ToString(firmwareChar.value)
+        }
+
+        if (vinChar?.value) {
+          details.vin = this.decodeBase64ToString(vinChar.value).trim()
+        }
+
+        if (statusChar?.value) {
+          details.scaleStatus = this.decodeBase64ToUint8(statusChar.value)
+          details.weightBroadcast = (details.scaleStatus & 0x08) !== 0
+        }
+
+        if (seqChar?.value) {
+          details.sequenceNumber = this.decodeBase64ToUint8(seqChar.value)
+        }
+
+        if (gvwChar?.value) {
+          details.gvw = this.decode3ByteWeight(gvwChar.value)
+        }
+
+        if (gcwChar?.value) {
+          details.gcw = this.decode3ByteWeight(gcwChar.value)
+        }
+
+        const axleReadStartTime = Date.now()
+        console.log("DEVICE_FETCH", "Starting axle groups read", {
+          deviceId,
+          timestamp: axleReadStartTime,
+        })
+
+        details.axleGroups = await this.readPrimaryDeviceAxleGroups(device)
+
+        const axleReadEndTime = Date.now()
+
+        try {
+          const vehicleCountChar = await device.readCharacteristicForService(
+            BleConstants.INTEGRATOR_SERVICE_UUID,
+            BleConstants.INTEGRATOR_VEHICLE_COUNT_UUID,
+          )
+
+          const vehicleCount = vehicleCountChar?.value ? this.decodeBase64ToUint8(vehicleCountChar.value) : 0
+
+          if (vehicleCount > 0) {
+            const linkedAssets: LinkedAsset[] = []
+
+            for (let vIdx = 1; vIdx <= vehicleCount; vIdx++) {
+              try {
+                // Select vehicle index
+                const selectValue = btoa(String.fromCharCode(vIdx))
+                await device.writeCharacteristicWithResponseForService(
+                  BleConstants.INTEGRATOR_SERVICE_UUID,
+                  BleConstants.INTEGRATOR_VEHICLE_NUMBER_UUID,
+                  selectValue,
+                )
+
+                // Read VIN for selected vehicle
+                const vinChar = await device.readCharacteristicForService(
+                  BleConstants.INTEGRATOR_SERVICE_UUID,
+                  BleConstants.INTEGRATOR_VIN_UUID,
+                )
+                const vin = vinChar?.value ? this.decodeBase64ToString(vinChar.value).trim() : undefined
+
+                // Read GVW for selected vehicle
+                const gvwChar = await device.readCharacteristicForService(
+                  BleConstants.INTEGRATOR_SERVICE_UUID,
+                  BleConstants.INTEGRATOR_GROSS_VEHICLE_WEIGHT_UUID,
+                )
+                const gvw = gvwChar?.value ? this.decode3ByteWeight(gvwChar.value) : 0
+
+                // Read axle group count
+                const axleCountChar = await device.readCharacteristicForService(
+                  BleConstants.INTEGRATOR_SERVICE_UUID,
+                  BleConstants.INTEGRATOR_AXLE_GROUP_COUNT_UUID,
+                )
+                const axleCount = axleCountChar?.value ? this.decodeBase64ToUint8(axleCountChar.value) : 0
+
+                const axleGroups: AxleGroup[] = []
+
+                for (let ag = 0; ag < axleCount; ag++) {
+                  try {
+                    const agSelectValue = btoa(String.fromCharCode(ag))
+                    await device.writeCharacteristicWithResponseForService(
+                      BleConstants.INTEGRATOR_SERVICE_UUID,
+                      BleConstants.INTEGRATOR_AXLE_GROUP_NUMBER_UUID,
+                      agSelectValue,
+                    )
+
+                    const nameChar = await device.readCharacteristicForService(
+                      BleConstants.INTEGRATOR_SERVICE_UUID,
+                      BleConstants.INTEGRATOR_AXLE_GROUP_NAME_UUID,
+                    )
+                    const weightChar = await device.readCharacteristicForService(
+                      BleConstants.INTEGRATOR_SERVICE_UUID,
+                      BleConstants.INTEGRATOR_CURRENT_WEIGHT_UUID,
+                    )
+
+                    let name = `Axle ${ag + 1}`
+                    if (nameChar?.value) {
+                      const rawName = this.decodeBase64ToString(nameChar.value).trim()
+                      const cleanName = rawName.replace(/\d+$/, "").trim()
+                      if (cleanName && cleanName !== "") {
+                        name = cleanName.charAt(0).toUpperCase() + cleanName.slice(1).toLowerCase()
+                      }
+                    }
+                    const weight = weightChar?.value ? this.decode3ByteWeight(weightChar.value) : 0
+
+                    axleGroups.push({ name, weight, weightQuality: 0 })
+                  } catch (agErr) {
+                    console.warn(`Failed reading axle group ${ag} for vehicle ${vIdx}:`, agErr)
+                  }
+                }
+
+                // Build linked asset
+                linkedAssets.push({
+                  vehicleIndex: vIdx,
+                  vin,
+                  gvw,
+                  axleGroups,
+                })
+              } catch (vehErr) {
+                console.warn(`Failed reading linked vehicle ${vIdx}:`, vehErr)
+              }
+            }
+
+            if (linkedAssets.length > 0) {
+              details.linkedAssets = linkedAssets
+            }
+          }
+        } catch (linkErr) {
+          console.warn("Failed to read linked asset information:", linkErr)
+        }
+
+        const totalTime = axleReadEndTime - startTime
+
+        console.log("DEVICE_FETCH", "Axle groups read completed", {
+          deviceId,
+          axleReadTime: axleReadEndTime - axleReadStartTime,
+          axleGroupsFound: details.axleGroups.length,
+          timestamp: axleReadEndTime,
+        })
+
+        console.log("DEVICE_FETCH", "readDeviceInformation COMPLETE", {
+          deviceId,
+          totalTime: totalTime,
+          breakdown: {
+            parallelReads: parallelReadEndTime - parallelReadStartTime,
+            axleReads: axleReadEndTime - axleReadStartTime,
+          },
+          results: {
+            firmware: details.firmwareVersion,
+            gvw: details.gvw,
+            gcw: details.gcw,
+            axleGroups: details.axleGroups.length,
+            weightBroadcast: details.weightBroadcast,
+          },
+          timestamp: axleReadEndTime,
+        })
+
+        return details
+      },
+      "Reading device information",
+      onProgress,
+      deviceId,
+    )
+  }
+
+  private async readPrimaryDeviceAxleGroups(device: Device): Promise<AxleGroup[]> {
+    const startTime = Date.now()
+    const axleGroups: AxleGroup[] = []
+
+    console.log("DEVICE_FETCH", "Starting axle group reading (1-7)", {
+      timestamp: startTime,
+    })
+
+    for (let i = 1; i <= 7; i++) {
+      const axleStartTime = Date.now()
+      try {
+        // Check if this axle group is configured
+        const configUuid = BleConstants.getAxleGroupConfigUuid(i)
+        const configReadStartTime = Date.now()
+        const configChar = await device.readCharacteristicForService(BleConstants.IWEIGH_SERVICE_UUID, configUuid)
+        const configReadTime = Date.now() - configReadStartTime
+
+        if (configChar.value) {
+          const configBitfield = this.decodeBase64ToUint8(configChar.value)
+          // Skip if no sensors are configured for this group
+          if (configBitfield === 0) {
+            console.log("DEVICE_FETCH", "Axle group not configured, skipping", {
+              axleGroupNumber: i,
+              configReadTime,
+              configBitfield,
+            })
+            continue
+          }
+        }
+
+        // Read axle group name
+        const nameUuid = BleConstants.getAxleGroupNameUuid(i)
+        const nameReadStartTime = Date.now()
+        const nameChar = await device.readCharacteristicForService(BleConstants.IWEIGH_SERVICE_UUID, nameUuid)
+        const nameReadTime = Date.now() - nameReadStartTime
+
+        if (nameChar.value) {
+          const rawName = this.decodeBase64ToString(nameChar.value).trim()
+          // Clean up the name - remove trailing numbers that are auto-generated
+          const cleanName = rawName.replace(/\d+$/, "").trim()
+
+          // Only include if we have a meaningful name (not just default names)
+          if (cleanName && cleanName !== "" && !cleanName.match(/^Axle \d*$/i) && !cleanName.match(/^axle #\d*$/i)) {
+            // Read current weight for this axle group
+            let weight = 0
+            let weightQuality = 0
+
+            const weightReadStartTime = Date.now()
+            try {
+              const weightUuid = BleConstants.getAxleGroupWeightUuid(i)
+              const weightChar = await device.readCharacteristicForService(BleConstants.IWEIGH_SERVICE_UUID, weightUuid)
+              if (weightChar.value) {
+                weight = this.decode3ByteWeight(weightChar.value)
+              }
+            } catch (error) {
+              console.warn(`Failed to read weight for axle group ${i}:`, error)
+            }
+            const weightReadTime = Date.now() - weightReadStartTime
+
+            const qualityReadStartTime = Date.now()
+            try {
+              const qualityUuid = BleConstants.getAxleGroupQualityUuid(i)
+              const qualityChar = await device.readCharacteristicForService(BleConstants.IWEIGH_SERVICE_UUID, qualityUuid)
+              if (qualityChar.value) {
+                weightQuality = this.decodeBase64ToUint8(qualityChar.value)
+              }
+            } catch (error) {
+              console.warn(`Failed to read weight quality for axle group ${i}:`, error)
+            }
+            const qualityReadTime = Date.now() - qualityReadStartTime
+
+            const axleGroup: AxleGroup = {
+              name: cleanName,
+              weight: weight,
+              weightQuality: weightQuality,
+            }
+
+            axleGroups.push(axleGroup)
+
+            const axleEndTime = Date.now()
+            console.log("DEVICE_FETCH", "Axle group configured and added", {
+              axleGroupNumber: i,
+              name: cleanName,
+              weight: weight,
+              weightQuality: weightQuality,
+              configBitfield: this.decodeBase64ToUint8(configChar.value || ""),
+              timings: {
+                total: axleEndTime - axleStartTime,
+                config: configReadTime,
+                name: nameReadTime,
+                weight: weightReadTime,
+                quality: qualityReadTime,
+              },
+            })
+          } else {
+            console.log("DEVICE_FETCH", "Axle group name not meaningful, skipping", {
+              axleGroupNumber: i,
+              rawName,
+              cleanName,
+              nameReadTime,
+            })
+          }
+        } else {
+          console.log("DEVICE_FETCH", "Axle group name empty, skipping", {
+            axleGroupNumber: i,
+            nameReadTime,
+          })
+        }
+      } catch (error) {
+        const axleEndTime = Date.now()
+        console.warn("DEVICE_FETCH", "Failed to read axle group", {
+          axleGroupNumber: i,
+          error: error instanceof Error ? error.message : String(error),
+          axleTime: axleEndTime - axleStartTime,
+        })
+      }
+    }
+
+    const endTime = Date.now()
+    console.log("DEVICE_FETCH", "Axle group reading completed", {
+      totalAxleReadTime: endTime - startTime,
+      axleGroupsFound: axleGroups.length,
+      timestamp: endTime,
+    })
+
+    return axleGroups
   }
 }

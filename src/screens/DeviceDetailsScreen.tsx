@@ -1,7 +1,8 @@
 "use client"
-import { useState, useEffect, useCallback, useRef } from "react"
-import { View, Text, ScrollView, Alert, RefreshControl, TouchableOpacity, Modal, findNodeHandle, Dimensions } from "react-native"
-import { useRoute, useFocusEffect, useNavigation } from "@react-navigation/native"
+import { useState, useEffect, useRef } from "react"
+import { View, Text, ScrollView, Alert, TouchableOpacity, Dimensions } from "react-native"
+import * as Progress from "react-native-progress"
+import { useRoute, useNavigation } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
 import type { DeviceDetails, IWeighDevice } from "../types/Device"
@@ -12,6 +13,7 @@ import { styles } from "./styles/DeviceDetailsStyle"
 import DropdownMenu from "../components/DropdownMenu"
 import { View as RNView } from "react-native"
 import AxleWeightItem from "../components/AxleWeightItem"
+import LinkedAssetItem from "../components/LinkedAssetItem"
 
 type DeviceDetailsScreenRouteProp = RouteProp<RootStackParamList, "DeviceDetails">
 type DeviceDetailsNavigationProp = StackNavigationProp<RootStackParamList, "DeviceDetails">
@@ -19,142 +21,200 @@ type DeviceDetailsNavigationProp = StackNavigationProp<RootStackParamList, "Devi
 type ConnectionState = "disconnected" | "connecting" | "connected" | "failed"
 
 const DeviceDetailsScreen = () => {
-  // Navigation and route hooks
   const route = useRoute<DeviceDetailsScreenRouteProp>()
   const navigation = useNavigation<DeviceDetailsNavigationProp>()
   const insets = useSafeAreaInsets()
   const { device: initialDevice } = route.params
 
-  // State for device, connection, dropdown, etc.
+  console.log("DEVICE_FETCH", "DeviceDetailsScreen mounted with device", {
+    deviceId: initialDevice.id,
+    deviceName: initialDevice.name,
+    serialNumber: initialDevice.serialNumber,
+  })
+
   const [device, setDevice] = useState<IWeighDevice>(initialDevice)
   const [deviceDetails, setDeviceDetails] = useState<DeviceDetails | null>(null)
+  const [initialLoading, setInitialLoading] = useState(true)
   const [connectionState, setConnectionState] = useState<ConnectionState>("disconnected")
-  const [refreshing, setRefreshing] = useState(false)
-  const [backgroundConnectionAttempted, setBackgroundConnectionAttempted] = useState(false)
-  const [lastWeightUpdate, setLastWeightUpdate] = useState<Date>(new Date())
+  const [_refreshing, _setRefreshing] = useState(false)
   const [showDropdownMenu, setShowDropdownMenu] = useState(false)
   const menuButtonRef = useRef<RNView | null>(null)
   const [dropdownPosition, setDropdownPosition] = useState<{ top: number; left?: number } | null>(null)
 
+  const pollingIntervalRef = useRef<NodeJS.Timeout | null>(null)
+  const isMountedRef = useRef(true)
+
   const DROPDOWN_MENU_WIDTH = 200
-
-  // Register/unregister BLE device update callback on focus
-  useFocusEffect(
-    useCallback(() => {
-      console.log(`DeviceDetailsScreen focused for device ${device.name}`)
-
-      // Register for real-time updates for this specific device
-      BleManager.registerDeviceUpdateCallback(device.id, handleDeviceUpdate)
-
-      return () => {
-        console.log(`DeviceDetailsScreen unfocused for device ${device.name}`)
-        BleManager.unregisterDeviceUpdateCallback(device.id)
-      }
-    }, [device.id, device.name]),
-  )
+  const POLLING_INTERVAL = 5000
 
   useEffect(() => {
-    // Attempt background connection if needed, and clean up on unmount
-    const needsConnection = shouldAttemptConnection()
+    let isEffectActive = true
+    isMountedRef.current = true
 
-    if (needsConnection && !backgroundConnectionAttempted) {
-      attemptBackgroundConnection()
-    }
+    const initializeDevice = async () => {
+      try {
+        const startTime = Date.now()
+        console.log("DEVICE_FETCH", "Starting device initialization", {
+          deviceId: initialDevice.id,
+          deviceName: initialDevice.name,
+          timestamp: startTime,
+        })
 
-    // Cleanup function to disconnect when component unmounts
-    return () => {
-      if (device?.id) {
-        console.log(`DeviceDetailsScreen unmounting, disconnecting from device: ${device.name}`)
-        BleManager.cancelDeviceOperations(device.id)
-      }
-    }
-  }, [])
+        setConnectionState("connecting")
 
-  // BLE device update handler
-  const handleDeviceUpdate = useCallback((updatedDevice: IWeighDevice) => {
-    console.log(`Real-time weight update for ${updatedDevice.name}: GVW=${updatedDevice.gvw}kg`)
-    setDevice(updatedDevice)
-    setLastWeightUpdate(new Date())
-  }, [])
+        // Connect to device
+        const connectStartTime = Date.now()
+        console.log("DEVICE_FETCH", "Starting BLE connection", {
+          deviceId: initialDevice.id,
+          timestamp: connectStartTime,
+        })
 
-  // Determine if a background connection is needed
-  const shouldAttemptConnection = (): boolean => {
-    // Only attempt connection if we're missing critical data that's not in extended broadcast
-    const hasBasicData = device.gvw > 0 || (device.axleGroups && device.axleGroups.length > 0)
-    return !hasBasicData
-  }
+        await BleManager.connect(initialDevice.id)
 
-  // Attempt to connect in the background and fetch details
-  const attemptBackgroundConnection = async () => {
-    setBackgroundConnectionAttempted(true)
-    setConnectionState("connecting")
+        const connectEndTime = Date.now()
+        console.log("DEVICE_FETCH", "BLE connection completed", {
+          deviceId: initialDevice.id,
+          connectionTime: connectEndTime - connectStartTime,
+          timestamp: connectEndTime,
+        })
 
-    try {
-      console.log(`Attempting background connection to ${device.name}...`)
+        if (!isEffectActive) return
 
-      await BleManager.connect(device.id)
-      setConnectionState("connected")
+        setConnectionState("connected")
 
-      console.log(`Successfully connected to ${device.name}`)
+        const readStartTime = Date.now()
+        console.log("DEVICE_FETCH", "Starting device information read", {
+          deviceId: initialDevice.id,
+          timestamp: readStartTime,
+        })
 
-      const details = await BleManager.readDeviceDetails(device.id)
-      setDeviceDetails(details)
-    } catch (error) {
-      console.error("Background connection error:", error)
-      setConnectionState("failed")
-      console.log("Background connection failed, showing real-time broadcast data only")
-    }
-  }
+        const details = await BleManager.readDeviceInformation(initialDevice.id)
 
-  // Pull-to-refresh handler
-  const onRefresh = async () => {
-    setRefreshing(true)
-    try {
-      if (connectionState === "connected") {
-        const details = await BleManager.readDeviceDetails(device.id)
+        const readEndTime = Date.now()
+        console.log("DEVICE_FETCH", "Device information read completed", {
+          deviceId: initialDevice.id,
+          readTime: readEndTime - readStartTime,
+          totalTime: readEndTime - startTime,
+          gvw: details.gvw,
+          gcw: details.gcw,
+          axleGroupsCount: details.axleGroups.length,
+          timestamp: readEndTime,
+        })
+
+        if (!isEffectActive) return
+
         setDeviceDetails(details)
-      } else {
-        await attemptBackgroundConnection()
+        setInitialLoading(false)
+
+        setDevice(prev => ({
+          ...prev,
+          gvw: details.gvw,
+          gcw: details.gcw,
+          axleGroups: details.axleGroups,
+          weightBroadcastEnabled: details.weightBroadcast,
+          isConfigured: details.axleGroups.length > 0,
+          isFskEnabled: details.isFskEnabled,
+          fskCurrentlyConnected: details.fskCurrentlyConnected,
+          linkedDevices: details.linkedDevices,
+        }))
+
+        console.log("DEVICE_FETCH", "Starting real-time polling", {
+          deviceId: initialDevice.id,
+          pollingInterval: POLLING_INTERVAL,
+        })
+
+        pollingIntervalRef.current = setInterval(async () => {
+        if (!isMountedRef.current) return
+
+        const pollingStartTime = Date.now()
+        console.log("DEVICE_FETCH", "Starting polling update", {
+          deviceId: initialDevice.id,
+          timestamp: pollingStartTime,
+        })
+
+          try {
+            const latestDetails = await BleManager.readDeviceInformation(initialDevice.id)
+
+            if (!isMountedRef.current) return
+
+            const pollingEndTime = Date.now()
+            console.log("DEVICE_FETCH", "Polling update completed", {
+              deviceId: initialDevice.id,
+              pollingTime: pollingEndTime - pollingStartTime,
+              gvw: latestDetails.gvw,
+              gcw: latestDetails.gcw,
+              axleGroups: latestDetails.axleGroups.length,
+              timestamp: pollingEndTime,
+            })
+
+            setDeviceDetails(latestDetails)
+            setDevice(prev => ({
+              ...prev,
+              gvw: latestDetails.gvw,
+              gcw: latestDetails.gcw,
+              axleGroups: latestDetails.axleGroups,
+              weightBroadcastEnabled: latestDetails.weightBroadcast,
+            }))
+          } catch (error) {
+            const pollingEndTime = Date.now()
+            console.error("DEVICE_FETCH", "Polling failed", {
+              deviceId: initialDevice.id,
+              pollingTime: pollingEndTime - pollingStartTime,
+              error: error instanceof Error ? error.message : String(error),
+              timestamp: pollingEndTime,
+            })
+            if (pollingIntervalRef.current) {
+              clearInterval(pollingIntervalRef.current)
+              pollingIntervalRef.current = null
+            }
+            setConnectionState("failed")
+          }
+        }, POLLING_INTERVAL)
+
+      } catch (error) {
+        console.error("DEVICE_FETCH", "Device initialization failed", {
+          deviceId: initialDevice.id,
+          error: error instanceof Error ? error.message : String(error),
+        })
+        setConnectionState("failed")
+        Alert.alert("Connection Error", `Failed to connect to ${initialDevice.name}. Please try again.`)
       }
-    } catch (error) {
-      console.error("Refresh error:", error)
-      Alert.alert("Refresh Error", "Failed to refresh device data")
-    } finally {
-      setRefreshing(false)
     }
-  }
 
-  // Prefer connected data, fallback to broadcast
+    initializeDevice()
+
+    return () => {
+      isEffectActive = false
+      isMountedRef.current = false
+
+      console.log("DEVICE_FETCH", "DeviceDetailsScreen cleanup", {
+        deviceId: initialDevice.id,
+        deviceName: initialDevice.name,
+      })
+
+      if (pollingIntervalRef.current) {
+        clearInterval(pollingIntervalRef.current)
+        pollingIntervalRef.current = null
+      }
+
+      BleManager.disconnect(initialDevice.id).catch((err) => {
+        console.warn("DEVICE_FETCH", "Error disconnecting during cleanup", err)
+      })
+    }
+  }, [initialDevice.id, initialDevice.name])
+
+
+
   const displayName = device.name || "Unknown"
-  const displayGvw = deviceDetails?.gvw ?? device.gvw
-  const displayGcw = deviceDetails?.gcw ?? device.gcw
-  const displayAxleGroups = deviceDetails?.axleGroups?.length ? deviceDetails.axleGroups : device.axleGroups
+  const displayGvw = deviceDetails?.gvw
+  const displayGcw = deviceDetails?.gcw
+  const displayAxleGroups = deviceDetails?.axleGroups
 
-  // Utility: color for weight value
   const getWeightStatusColor = (weight: number) => {
     if (weight === 0) return "#6A7283"
     if (weight > 0) return "#1D4185"
     return "#FF4444"
   }
-
-  // Utility: color for signal strength
-  const getSignalColor = (rssi: number) => {
-    if (rssi > -50) return "#41851d"
-    if (rssi > -70) return "#d9a322"
-    return "#FF0000"
-  }
-
-  // Utility: signal bars for RSSI
-  const getSignalBars = (rssi: number) => {
-    if (rssi > -50) return [true, true, true, true]
-    if (rssi > -60) return [true, true, true, false]
-    if (rssi > -70) return [true, true, false, false]
-    if (rssi > -80) return [true, false, false, false]
-    return [false, false, false, false]
-  }
-
-  // Is the device currently online?
-  const isOnline = device.isOnline !== false
 
   // Navigation handlers for dropdown menu actions
   const handleConfigureSensors = () => {
@@ -186,14 +246,13 @@ const DeviceDetailsScreen = () => {
     navigation.navigate("LinkedVehicles", { device })
   }
 
-  // Open the dropdown menu below the hamburger button
   const openDropdownMenu = () => {
     if (menuButtonRef.current) {
       menuButtonRef.current?.measureInWindow((x: number, y: number, width: number, height: number) => {
         const windowWidth = Dimensions.get("window").width
         let left = x
         if (x + DROPDOWN_MENU_WIDTH > windowWidth) {
-          left = windowWidth - DROPDOWN_MENU_WIDTH - 8 // 8px margin from right
+          left = windowWidth - DROPDOWN_MENU_WIDTH - 8
         }
         setDropdownPosition({ top: y + height, left: Math.max(0, left) })
         setShowDropdownMenu(true)
@@ -202,9 +261,6 @@ const DeviceDetailsScreen = () => {
       setShowDropdownMenu(true)
     }
   }
-
-  // Utility: convert kg to lbs
-  const kgToLbs = (kg: number) => Math.round(kg * 2.20462)
 
   return (
     <ScrollView
@@ -215,10 +271,8 @@ const DeviceDetailsScreen = () => {
           paddingBottom: Math.max(20, insets.bottom + 20),
         },
       ]}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       showsVerticalScrollIndicator={false}
     >
-      {/* Show warning if device is not configured */}
       {!device.isConfigured && (
         <TouchableOpacity style={styles.warningCard} onPress={handleSetupDevice}>
           <View style={styles.warningIcon}>
@@ -236,42 +290,51 @@ const DeviceDetailsScreen = () => {
         </TouchableOpacity>
       )}
 
-      {/* Main device card with header and axle weights */}
-      <View style={[styles.deviceCard, !isOnline && styles.deviceCardOffline]}>
-        {/* Device header with asset info and hamburger menu */}
-        <View style={[styles.deviceHeader, !isOnline && styles.deviceHeaderOffline]}>
+      <View style={[styles.deviceCard, connectionState === "failed" && styles.deviceCardOffline]}>
+        <View style={[styles.deviceHeader, connectionState === "failed" && styles.deviceHeaderOffline]}>
           <View style={styles.deviceHeaderContent}>
             <View style={styles.deviceHeaderLeft}>
-              <Text style={styles.assetIdLabel}>
-                Asset ID: <Text style={styles.assetIdValue}>{device.serialNumber || displayName}</Text>
-              </Text>
-              <Text style={styles.deviceLabel}>
-                Device: <Text style={styles.deviceValue}>{displayName}</Text>
-              </Text>
-              <Text style={styles.assetTypeLabel}>
-                Asset Type: <Text style={styles.assetTypeValue}>{device.scaleType.toUpperCase()}</Text>
-              </Text>
-              <Text style={styles.registrationLabel}>
-                Registration:{" "}
-                <Text style={styles.registrationValue}>{device.isConfigured ? "Registered" : "Unregistered"}</Text>
-              </Text>
-              {/* Only show weights if weight broadcast is enabled */}
-              {device.weightBroadcastEnabled === false ? (
-                <View style={[styles.statusBadge, styles.unconfiguredBadge, { marginTop: 8 }]}> 
-                  <Text style={styles.statusBadgeText}>Weight broadcast disabled</Text>
-                </View>
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Asset ID:</Text>
+                <Text style={styles.infoValue}>{displayName}</Text>
+              </View>
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Device:</Text>
+                <Text style={styles.infoValue}>{device.deviceType}</Text>
+              </View>
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Asset Type:</Text>
+                <Text style={styles.infoValue}>{device.scaleType.toUpperCase()}</Text>
+              </View>
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Registration:</Text>
+                <Text style={styles.infoValue}>{device.isConfigured ? "Registered" : "Unregistered"}</Text>
+              </View>
+              {deviceDetails ? (
+                <>
+                  {displayGcw !== undefined && (
+                    <View style={styles.infoRow}>
+                      <Text style={styles.infoLabel}>GCW:</Text>
+                      <Text style={styles.infoValueLarge}>{displayGcw?.toLocaleString()} kg</Text>
+                    </View>
+                  )}
+                  {displayGvw !== undefined && (
+                    <View style={styles.infoRow}>
+                      <Text style={styles.infoLabel}>GVW:</Text>
+                      <Text style={styles.infoValueLarge}>{displayGvw.toLocaleString()} kg</Text>
+                    </View>
+                  )}
+                </>
               ) : (
                 <>
-                  {isOnline && displayGvw !== undefined && (
-                    <Text style={styles.gvwLabel}>
-                      GVW: <Text style={styles.gvwValue}>{displayGvw.toLocaleString()} kg</Text>
-                    </Text>
-                  )}
-                  {isOnline && displayGcw !== undefined && displayGcw !== null && (
-                    <Text style={styles.gvwLabel}>
-                      GCW: <Text style={styles.gvwValue}>{displayGcw.toLocaleString()} kg</Text>
-                    </Text>
-                  )}
+                  <View style={styles.infoRow}>
+                    <Text style={styles.infoLabel}>GCW:</Text>
+                    <Text style={styles.infoValueLarge}>Loading...</Text>
+                  </View>
+                  <View style={styles.infoRow}>
+                    <Text style={styles.infoLabel}>GVW:</Text>
+                    <Text style={styles.infoValueLarge}>Loading...</Text>
+                  </View>
                 </>
               )}
             </View>
@@ -289,18 +352,35 @@ const DeviceDetailsScreen = () => {
           </View>
         </View>
 
-        {/* Axle weights section, only if online and data available and weight broadcast is enabled */}
-        {device.weightBroadcastEnabled !== false && isOnline && displayAxleGroups && displayAxleGroups.length > 0 && (
+        {initialLoading && (
+          <View style={{
+            width: '100%',
+            paddingHorizontal: 0,
+            paddingVertical: 0,
+            backgroundColor: 'transparent'
+          }}>
+            <Progress.Bar
+              indeterminate={true}
+              width={null}
+              style={{ width: '100%' }}
+              color="#1D4185"
+              unfilledColor="#E5E7EB"
+              height={3}
+              borderWidth={0}
+              borderRadius={0}
+              animationConfig={{ duration: 1000 }}
+            />
+          </View>
+        )}
+
+        {connectionState === "connected" && deviceDetails && deviceDetails.weightBroadcast !== false && displayAxleGroups && displayAxleGroups.length > 0 && (
           <>
-            {/* Axle Weights Header - Gray Section */}
             <View style={styles.axleWeightsHeader}>
               <Text style={styles.axleWeightsTitle}>Axle Weights</Text>
             </View>
 
-            {/* Axle Weights List - White Section */}
             <View style={styles.axleWeightsList}>
               {(() => {
-                // Filter to only show configured axle groups (not default "Axle X" or "axle #X" names)
                 const configuredAxleGroups = displayAxleGroups.filter(
                   (axleGroup) =>
                     axleGroup.name &&
@@ -337,38 +417,34 @@ const DeviceDetailsScreen = () => {
           </>
         )}
 
-        {/* Show message if no axle data available and weight broadcast is enabled */}
-        {device.weightBroadcastEnabled !== false && isOnline && (!displayAxleGroups || displayAxleGroups.length === 0) && (
+        {connectionState !== "connected" && (
           <>
             <View style={styles.axleWeightsHeader}>
               <Text style={styles.axleWeightsTitle}>Axle Weights</Text>
             </View>
             <View style={styles.axleWeightsList}>
               <AxleWeightItem
-                name="No axle data available"
-                value="0 kg"
-                styles={styles}
-              />
-            </View>
-          </>
-        )}
-        {/* If weight broadcast is disabled, show a message instead of axle weights */}
-        {device.weightBroadcastEnabled === false && (
-          <>
-            <View style={styles.axleWeightsHeader}>
-              <Text style={styles.axleWeightsTitle}>Axle Weights</Text>
-            </View>
-            <View style={styles.axleWeightsList}>
-              <AxleWeightItem
-                name="Weight broadcast disabled"
-                value={"-"}
+                name={connectionState === "connecting" ? "Connecting..." : "Not connected"}
+                value="-"
                 styles={styles}
               />
             </View>
           </>
         )}
 
-        {/* Dropdown menu for device actions */}
+        {connectionState === "connected" && deviceDetails?.linkedAssets && deviceDetails.linkedAssets.length > 0 && (
+          <>
+            <View style={styles.axleWeightsHeader}>
+              <Text style={styles.axleWeightsTitle}>Linked Assets</Text>
+            </View>
+            <View style={styles.axleWeightsList}>
+              {deviceDetails.linkedAssets.map((asset) => (
+                <LinkedAssetItem key={`linked-${asset.vehicleIndex}`} asset={asset} />
+              ))}
+            </View>
+          </>
+        )}
+
         <DropdownMenu
           visible={showDropdownMenu}
           onRequestClose={() => setShowDropdownMenu(false)}
@@ -403,22 +479,6 @@ const DeviceDetailsScreen = () => {
       </View>
     </ScrollView>
   )
-}
-
-// Utility: get time since last seen for device
-const getTimeSinceLastSeen = (lastSeen?: number) => {
-  if (!lastSeen) return "unknown"
-
-  const now = Date.now()
-  const timeDiff = now - lastSeen
-  const minutes = Math.floor(timeDiff / 60000)
-  const hours = Math.floor(minutes / 60)
-  const days = Math.floor(hours / 24)
-
-  if (days > 0) return `${days}d ago`
-  if (hours > 0) return `${hours}h ago`
-  if (minutes > 0) return `${minutes}m ago`
-  return "just now"
 }
 
 export default DeviceDetailsScreen

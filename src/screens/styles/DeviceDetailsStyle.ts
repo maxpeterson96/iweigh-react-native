@@ -70,9 +70,8 @@ export const styles = StyleSheet.create({
     borderColor: "#E5E5E5",
     opacity: 0.7,
   },
-  // New header styles matching the design
   deviceHeader: {
-    backgroundColor: "#1D4185", // Dark blue background
+    backgroundColor: "#1D4185",
     padding: 20,
   },
   deviceHeaderOffline: {
@@ -89,7 +88,34 @@ export const styles = StyleSheet.create({
   deviceHeaderRight: {
     alignItems: "flex-end",
   },
-  // Asset ID and device info styles
+  infoRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 4,
+    minHeight: 20,
+  },
+  infoLabel: {
+    fontSize: 16,
+    color: "#FFFFFF",
+    fontWeight: "400",
+    width: 100,
+    flexShrink: 0,
+    textAlign: "right",
+  },
+  infoValue: {
+    fontSize: 16,
+    color: "#FFFFFF",
+    fontWeight: "600",
+    flex: 1,
+    marginLeft: 6,
+  },
+  infoValueLarge: {
+    fontSize: 20,
+    color: "#FFFFFF",
+    fontWeight: "700",
+    flex: 1,
+    marginLeft: 6,
+  },
   assetIdLabel: {
     fontSize: 16,
     color: "#FFFFFF",
@@ -194,7 +220,6 @@ export const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontWeight: "400",
   },
-  // Axle Weights Header - Gray section
   axleWeightsHeader: {
     backgroundColor: "#E5E7EB",
     paddingVertical: 12,
@@ -208,7 +233,6 @@ export const styles = StyleSheet.create({
     color: "#6B7280",
     textAlign: "center",
   },
-  // Axle Weights List - White section
   axleWeightsList: {
     backgroundColor: "#FFFFFF",
     paddingHorizontal: 20,
@@ -232,7 +256,6 @@ export const styles = StyleSheet.create({
     fontWeight: "600",
     color: "#1F2937",
   },
-  // Modal styles
   modalOverlay: {
     flex: 1,
     backgroundColor: "rgba(0, 0, 0, 0.3)",
@@ -261,7 +284,6 @@ export const styles = StyleSheet.create({
     color: "#1D4185",
     fontWeight: "500",
   },
-  // Legacy styles (keeping for compatibility)
   deviceName: {
     fontSize: 20,
     fontWeight: "600",
