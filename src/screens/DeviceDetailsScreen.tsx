@@ -85,7 +85,7 @@ const DeviceDetailsScreen = () => {
   const isMountedRef = useRef(true)
 
   const DROPDOWN_MENU_WIDTH = 200
-  const POLLING_INTERVAL = 5000
+  const POLLING_INTERVAL = 2000
 
   useEffect(() => {
     let isEffectActive = true
@@ -318,19 +318,22 @@ const DeviceDetailsScreen = () => {
   }
 
   const openDropdownMenu = () => {
-    if (menuButtonRef.current) {
-      menuButtonRef.current?.measureInWindow((x: number, y: number, width: number, height: number) => {
-        const windowWidth = Dimensions.get("window").width
-        let left = x
-        if (x + DROPDOWN_MENU_WIDTH > windowWidth) {
-          left = windowWidth - DROPDOWN_MENU_WIDTH - 8
-        }
-        setDropdownPosition({ top: y + height, left: Math.max(0, left) })
-        setShowDropdownMenu(true)
-      })
-    } else {
-      setShowDropdownMenu(true)
-    }
+    setShowDropdownMenu(true)
+
+    requestAnimationFrame(() => {
+      if (menuButtonRef.current && typeof menuButtonRef.current.measureInWindow === "function") {
+        menuButtonRef.current.measureInWindow((x: number, y: number, width: number, height: number) => {
+          const windowWidth = Dimensions.get("window").width
+          let left = x
+          if (x + DROPDOWN_MENU_WIDTH > windowWidth) {
+            left = windowWidth - DROPDOWN_MENU_WIDTH - 8
+          }
+          setDropdownPosition({ top: y + height, left: Math.max(0, left) })
+        })
+      } else {
+        setDropdownPosition({ top: 60, left: Dimensions.get("window").width - DROPDOWN_MENU_WIDTH - 20 })
+      }
+    })
   }
 
   return (
