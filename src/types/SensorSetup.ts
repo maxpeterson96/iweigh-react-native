@@ -3,6 +3,7 @@ export interface SensorSetupData {
   vin: string;
   assetId: string;
   axleGroups: AxleGroupConfig[];
+  fskEnabled?: boolean;
 }
 
 export interface AxleGroupConfig {

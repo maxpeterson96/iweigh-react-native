@@ -1,3 +1,27 @@
+/*
+ * DeviceDetailsScreen - GATT-Only Data Screen
+ *
+ * This screen reads ALL device data from GATT characteristics, NOT from advertisement data.
+ * Advertisement data is used ONLY in ScanScreen for device discovery and basic listing.
+ *
+ * Data Source Separation:
+ * - ScanScreen: Uses advertisement data for discovery, device cards, and real-time weight display
+ * - DeviceDetailsScreen: Uses GATT characteristics for ALL device information and configuration
+ *
+ * Connection Flow:
+ * 1. On mount: Connect to device using only basic ID/name from scan screen
+ * 2. Read ALL device details from GATT characteristics (serial, name, weights, config, etc.)
+ * 3. Start continuous GATT polling (every 2 seconds) with fresh reads (NO CACHE)
+ * 4. Other screens do only one-time GATT reads when needed
+ * 5. On unmount: Disconnect and stop GATT polling
+ *
+ * Key Features:
+ * - All GATT reads are fresh from device (no caching)
+ * - Uses ConnectionContext to track reconnection state
+ * - Only this screen maintains persistent connection and continuous polling
+ * - Advertisement data is completely ignored once connected
+ */
+
 "use client"
 import { useState, useEffect, useRef } from "react"
 import { View, Text, ScrollView, Alert, TouchableOpacity, Dimensions } from "react-native"
@@ -5,6 +29,10 @@ import * as Progress from "react-native-progress"
 import { useRoute, useNavigation } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
+import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
+import { useConnection } from "../context/ConnectionContext"
+import LoadingScreen from "../components/LoadingScreen"
+import ReconnectionIndicator from "../components/ReconnectionIndicator"
 import type { DeviceDetails, IWeighDevice } from "../types/Device"
 import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
@@ -40,6 +68,18 @@ const DeviceDetailsScreen = () => {
   const [showDropdownMenu, setShowDropdownMenu] = useState(false)
   const menuButtonRef = useRef<RNView | null>(null)
   const [dropdownPosition, setDropdownPosition] = useState<{ top: number; left?: number } | null>(null)
+  const connectionMonitorCleanupRef = useRef<(() => void) | null>(null)
+  const gattPollingCleanupRef = useRef<(() => void) | null>(null)
+
+  // Permission state using custom hook
+  const { permissions, loading: permissionsLoading } = usePermissions()
+
+  // Connection context for coordinating reconnection across screens
+  const {
+    setReconnecting,
+    clearReconnecting,
+    isDeviceReconnecting
+  } = useConnection()
 
   const pollingIntervalRef = useRef<NodeJS.Timeout | null>(null)
   const isMountedRef = useRef(true)
@@ -219,30 +259,61 @@ const DeviceDetailsScreen = () => {
   // Navigation handlers for dropdown menu actions
   const handleConfigureSensors = () => {
     setShowDropdownMenu(false)
+    if (permissionsLoading) return // Wait for permissions to load
+    if (!permissions.sensorSetupRead) {
+      Alert.alert("Permission Denied", getPermissionErrorMessage("sensorSetupRead"))
+      return
+    }
     navigation.navigate("SensorSetup", { device })
   }
 
   const handleSetupDevice = () => {
+    setShowDropdownMenu(false)
+    if (permissionsLoading) return // Wait for permissions to load
+    if (!permissions.sensorSetupRead) {
+      Alert.alert("Permission Denied", getPermissionErrorMessage("sensorSetupRead"))
+      return
+    }
     navigation.navigate("SensorSetup", { device })
   }
 
   const handleCalibrate = () => {
     setShowDropdownMenu(false)
+    if (permissionsLoading) return // Wait for permissions to load
+    if (!permissions.calibrationRead) {
+      Alert.alert("Permission Denied", getPermissionErrorMessage("calibrationRead"))
+      return
+    }
     navigation.navigate("Calibration", { device })
   }
 
   const handleDeviceSettings = () => {
     setShowDropdownMenu(false)
+    if (permissionsLoading) return // Wait for permissions to load
+    if (!permissions.preferencesRead) {
+      Alert.alert("Permission Denied", getPermissionErrorMessage("preferencesRead"))
+      return
+    }
     navigation.navigate("Settings", { device })
   }
 
   const handleSystemInfo = () => {
     setShowDropdownMenu(false)
+    if (permissionsLoading) return // Wait for permissions to load
+    if (!permissions.configurationProfilesRead) {
+      Alert.alert("Permission Denied", getPermissionErrorMessage("configurationProfilesRead"))
+      return
+    }
     navigation.navigate("SystemInfo", { device })
   }
 
   const handleLinkedVehicles = () => {
     setShowDropdownMenu(false)
+    if (permissionsLoading) return // Wait for permissions to load
+    if (!permissions.linkedAssetsRead) {
+      Alert.alert("Permission Denied", getPermissionErrorMessage("linkedAssetsRead"))
+      return
+    }
     navigation.navigate("LinkedVehicles", { device })
   }
 
@@ -263,13 +334,15 @@ const DeviceDetailsScreen = () => {
   }
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={[
-        styles.scrollContent,
-        {
-          paddingBottom: Math.max(20, insets.bottom + 20),
-        },
+    <View style={styles.container}>
+      <ReconnectionIndicator />
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingBottom: Math.max(20, insets.bottom + 20),
+          },
       ]}
       showsVerticalScrollIndicator={false}
     >
@@ -478,6 +551,7 @@ const DeviceDetailsScreen = () => {
         </DropdownMenu>
       </View>
     </ScrollView>
+    </View>
   )
 }
 

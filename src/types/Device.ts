@@ -1,4 +1,16 @@
 // Consolidate all device-related interfaces here
+
+/**
+ * IWeighDevice - Unified device interface used across the app
+ *
+ * Data Source Usage:
+ * - ScanScreen: Populates this from advertisement data for device discovery and real-time display
+ * - DeviceDetailsScreen: Populates this from GATT characteristics for accurate configuration data
+ * - Other screens: Use GATT reads as needed, with this as the interface
+ *
+ * Note: The same interface is used for both advertisement and GATT data sources,
+ * but the data source varies by screen context.
+ */
 export interface IWeighDevice {
   id: string;
   name: string;

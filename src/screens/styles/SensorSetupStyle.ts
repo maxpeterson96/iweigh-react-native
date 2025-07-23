@@ -188,7 +188,7 @@ export const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     padding: 40,
-    backgroundColor: "#F8FAFC",
+    backgroundColor: "#F5F5F5",
     borderRadius: 12,
     marginBottom: 20,
   },

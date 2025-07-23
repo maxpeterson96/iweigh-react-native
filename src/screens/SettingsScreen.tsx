@@ -14,6 +14,7 @@ import {
 import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/native"
 import { BleManager } from "../services/BleManager"
 import { BleConstants } from "../constants/BleConstants"
+import AuthenticationService from "../services/AuthenticationService"
 import type { DeviceSettings, IWeighDevice } from "../types/Device"
 import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
@@ -26,6 +27,9 @@ import StatusCard from "../components/StatusCard"
 import SettingInput from "../components/SettingInput"
 import SettingSwitch from "../components/SettingSwitch"
 import SettingSelect from "../components/SettingSelect"
+import RetryButton from "../components/RetryButton"
+import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
+import { useConnection } from "../context/ConnectionContext"
 
 type SettingsScreenRouteProp = RouteProp<RootStackParamList, "Settings">
 type SettingsNavigationProp = StackNavigationProp<RootStackParamList, "Settings">
@@ -48,6 +52,7 @@ const SettingsScreen = () => {
   const [connectionProgress, setConnectionProgress] = useState<string>("")
   const [saveProgress, setSaveProgress] = useState<string>("")
   const [isLoading, setIsLoading] = useState(true)
+  const configPollingCleanupRef = useRef<(() => void) | null>(null)
 
   // Settings state
   const [settings, setSettings] = useState<DeviceSettings>({
@@ -63,16 +68,25 @@ const SettingsScreen = () => {
   const [showBaudrateModal, setShowBaudrateModal] = useState(false)
   const [showDatastreamModeModal, setShowDatastreamModeModal] = useState(false)
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
 
-  // Register/unregister for BLE device updates on focus
+  // Permissions using custom hook
+  const { permissions, loading: permissionsLoading } = usePermissions()
+
+  // Connection context to check for ongoing reconnections
+  const { 
+    isDeviceReconnecting
+  } = useConnection()
+
+  // No polling needed - SettingsScreen only does initial read and manual refresh
   useFocusEffect(
     useCallback(() => {
       console.log(`SettingsScreen focused for device ${device.name}`)
-      BleManager.registerDeviceUpdateCallback(device.id, handleDeviceUpdate)
+      // No continuous polling needed, DeviceDetailsScreen handles that
 
       return () => {
         console.log(`SettingsScreen unfocused for device ${device.name}`)
-        BleManager.unregisterDeviceUpdateCallback(device.id)
+        // No polling to stop
       }
     }, [device.id, device.name]),
   )
@@ -80,42 +94,58 @@ const SettingsScreen = () => {
   useEffect(() => {
     connectAndLoadSettings()
 
-    // Disconnect when component unmounts
+    // Cancel operations when component unmounts
     return () => {
       isMountedRef.current = false
       if (device?.id) {
-        console.log(`SettingsScreen unmounting, disconnecting from device: ${device.name}`)
+        console.log(`SettingsScreen unmounting, cancelling operations for device: ${device.name}`)
         BleManager.cancelDeviceOperations(device.id)
-        BleManager.disconnect(device.id).catch((error) => {
-          console.warn("Failed to disconnect during SettingsScreen cleanup:", error)
-        })
       }
     }
   }, [])
 
-  const handleDeviceUpdate = useCallback((updatedDevice: IWeighDevice) => {
-    console.log(
-      "Settings screen received device update:",
-      updatedDevice.name,
-      "broadcast enabled:",
-      updatedDevice.weightBroadcastEnabled,
-    )
-    setDevice(updatedDevice)
-  }, [])
+  // Check permissions on component mount
+  useEffect(() => {
+    if (!permissionsLoading && !permissions.preferencesRead) {
+      Alert.alert(
+        "Permission Denied",
+        getPermissionErrorMessage("preferencesRead"),
+        [
+          {
+            text: "OK",
+            onPress: () => navigation.goBack(),
+          },
+        ],
+        { cancelable: false },
+      )
+    }
+  }, [permissions.preferencesRead, permissionsLoading])
 
   const connectAndLoadSettings = async () => {
     setConnectionState("connecting")
     setConnectionProgress("Connecting to device...")
 
     try {
-      await BleManager.connect(device.id, (message, attempt) => {
-        setConnectionProgress(`${message}`)
-      })
+      // Check if DeviceDetailsScreen is currently reconnecting to avoid redundant attempts
+      if (isDeviceReconnecting(device.id)) {
+        setConnectionProgress("Waiting for existing connection...")
+        // Wait a bit for the ongoing reconnection to complete
+        await new Promise(resolve => setTimeout(resolve, 2000))
+      }
+
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected) {
+        await BleManager.connect(device.id, (message, attempt) => {
+          setConnectionProgress(`${message}`)
+        })
+      } else {
+        console.log(`Device ${device.id} is already connected, skipping connection attempt`)
+      }
 
       setConnectionState("connected")
       setConnectionProgress("Connected successfully")
 
-      // Load current settings from device
+      // Load current settings from device using direct GATT read (no cache)
       await loadDeviceSettings()
     } catch (error) {
       console.error("Connection error:", error)
@@ -133,115 +163,23 @@ const SettingsScreen = () => {
     try {
       setConnectionProgress("Loading device settings...")
 
-      // Read Friendly Name (Asset ID)
-      const friendlyNameData = await BleManager.readCharacteristic(
-        device.id,
-        BleConstants.IWEIGH_SERVICE_UUID,
-        BleConstants.FRIENDLY_NAME_UUID,
-      )
+      // Use direct GATT read to get settings-relevant characteristics (no cache)
+      const settingsData = await BleManager.readSettingsScreenData(device.id)
 
-      // Read Weight Broadcast setting
-      const weightBroadcastData = await BleManager.readCharacteristic(
-        device.id,
-        BleConstants.IWEIGH_SERVICE_UUID,
-        BleConstants.WEIGHT_BROADCAST_UUID,
-      )
-
-      // Read J1939 Baudrate setting
-      const baudrateData = await BleManager.readCharacteristic(
-        device.id,
-        BleConstants.IWEIGH_SERVICE_UUID,
-        BleConstants.J1939_BAUDRATE_UUID,
-      )
-
-      // Parse the basic data
-      const assetId = friendlyNameData ? decodeBase64ToString(friendlyNameData) : ""
-      const weightBroadcast = weightBroadcastData ? BleManager.decodeBase64ToBytes(weightBroadcastData)[0] === 1 : true
-
-      let j1939Baudrate: "auto" | "250kbps" | "500kbps" = "auto"
-      if (baudrateData) {
-        const baudrateValue = BleManager.decodeBase64ToBytes(baudrateData)[0]
-        switch (baudrateValue) {
-          case 0:
-            j1939Baudrate = "auto"
-            break
-          case 1:
-            j1939Baudrate = "250kbps"
-            break
-          case 2:
-            j1939Baudrate = "500kbps"
-            break
-        }
-      }
-
-      // Initialize settings with basic values
+      // Update settings state with GATT data
       const newSettings = {
-        assetId: assetId.trim(),
-        weightBroadcast,
-        j1939Baudrate,
-        fskEnabled: false,
-        datastreamEnabled: false,
-        datastreamMode: "RES10" as "RES10" | "RES20" | "OBM10" | "OBM20",
-      }
-
-      // Read FSK settings if device supports FSK
-      if (device.supportsFsk) {
-        try {
-          const fskEnabledData = await BleManager.readCharacteristic(
-            device.id,
-            BleConstants.IWEIGH_SERVICE_UUID,
-            BleConstants.FSK_ENABLED_UUID,
-          )
-          if (fskEnabledData) {
-            newSettings.fskEnabled = BleManager.decodeBase64ToBytes(fskEnabledData)[0] === 1
-          }
-        } catch (error) {
-          console.warn("Failed to read FSK enabled:", error)
-        }
-
-        try {
-          const datastreamEnabledData = await BleManager.readCharacteristic(
-            device.id,
-            BleConstants.IWEIGH_SERVICE_UUID,
-            BleConstants.DATASTREAM_ENABLED_UUID,
-          )
-          if (datastreamEnabledData) {
-            newSettings.datastreamEnabled = BleManager.decodeBase64ToBytes(datastreamEnabledData)[0] === 1
-          }
-        } catch (error) {
-          console.warn("Failed to read datastream enabled:", error)
-        }
-
-        try {
-          const datastreamModeData = await BleManager.readCharacteristic(
-            device.id,
-            BleConstants.IWEIGH_SERVICE_UUID,
-            BleConstants.DATASTREAM_MODE_UUID,
-          )
-          if (datastreamModeData) {
-            const modeValue = BleManager.decodeBase64ToBytes(datastreamModeData)[0]
-            switch (modeValue) {
-              case 0:
-                newSettings.datastreamMode = "RES10"
-                break
-              case 1:
-                newSettings.datastreamMode = "RES20"
-                break
-              case 2:
-                newSettings.datastreamMode = "OBM10"
-                break
-              case 3:
-                newSettings.datastreamMode = "OBM20"
-                break
-            }
-          }
-        } catch (error) {
-          console.warn("Failed to read datastream mode:", error)
-        }
+        assetId: settingsData.assetId,
+        weightBroadcast: settingsData.weightBroadcast,
+        j1939Baudrate: settingsData.j1939Baudrate,
+        fskEnabled: settingsData.fskEnabled || false,
+        datastreamEnabled: settingsData.datastreamEnabled || false,
+        datastreamMode: settingsData.datastreamMode || "RES10",
       }
 
       setSettings(newSettings)
       setConnectionProgress("Settings loaded successfully")
+      
+      // Note: Don't start config polling here - it's handled by connection logic
     } catch (error) {
       console.error("Failed to load settings:", error)
       if (isMountedRef.current) {
@@ -273,6 +211,12 @@ const SettingsScreen = () => {
 
   // Save updated settings to device and cache
   const handleSaveSettings = async () => {
+    if (permissionsLoading) return // Wait for permissions to load
+    if (!permissions.preferencesEdit) {
+      Alert.alert("Permission Denied", getPermissionErrorMessage("preferencesEdit"))
+      return
+    }
+
     if (connectionState !== "connected") {
       Alert.alert("Error", "Device not connected. Please reconnect and try again.")
       return
@@ -425,6 +369,24 @@ const SettingsScreen = () => {
     }
   }
 
+  // Helper function for graceful connection attempts
+  const ensureConnection = async (): Promise<boolean> => {
+    if (!device?.id) return false
+
+    try {
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected) {
+        console.log(`Silent reconnection attempt for ${device.name}...`)
+        await BleManager.connect(device.id)
+        console.log(`Silent reconnection successful for ${device.name}`)
+      }
+      return true
+    } catch (error) {
+      console.warn(`Silent reconnection failed for ${device.name}:`, error)
+      return false
+    }
+  }
+
   // Helpers for displaying baudrate and datastream mode
   const getBaudrateDisplayText = (baudrate: string) => {
     switch (baudrate) {
@@ -455,6 +417,18 @@ const SettingsScreen = () => {
   }
 
   const isOnline = device.isOnline !== false
+
+  // Refresh settings data from device when user pulls to refresh
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true)
+    try {
+      await loadDeviceSettings()
+    } catch (error) {
+      console.error("Refresh failed:", error)
+    } finally {
+      setRefreshing(false)
+    }
+  }, [])
 
   if (isLoading) {
     return (
@@ -493,6 +467,7 @@ const SettingsScreen = () => {
             placeholder="Enter device name"
             maxLength={15}
             autoCapitalize="words"
+            editable={permissions.preferencesEdit}
             styles={styles}
           />
           <SettingSwitch
@@ -553,16 +528,18 @@ const SettingsScreen = () => {
           <TouchableOpacity
             style={[
               styles.saveButton,
-              !hasUnsavedChanges && styles.saveButtonDisabled,
+              (!hasUnsavedChanges || !permissions.preferencesEdit) && styles.saveButtonDisabled,
               saveState === "saving" && styles.saveButtonSaving,
             ]}
             onPress={handleSaveSettings}
-            disabled={!hasUnsavedChanges || saveState === "saving"}
+            disabled={!hasUnsavedChanges || saveState === "saving" || !permissions.preferencesEdit}
           >
             {saveState === "saving" ? (
               <ActivityIndicator color="#FFFFFF" size="small" />
             ) : (
-              <Text style={styles.saveButtonText}>Save Settings</Text>
+              <Text style={styles.saveButtonText}>
+                {!permissions.preferencesEdit ? "Read Only" : "Save Settings"}
+              </Text>
             )}
           </TouchableOpacity>
           {saveProgress && <Text style={styles.saveProgressText}>{saveProgress}</Text>}
@@ -572,11 +549,7 @@ const SettingsScreen = () => {
 
       {/* Retry Connection */}
       {connectionState === "failed" && (
-        <View style={styles.retrySection}>
-          <TouchableOpacity style={styles.retryButton} onPress={connectAndLoadSettings}>
-            <Text style={styles.retryButtonText}>Retry Connection</Text>
-          </TouchableOpacity>
-        </View>
+        <RetryButton onPress={connectAndLoadSettings} />
       )}
 
       {/* Baudrate Selection Modal */}

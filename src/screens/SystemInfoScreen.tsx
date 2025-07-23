@@ -1,10 +1,12 @@
 "use client"
 import { useState, useEffect, useCallback, useRef } from "react"
-import { View, Text, ScrollView, Alert, TouchableOpacity, ActivityIndicator, Dimensions } from "react-native"
+import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, Dimensions, Alert } from "react-native"
 import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
 import { BleConstants } from "../constants/BleConstants"
+import { FavoriteManager } from "../services/FavoriteManager"
+import AuthenticationService from "../services/AuthenticationService"
 import { IWeighDevice, DeviceDetails } from "../types/Device"
 import { SensorInfo } from "../types/ScreenInterfaces"
 import type { RootStackParamList } from "../../App"
@@ -16,6 +18,9 @@ import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
 import InfoRow from "../components/InfoRow"
 import SensorCard from "../components/SensorCard"
+import RetryButton from "../components/RetryButton"
+import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
+import { useConnection } from "../context/ConnectionContext"
 
 type SystemInfoScreenRouteProp = RouteProp<RootStackParamList, "SystemInfo">
 type SystemInfoNavigationProp = StackNavigationProp<RootStackParamList, "SystemInfo">
@@ -40,15 +45,18 @@ const SystemInfoScreen = () => {
   const [isLoading, setIsLoading] = useState(true)
   const [isResetting, setIsResetting] = useState(false)
 
-  // Register/unregister for BLE device updates on focus
+  // Permissions using custom hook
+  const { permissions, loading: permissionsLoading } = usePermissions()
+
+  // Connection context to check for ongoing reconnections
+  const { isDeviceReconnecting } = useConnection()
+
+  // Focus/unfocus handling
   useFocusEffect(
     useCallback(() => {
       console.log(`SystemInfoScreen focused for device ${device.name}`)
-      BleManager.registerDeviceUpdateCallback(device.id, handleDeviceUpdate)
-
       return () => {
         console.log(`SystemInfoScreen unfocused for device ${device.name}`)
-        BleManager.unregisterDeviceUpdateCallback(device.id)
       }
     }, [device.id, device.name]),
   )
@@ -59,19 +67,38 @@ const SystemInfoScreen = () => {
     return () => {
       isMountedRef.current = false
       if (device?.id) {
-        console.log(`SystemInfoScreen unmounting, disconnecting from device: ${device.name}`)
+        console.log(`SystemInfoScreen unmounting, cancelling operations for device: ${device.name}`)
         BleManager.cancelDeviceOperations(device.id)
-        BleManager.disconnect(device.id).catch((error) => {
-          console.warn("Failed to disconnect during SystemInfoScreen cleanup:", error)
-        })
       }
     }
   }, [])
 
-  const handleDeviceUpdate = useCallback((updatedDevice: IWeighDevice) => {
-    console.log("System info screen received device update:", updatedDevice.name)
-    setDevice(updatedDevice)
-  }, [])
+  // Check permissions on component mount
+  useEffect(() => {
+    console.log("[SystemInfoScreen] Current permissions:", permissions)
+    console.log("[SystemInfoScreen] configurationProfilesRead:", permissions.configurationProfilesRead)
+    console.log("[SystemInfoScreen] permissionsLoading:", permissionsLoading)
+    
+    // Only check permissions after they've finished loading
+    if (!permissionsLoading) {
+      if (!permissions.configurationProfilesRead) {
+        console.log("[SystemInfoScreen] Permission denied - showing alert")
+        Alert.alert(
+          "Permission Denied",
+          getPermissionErrorMessage("configurationProfilesRead"),
+          [
+            {
+              text: "OK",
+              onPress: () => navigation.goBack(),
+            },
+          ],
+          { cancelable: false },
+        )
+      } else {
+        console.log("[SystemInfoScreen] Permission granted - access allowed")
+      }
+    }
+  }, [permissions.configurationProfilesRead, permissionsLoading])
 
   // Connect to device and load system information
   const connectAndLoadSystemInfo = async () => {
@@ -79,9 +106,21 @@ const SystemInfoScreen = () => {
     setConnectionProgress("Connecting to device...")
 
     try {
-      await BleManager.connect(device.id, (message, attempt) => {
-        setConnectionProgress(`${message}`)
-      })
+      // Check if DeviceDetailsScreen is currently reconnecting to avoid redundant attempts
+      if (isDeviceReconnecting(device.id)) {
+        setConnectionProgress("Waiting for existing connection...")
+        // Wait a bit for the ongoing reconnection to complete
+        await new Promise(resolve => setTimeout(resolve, 2000))
+      }
+
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected) {
+        await BleManager.connect(device.id, (message, attempt) => {
+          setConnectionProgress(`${message}`)
+        })
+      } else {
+        console.log(`Device ${device.id} is already connected, skipping connection attempt`)
+      }
 
       setConnectionState("connected")
       setConnectionProgress("Connected successfully")
@@ -206,6 +245,11 @@ const SystemInfoScreen = () => {
 
   // Handle factory reset action and confirmation
   const handleFactoryReset = async () => {
+    if (!permissions.configurationProfilesEdit) {
+      Alert.alert("Permission Denied", getPermissionErrorMessage("configurationProfilesEdit"))
+      return
+    }
+
     if (connectionState !== "connected") {
       Alert.alert("Error", "Device not connected. Please reconnect and try again.")
       return
@@ -226,8 +270,23 @@ const SystemInfoScreen = () => {
         },
       )
 
-      // Clear device manager cache so changes are reflected immediately
-      BleManager.clearDevices()
+      console.log(`Starting factory reset for device: ${device.name} (${device.id})`)
+
+      // Clear device-specific cache so changes are reflected immediately
+      // This ensures any cached device data is removed since the device will be reset
+      BleManager.clearDeviceFromCache(device.id)
+      console.log(`Cleared cache for device: ${device.name}`)
+
+      // Cancel any ongoing operations for this device
+      BleManager.cancelDeviceOperations(device.id)
+      console.log(`Cancelled ongoing operations for device: ${device.name}`)
+
+      // Remove this device from favorites since it will lose all configuration
+      // After factory reset, the device returns to default state and cached settings are invalid
+      if (FavoriteManager.isFavorite(device.id)) {
+        await FavoriteManager.removeFavorite(device.id)
+        console.log(`Removed device ${device.name} from favorites after factory reset`)
+      }
 
       Alert.alert(
         "Factory Reset Initiated",
@@ -270,6 +329,11 @@ const SystemInfoScreen = () => {
   }
 
   const confirmFactoryReset = () => {
+    if (!permissions.configurationProfilesEdit) {
+      Alert.alert("Permission Denied", getPermissionErrorMessage("configurationProfilesEdit"))
+      return
+    }
+
     Alert.alert(
       "Confirm Factory Reset",
       "This will reset the device to factory settings and erase ALL configuration data including:\n\n• Axle group configurations\n• Calibration data\n• Device settings\n• VIN and asset information\n\nThis action cannot be undone. Are you sure?",
@@ -284,6 +348,24 @@ const SystemInfoScreen = () => {
     )
   }
 
+  // Helper function for graceful connection attempts
+  const ensureConnection = async (): Promise<boolean> => {
+    if (!device?.id) return false
+    
+    try {
+      const isConnected = await BleManager.isDeviceConnected(device.id)
+      if (!isConnected) {
+        console.log(`Silent reconnection attempt for ${device.name}...`)
+        await BleManager.connect(device.id)
+        console.log(`Silent reconnection successful for ${device.name}`)
+      }
+      return true
+    } catch (error) {
+      console.warn(`Silent reconnection failed for ${device.name}:`, error)
+      return false
+    }
+  }
+
   const isOnline = device.isOnline !== false
 
   if (isLoading) {
@@ -291,6 +373,19 @@ const SystemInfoScreen = () => {
       <LoadingScreen
         loadingText="Loading system information..."
         subtext={connectionProgress}
+        containerStyle={styles.loadingContainer}
+        textStyle={styles.loadingText}
+        subtextStyle={styles.loadingSubtext}
+        indicatorColor="#1D4185"
+      />
+    )
+  }
+
+  if (isResetting) {
+    return (
+      <LoadingScreen
+        loadingText="Performing factory reset..."
+        subtext="This may take a few moments. Please do not disconnect the device."
         containerStyle={styles.loadingContainer}
         textStyle={styles.loadingText}
         subtextStyle={styles.loadingSubtext}
@@ -416,11 +511,7 @@ const SystemInfoScreen = () => {
         )}
 
         {connectionState === "failed" && (
-          <View style={styles.retrySection}>
-            <TouchableOpacity style={styles.retryButton} onPress={connectAndLoadSystemInfo}>
-              <Text style={styles.retryButtonText}>Retry Connection</Text>
-            </TouchableOpacity>
-          </View>
+          <RetryButton onPress={connectAndLoadSystemInfo} />
         )}
       </ScrollView>
     </View>

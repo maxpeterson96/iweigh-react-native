@@ -493,4 +493,24 @@ export const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginTop: 8,
   },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20,
+  },
+  loadingText: {
+    fontSize: 18,
+    fontWeight: "600",
+    color: "#1D4185",
+    marginTop: 16,
+    textAlign: "center",
+  },
+  loadingSubtext: {
+    fontSize: 14,
+    color: "#6A7283",
+    marginTop: 8,
+    textAlign: "center",
+    lineHeight: 20,
+  },
 })

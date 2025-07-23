@@ -12,7 +12,7 @@ export class DeviceDataManager {
 
   private readonly DEVICE_CLEANUP_INTERVAL = 120000 // Remove devices not seen for 2 minutes (reduced from 5)
   private readonly DEVICE_OFFLINE_THRESHOLD = 15000 // Mark device offline after 15 seconds (reduced from 30)
-  private readonly UI_UPDATE_THROTTLE = 500 // Update UI every 500ms max (reduced from 1000ms)
+  private readonly UI_UPDATE_THROTTLE = 100 // Update UI every 100ms max for real-time updates
 
   getDiscoveredDevices(): IWeighDevice[] {
     return Array.from(this.discoveredDevices.values())
@@ -158,12 +158,14 @@ export class DeviceDataManager {
   }
 
   clearDevices(): void {
-    console.log("Clearing all discovered devices")
+    console.log("Clearing all discovered devices and related cache")
     this.discoveredDevices.clear()
     this.deviceLastSeen.clear()
     this.deviceStableData.clear()
+    this.deviceStabilityCache.clear()
     this.lastUIUpdate.clear()
     this.pendingUpdates.clear()
+    this.clearPendingUpdates() // Also clear any throttled update timers
   }
 
   // Callback management
@@ -215,7 +217,7 @@ export class DeviceDataManager {
 
   // Add device stability tracking
   private deviceStabilityCache: Map<string, IWeighDevice> = new Map()
-  private readonly STABILITY_CACHE_DURATION = 30000 // 30 seconds
+  private readonly STABILITY_CACHE_DURATION = 60000 // Increased to 60 seconds for better stability
 
   // Enhanced device update with stability caching
   updateDeviceWithStability(deviceId: string, device: IWeighDevice, timestamp: number): IWeighDevice {
@@ -239,25 +241,34 @@ export class DeviceDataManager {
       const baseDevice = existingStable || existingDevice!
       const preservedDevice: IWeighDevice = {
         ...baseDevice,
-        // Only update fields that have valid new data
+        // Always update these fields from new device data if valid
         rssi: typeof device.rssi === "number" && !isNaN(device.rssi) ? device.rssi : baseDevice.rssi || -100,
-        isOnline: device.isOnline !== false,
+        isOnline: device.isOnline !== false, // Always trust the online status from the broadcast
         lastSeen: timestamp,
-        // Preserve weights if new device has valid weight data
+        // Always update weights if new device has any weight data (including 0)
         gvw: typeof device.gvw === "number" && !isNaN(device.gvw) ? device.gvw : baseDevice.gvw || 0,
         gcw: typeof device.gcw === "number" && !isNaN(device.gcw) ? device.gcw : baseDevice.gcw,
-        // Preserve configuration and broadcast status
+        // Preserve configuration and broadcast status, but update if new data available
         isConfigured: device.isConfigured ?? baseDevice.isConfigured ?? false,
         weightBroadcastEnabled: device.weightBroadcastEnabled ?? baseDevice.weightBroadcastEnabled,
-        // Preserve FSK data
+        // Preserve FSK data but update if new data available
         isFskEnabled: device.isFskEnabled ?? baseDevice.isFskEnabled,
         fskCurrentlyConnected: device.fskCurrentlyConnected ?? baseDevice.fskCurrentlyConnected,
         trailerConnected: device.trailerConnected ?? baseDevice.trailerConnected,
-        // Preserve axle groups if new device has valid axle data
+        // Always use new axle groups if available, otherwise preserve existing
         axleGroups:
           Array.isArray(device.axleGroups) && device.axleGroups.length > 0
             ? device.axleGroups
             : baseDevice.axleGroups || [],
+        // Preserve all essential display data to prevent blank cards
+        name: baseDevice.name && baseDevice.name !== "Unknown Device" ? baseDevice.name : device.name || `Device ${baseDevice.serialNumber || deviceId.slice(-6)}`,
+        serialNumber: baseDevice.serialNumber && baseDevice.serialNumber !== "Unknown" ? baseDevice.serialNumber : device.serialNumber || deviceId.slice(-8).toUpperCase(),
+        scaleType: baseDevice.scaleType || device.scaleType || "iWeigh",
+        friendlyName: baseDevice.friendlyName || device.friendlyName,
+        vin: baseDevice.vin || device.vin,
+        deviceType: baseDevice.deviceType || device.deviceType,
+        supportsFsk: baseDevice.supportsFsk ?? device.supportsFsk ?? device.serialNumber?.startsWith("004") ?? false,
+        linkedDevices: baseDevice.linkedDevices || [],
       }
 
       this.discoveredDevices.set(deviceId, preservedDevice)
@@ -274,23 +285,23 @@ export class DeviceDataManager {
 
       const minimalDevice: IWeighDevice = {
         id: deviceId,
-        name: `Device ${deviceId.slice(-6)}`,
-        serialNumber: deviceId.slice(-8).toUpperCase(),
-        scaleType: "iWeigh",
+        name: device.name?.trim() || `Device ${deviceId.slice(-6)}`,
+        serialNumber: device.serialNumber?.trim() || deviceId.slice(-8).toUpperCase(),
+        scaleType: device.scaleType?.trim() || "iWeigh",
         rssi: device.rssi || -100,
-        gvw: 0,
-        gcw: undefined,
-        isConfigured: false,
+        gvw: typeof device.gvw === "number" && !isNaN(device.gvw) ? device.gvw : 0,
+        gcw: typeof device.gcw === "number" && !isNaN(device.gcw) ? device.gcw : undefined,
+        isConfigured: device.isConfigured ?? false,
         isOnline: device.isOnline !== false,
-        friendlyName: undefined,
-        vin: undefined,
-        axleGroups: [],
-        weightBroadcastEnabled: undefined,
-        isFskEnabled: undefined,
-        fskCurrentlyConnected: undefined,
-        trailerConnected: undefined,
-        linkedDevices: [],
-        supportsFsk: false,
+        friendlyName: device.friendlyName?.trim() || undefined,
+        vin: device.vin?.trim() || undefined,
+        axleGroups: Array.isArray(device.axleGroups) ? device.axleGroups : [],
+        weightBroadcastEnabled: device.weightBroadcastEnabled,
+        isFskEnabled: device.isFskEnabled,
+        fskCurrentlyConnected: device.fskCurrentlyConnected,
+        trailerConnected: device.trailerConnected,
+        linkedDevices: Array.isArray(device.linkedDevices) ? device.linkedDevices : [],
+        supportsFsk: device.supportsFsk ?? device.serialNumber?.startsWith("004") ?? false,
         lastSeen: timestamp,
       }
 
@@ -310,20 +321,26 @@ export class DeviceDataManager {
       stableDevice = {
         ...existingStable,
         ...device,
-        // Preserve essential fields that shouldn't be lost
+        // Preserve essential fields that shouldn't be lost to prevent blank cards
         id: device.id || existingStable.id,
         name:
           device.name?.trim() && device.name.trim() !== "" && device.name !== "Unknown Device"
             ? device.name.trim()
-            : existingStable.name || `Device ${device.serialNumber || deviceId.slice(-6)}`,
+            : existingStable.name && existingStable.name !== "Unknown Device"
+              ? existingStable.name
+              : `Device ${device.serialNumber || existingStable.serialNumber || deviceId.slice(-6)}`,
         serialNumber:
           device.serialNumber?.trim() && device.serialNumber.trim() !== "" && device.serialNumber !== "Unknown"
             ? device.serialNumber.trim()
-            : existingStable.serialNumber || deviceId.slice(-8).toUpperCase(),
+            : existingStable.serialNumber && existingStable.serialNumber !== "Unknown"
+              ? existingStable.serialNumber
+              : deviceId.slice(-8).toUpperCase(),
         scaleType:
-          device.scaleType?.trim() && device.scaleType.trim() !== ""
+          device.isConfigured && device.scaleType?.trim() && device.scaleType.trim() !== ""
             ? device.scaleType.trim()
-            : existingStable.scaleType || "iWeigh",
+            : device.isConfigured
+            ? (existingStable.scaleType || "iWeigh")
+            : (device.deviceType || existingStable.deviceType || "iWeigh"),
         rssi: typeof device.rssi === "number" && !isNaN(device.rssi) ? device.rssi : existingStable.rssi || -100,
         isOnline: device.isOnline !== false,
         lastSeen: timestamp,
@@ -344,7 +361,9 @@ export class DeviceDataManager {
           device.serialNumber?.trim() && device.serialNumber.trim() !== "" && device.serialNumber !== "Unknown"
             ? device.serialNumber.trim()
             : deviceId.slice(-8).toUpperCase(),
-        scaleType: device.scaleType?.trim() || "iWeigh",
+        scaleType: device.isConfigured 
+          ? (device.scaleType?.trim() || "iWeigh")
+          : (device.deviceType || "iWeigh"),
         rssi: typeof device.rssi === "number" && !isNaN(device.rssi) ? device.rssi : -100,
         isOnline: device.isOnline !== false,
         lastSeen: timestamp,
@@ -376,5 +395,16 @@ export class DeviceDataManager {
     for (const deviceId of expiredDevices) {
       this.deviceStabilityCache.delete(deviceId)
     }
+  }
+
+  clearDeviceFromCache(deviceId: string): void {
+    console.log(`Clearing cache for device: ${deviceId}`)
+    this.discoveredDevices.delete(deviceId)
+    this.deviceLastSeen.delete(deviceId)
+    this.deviceStableData.delete(deviceId)
+    this.deviceStabilityCache.delete(deviceId)
+    this.lastUIUpdate.delete(deviceId)
+    this.pendingUpdates.delete(deviceId)
+    this.unregisterDeviceUpdateCallback(deviceId)
   }
 }

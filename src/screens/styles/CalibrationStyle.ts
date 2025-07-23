@@ -514,19 +514,4 @@ export const styles = StyleSheet.create({
     marginTop: 8,
     fontStyle: "italic",
   },
-  retrySection: {
-    padding: 20,
-    alignItems: "center",
-  },
-  retryButton: {
-    backgroundColor: "#1D4185",
-    paddingHorizontal: 32,
-    paddingVertical: 12,
-    borderRadius: 8,
-  },
-  retryButtonText: {
-    color: "#FFFFFF",
-    fontSize: 16,
-    fontWeight: "600",
-  },
 })
