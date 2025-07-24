@@ -30,7 +30,7 @@ import DeviceCard from "../components/DeviceCard"
 import AuthenticationService from "../services/AuthenticationService"
 
 // ScanScreen: Device Discovery and Advertisement Data Display
-// 
+//
 // Data Source Usage:
 // - USES: Advertisement data for device discovery, real-time weight display, and device cards
 // - PASSES: Only minimal connection data (id, name) to DeviceDetailsScreen
@@ -187,7 +187,7 @@ const ScanScreen = (props: any) => {
           }
           return validDevices;
         });
-        
+
         setLastUpdateTime(new Date());
 
         // Update status occasionally to avoid UI noise
@@ -217,7 +217,7 @@ const ScanScreen = (props: any) => {
     useCallback(() => {
       // Don't clear devices on focus - preserve existing data to prevent re-rendering
       // Only clear on explicit refresh
-      
+
       // Register for continuous real-time updates
       BleManager.registerGlobalUpdateCallback(handleRealTimeUpdates)
 
@@ -449,7 +449,7 @@ const ScanScreen = (props: any) => {
 
       // Don't fetch cached devices - wait for real-time updates
       setLastUpdateTime(new Date())
-      
+
     } catch (error) {
       setScanStatus("Fresh scan failed - attempting to restart monitoring...")
 
@@ -476,22 +476,25 @@ const ScanScreen = (props: any) => {
     (device: IWeighDevice) => {
       // Only navigate if device is online
       if (device.isOnline !== false) {
-        console.log(`ScanScreen: Navigating to DeviceDetailsScreen with minimal data (id, name) - all device details will be read from GATT`)
-        // Pass only essential connection data - DeviceDetailsScreen reads everything else from GATT
-        const minimalDeviceData: IWeighDevice = {
-          id: device.id,
-          name: device.name || "Unknown Device", 
-          rssi: device.rssi || -100,
+        console.log("DEVICE_FETCH", "Device clicked - navigating to details", {
+          deviceId: device.id,
+          deviceName: device.name,
+          serialNumber: device.serialNumber,
+          scaleType: device.scaleType,
           isOnline: device.isOnline,
-          lastSeen: device.lastSeen || Date.now(),
-          // Placeholder values - DeviceDetailsScreen will replace these with GATT data
-          serialNumber: "Will be read from GATT",
-          scaleType: "Will be read from GATT", 
-          isConfigured: false,
-          gvw: 0,
-          axleGroups: [],
-        }
-        navigation.navigate("DeviceDetails", { device: minimalDeviceData })
+          isConfigured: device.isConfigured,
+          weightBroadcastEnabled: device.weightBroadcastEnabled,
+          currentGvw: device.gvw,
+          currentGcw: device.gcw,
+          axleGroupsCount: device.axleGroups?.length || 0,
+        })
+        navigation.navigate("DeviceDetails", { device })
+      } else {
+        console.log("DEVICE_FETCH", "Device click ignored - device offline", {
+          deviceId: device.id,
+          deviceName: device.name,
+          isOnline: device.isOnline,
+        })
       }
     },
     [navigation],
@@ -525,7 +528,7 @@ const ScanScreen = (props: any) => {
       } else {
         // Check if RSSI change is significant enough to warrant reordering
         const rssiDifference = Math.abs(currentRssi - existing.rssi)
-        
+
         if (rssiDifference >= RSSI_CHANGE_THRESHOLD) {
           // Significant RSSI change - update the tracking but only if enough time has passed
           const timeSinceLastChange = now - existing.timestamp
@@ -594,7 +597,7 @@ const ScanScreen = (props: any) => {
       if (previousOrder.length > 0) {
         const aIndex = previousOrder.indexOf(a.id || '')
         const bIndex = previousOrder.indexOf(b.id || '')
-        
+
         if (aIndex !== -1 && bIndex !== -1) {
           return aIndex - bIndex
         }
@@ -963,7 +966,7 @@ const ScanScreen = (props: any) => {
           {/* Weight Information */}
           {normalizedDevice.weightBroadcastEnabled === false ? (
             <View style={styles.deviceFooter}>
-              <View style={[styles.statusBadge, styles.unconfiguredBadge, { marginTop: 8, marginBottom: 12 }]}> 
+              <View style={[styles.statusBadge, styles.unconfiguredBadge, { marginTop: 8, marginBottom: 12 }]}>
                 <Text style={styles.statusBadgeText}>WEIGHT BROADCAST DISABLED</Text>
               </View>
             </View>
@@ -973,7 +976,7 @@ const ScanScreen = (props: any) => {
               {gvw !== undefined && gvw !== null && (
                 <View style={styles.gvwSection}>
                   <Text style={styles.gvwLabel}>GVW: </Text>
-                  <Text style={[styles.gvwValue, { color: getWeightStatusColor(gvw) }]}> 
+                  <Text style={[styles.gvwValue, { color: getWeightStatusColor(gvw) }]}>
                     {gvw.toLocaleString()} kg
                   </Text>
                 </View>
@@ -983,7 +986,7 @@ const ScanScreen = (props: any) => {
               {gcw !== undefined && gcw !== null && (
                 <View style={styles.gcwSection}>
                   <Text style={styles.gcwLabel}>GCW: </Text>
-                  <Text style={[styles.gcwValue, { color: getWeightStatusColor(gcw) }]}> 
+                  <Text style={[styles.gcwValue, { color: getWeightStatusColor(gcw) }]}>
                     {gcw.toLocaleString()} kg
                   </Text>
                 </View>

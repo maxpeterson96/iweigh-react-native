@@ -102,31 +102,95 @@ export class BleConnectionManager {
       })
     }
 
+    const retryStartTime = Date.now()
+    console.log("DEVICE_FETCH", "Retry operation starting", {
+      operationName,
+      operationId,
+      maxRetries,
+      deviceId,
+      timestamp: retryStartTime,
+    })
+
     try {
       for (let attempt = 1; attempt <= maxRetries; attempt++) {
         if (cancelled) {
           throw new Error(`Operation cancelled: ${operationName}`)
         }
 
+        const attemptStartTime = Date.now()
         try {
           if (onProgress) {
             onProgress(retryMessages[attempt - 1], attempt)
           }
 
+          console.log("DEVICE_FETCH", "Retry operation attempt starting", {
+            operationName,
+            attempt,
+            maxRetries,
+            deviceId,
+            timestamp: attemptStartTime,
+          })
+
           const result = await operation()
+          const attemptEndTime = Date.now()
+
+          console.log("DEVICE_FETCH", "Retry operation attempt successful", {
+            operationName,
+            attempt,
+            deviceId,
+            attemptTime: attemptEndTime - attemptStartTime,
+            totalTime: attemptEndTime - retryStartTime,
+            timestamp: attemptEndTime,
+          })
+
           return result
         } catch (error) {
+          const attemptEndTime = Date.now()
+
           if (cancelled) {
+            console.log("DEVICE_FETCH", "Retry operation cancelled", {
+              operationName,
+              attempt,
+              deviceId,
+              attemptTime: attemptEndTime - attemptStartTime,
+            })
             throw new Error(`Operation cancelled: ${operationName}`)
           }
 
-          console.error(`${operationName} attempt ${attempt} failed:`, error)
+          console.error("DEVICE_FETCH", "Retry operation attempt failed", {
+            operationName,
+            attempt,
+            maxRetries,
+            deviceId,
+            error: error instanceof Error ? error.message : String(error),
+            attemptTime: attemptEndTime - attemptStartTime,
+            timestamp: attemptEndTime,
+          })
 
           if (attempt === maxRetries) {
+            const finalTime = Date.now()
+            console.error("DEVICE_FETCH", "All retry attempts exhausted, throwing error", {
+              operationName,
+              maxRetries,
+              deviceId,
+              finalError: error instanceof Error ? error.message : String(error),
+              totalRetryTime: finalTime - retryStartTime,
+              timestamp: finalTime,
+            })
             throw error
           }
 
-          await new Promise((resolve) => setTimeout(resolve, 1000 * attempt))
+          const delay = 1000 * attempt
+          console.log("DEVICE_FETCH", "Waiting before retry", {
+            operationName,
+            attempt,
+            nextAttempt: attempt + 1,
+            delayMs: delay,
+            deviceId,
+            timestamp: Date.now(),
+          })
+
+          await new Promise((resolve) => setTimeout(resolve, delay))
         }
       }
 
@@ -148,11 +212,62 @@ export class BleConnectionManager {
     console.log(`Cancelled all active operations for device: ${deviceId}`)
   }
 
-  async connect(deviceId: string, onProgress?: (message: string, attempt: number) => void): Promise<void> {
+    async connect(deviceId: string, onProgress?: (message: string, attempt: number) => void): Promise<void> {
     return this.retryOperation(
       async () => {
+        const startTime = Date.now()
+        console.log("DEVICE_FETCH", "BleConnectionManager checking connection status", {
+          deviceId,
+          timestamp: startTime,
+        })
+
+        // Check if device is already connected
+        try {
+          const connectedDevices = await this.bleManager.connectedDevices([])
+          const alreadyConnected = connectedDevices.find(d => d.id === deviceId)
+
+          if (alreadyConnected) {
+            console.log("DEVICE_FETCH", "Device already connected, skipping connection", {
+              deviceId,
+              deviceName: alreadyConnected.name,
+              timestamp: Date.now(),
+            })
+            return
+          }
+        } catch (error) {
+          console.log("DEVICE_FETCH", "Could not check connection status, proceeding with connection", {
+            deviceId,
+            error: error instanceof Error ? error.message : String(error),
+          })
+        }
+
+        console.log("DEVICE_FETCH", "BleConnectionManager attempting device connection", {
+          deviceId,
+          timestamp: startTime,
+        })
+
+        const connectStartTime = Date.now()
         const device = await this.bleManager.connectToDevice(deviceId)
+        const connectEndTime = Date.now()
+
+        console.log("DEVICE_FETCH", "Device connected, starting service discovery", {
+          deviceId,
+          deviceName: device.name,
+          connectTime: connectEndTime - connectStartTime,
+          timestamp: connectEndTime,
+        })
+
+        const discoveryStartTime = Date.now()
         await device.discoverAllServicesAndCharacteristics()
+        const discoveryEndTime = Date.now()
+
+        console.log("DEVICE_FETCH", "Services and characteristics discovered", {
+          deviceId,
+          deviceName: device.name,
+          discoveryTime: discoveryEndTime - discoveryStartTime,
+          totalConnectionTime: discoveryEndTime - startTime,
+          timestamp: discoveryEndTime,
+        })
       },
       "Connecting to device",
       onProgress,

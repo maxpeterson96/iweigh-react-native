@@ -190,6 +190,13 @@ class BleManagerService {
     return this.characteristicManager.readDeviceDetails(deviceId, onProgress)
   }
 
+  async readDeviceInformation(
+    deviceId: string,
+    onProgress?: (message: string, attempt: number) => void,
+  ): Promise<DeviceDetails> {
+    return this.characteristicManager.readDeviceInformation(deviceId, onProgress)
+  }
+
   async readDeviceSettings(
     deviceId: string,
     onProgress?: (message: string, attempt: number) => void,
