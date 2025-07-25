@@ -42,7 +42,6 @@ const AppSettingsScreen = () => {
         }}
         showsVerticalScrollIndicator={false}
       >
-        {/* Header */}
         <View style={styles.settingsCard}>
           <Text style={styles.settingsTitle}>App Preferences</Text>
           <Text style={styles.settingsSubtitle}>
@@ -50,7 +49,6 @@ const AppSettingsScreen = () => {
           </Text>
         </View>
 
-        {/* Weight Unit Setting */}
         <View style={styles.settingsCard}>
           <Text style={styles.sectionTitle}>Weight Display</Text>
 
@@ -73,7 +71,6 @@ const AppSettingsScreen = () => {
           </TouchableOpacity>
         </View>
 
-        {/* App Information */}
         <View style={styles.settingsCard}>
           <Text style={styles.sectionTitle}>App Information</Text>
           <View style={styles.appInfoContainer}>
@@ -86,7 +83,6 @@ const AppSettingsScreen = () => {
         </View>
       </ScrollView>
 
-      {/* Enhanced Weight Unit Selection Modal */}
       {showWeightUnitModal && (
         <View style={styles.enhancedModalOverlay}>
           <TouchableOpacity

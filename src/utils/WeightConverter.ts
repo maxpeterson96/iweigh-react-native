@@ -3,10 +3,9 @@ import { WeightUnit } from "../store/settingsSlice"
 const KG_TO_LB_RATIO = 2.20462
 
 export class WeightConverter {
-  /**
-   * Format weight from kg (device units) to user's preferred display unit
-   * Device always sends kg, we convert to user preference for display
-   */
+  static getUnitSymbol(weightUnit: string): string {
+    throw new Error('Method not implemented.')
+  }
   static formatWeight(weightInKg: number, options?: {
     unit?: WeightUnit
     showUnit?: boolean

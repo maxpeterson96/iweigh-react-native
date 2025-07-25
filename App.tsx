@@ -84,7 +84,6 @@ const App = () => {
     initializeApp()
   }, [])
 
-  // Show loading screen while initializing
   if (!isAppReady) {
     return (
       <Provider store={store}>
@@ -105,7 +104,7 @@ const App = () => {
             initialRouteName={initialRoute}
             screenOptions={{
               headerStyle: {
-                backgroundColor: "#1D4185", // primary blue
+                backgroundColor: "#1D4185",
                 elevation: 0,
                 shadowOpacity: 0,
                 borderBottomWidth: 1,

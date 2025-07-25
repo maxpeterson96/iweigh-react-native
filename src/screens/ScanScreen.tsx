@@ -1294,7 +1294,6 @@ const ScanScreen = (props: any) => {
         )}
       </TouchableOpacity>
 
-      {/* Header Side Menu */}
       <SideModal
         visible={showHeaderMenu}
         onRequestClose={() => setShowHeaderMenu(false)}
@@ -1306,7 +1305,6 @@ const ScanScreen = (props: any) => {
             onPress={() => {
               setShowHeaderMenu(false)
               if (signedIn) {
-                // Navigate to account screen when available
                 console.log("Navigate to account")
               } else {
                 navigation.replace('SignIn')
@@ -1329,7 +1327,6 @@ const ScanScreen = (props: any) => {
             icon="❓"
             onPress={() => {
               setShowHeaderMenu(false)
-              // Navigate to help screen when available
               console.log("Navigate to help")
             }}
           />

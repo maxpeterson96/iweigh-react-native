@@ -228,6 +228,8 @@ const DeviceDetailsScreen = () => {
         pollingIntervalRef.current = null
       }
 
+      BleManager.cancelDeviceOperations(initialDevice.id)
+
       BleManager.disconnect(initialDevice.id).catch((err) => {
         console.warn("DEVICE_FETCH", "Error disconnecting during cleanup", err)
       })
