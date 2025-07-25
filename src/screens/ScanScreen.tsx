@@ -28,6 +28,9 @@ import FilterOption from "../components/FilterOption"
 import SignalBars from "../components/SignalBars"
 import DeviceCard from "../components/DeviceCard"
 import AuthenticationService from "../services/AuthenticationService"
+import SideModal from "../components/SideModal"
+import { SideMenuItem, SideMenuSeparator, SideMenuGroup } from "../components/SideMenuItems"
+import { useWeightFormatter } from "../hooks/useWeightFormatter"
 
 // ScanScreen: Device Discovery and Advertisement Data Display
 //
@@ -84,6 +87,7 @@ const BottomSheet = ({ visible, onClose, children }: any) => {
 const ScanScreen = (props: any) => {
   const navigation = useNavigation<ScanScreenNavigationProp>()
   const insets = useSafeAreaInsets()
+  const { formatWeight } = useWeightFormatter()
   const [devices, setDevices] = useState<IWeighDevice[]>([])
   const [refreshing, setRefreshing] = useState(false)
   const [searchQuery, setSearchQuery] = useState("")
@@ -105,6 +109,7 @@ const ScanScreen = (props: any) => {
   const [showFilterModal, setShowFilterModal] = useState(false)
   const [isRestarting, setIsRestarting] = useState(false)
   const [signedIn, setSignedIn] = useState<boolean>(false)
+  const [showHeaderMenu, setShowHeaderMenu] = useState(false)
 
   // Refs for stable sorting with sticky positioning
   const lastSortOrderRef = useRef<string[]>([])
@@ -977,7 +982,7 @@ const ScanScreen = (props: any) => {
                 <View style={styles.gvwSection}>
                   <Text style={styles.gvwLabel}>GVW: </Text>
                   <Text style={[styles.gvwValue, { color: getWeightStatusColor(gvw) }]}>
-                    {gvw.toLocaleString()} kg
+                    {formatWeight(gvw)}
                   </Text>
                 </View>
               )}
@@ -987,7 +992,7 @@ const ScanScreen = (props: any) => {
                 <View style={styles.gcwSection}>
                   <Text style={styles.gcwLabel}>GCW: </Text>
                   <Text style={[styles.gcwValue, { color: getWeightStatusColor(gcw) }]}>
-                    {gcw.toLocaleString()} kg
+                    {formatWeight(gcw)}
                   </Text>
                 </View>
               )}
@@ -1011,7 +1016,7 @@ const ScanScreen = (props: any) => {
                       <View key={`${normalizedDevice.id}-axle-${index}`} style={styles.axleWeightItem}>
                         <Text style={styles.axleWeightLabel}>{axleName}: </Text>
                         <Text style={styles.axleWeightValue}>
-                          {axleWeight > 0 ? `${axleWeight.toLocaleString()} kg` : "0 kg"}
+                          {axleWeight > 0 ? formatWeight(axleWeight) : formatWeight(0)}
                         </Text>
                         <View style={[styles.qualityIndicator, { backgroundColor: getQualityColor(axleQuality) }]} />
                       </View>
@@ -1057,6 +1062,7 @@ const ScanScreen = (props: any) => {
       getSignalColor,
       getTimeSinceLastSeen,
       getQualityColor,
+      formatWeight,
     ],
   )
 
@@ -1079,41 +1085,54 @@ const ScanScreen = (props: any) => {
     return unsubscribe;
   }, [navigation]);
 
+  // Header menu handlers
+  const handleAppSettings = () => {
+    setShowHeaderMenu(false)
+    navigation.navigate('AppSettings')
+  }
+
+  const handleSignOut = async () => {
+    setShowHeaderMenu(false)
+    if (signedIn) {
+      Alert.alert(
+        "Sign Out",
+        "Are you sure you want to sign out?",
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Sign Out",
+            style: "destructive",
+            onPress: async () => {
+              await AuthenticationService.signOut()
+              setSignedIn(false)
+              navigation.replace('SignIn')
+            },
+          },
+        ]
+      )
+    } else {
+      navigation.replace('SignIn')
+    }
+  }
+
+  const openHeaderMenu = () => {
+    setShowHeaderMenu(true)
+  }
+
   React.useLayoutEffect(() => {
     navigation.setOptions({
       headerRight: () => (
         <TouchableOpacity
-          onPress={async () => {
-            if (signedIn) {
-              Alert.alert(
-                "Sign Out",
-                "Are you sure you want to sign out?",
-                [
-                  { text: "Cancel", style: "cancel" },
-                  {
-                    text: "Sign Out",
-                    style: "destructive",
-                    onPress: async () => {
-                      await AuthenticationService.signOut();
-                      setSignedIn(false);
-                      navigation.replace('SignIn');
-                    },
-                  },
-                ]
-              );
-            } else {
-              navigation.replace('SignIn');
-            }
-          }}
-          style={{ marginRight: 16 }}
+          onPress={openHeaderMenu}
+          style={{ marginRight: 16, padding: 4 }}
         >
-          <Text style={{ color: '#FFFFFF', fontWeight: '600', fontSize: 16 }}>
-            {signedIn ? 'Sign Out' : 'Sign In'}
+          <Text style={{ color: '#FFFFFF', fontWeight: '600', fontSize: 18 }}>
+            ☰
           </Text>
         </TouchableOpacity>
       ),
     });
-  }, [navigation, signedIn]);
+  }, [navigation]);
 
   return (
     <View style={styles.container}>
@@ -1274,6 +1293,59 @@ const ScanScreen = (props: any) => {
           <Text style={styles.floatingButtonText}>Scan</Text>
         )}
       </TouchableOpacity>
+
+      {/* Header Side Menu */}
+      <SideModal
+        visible={showHeaderMenu}
+        onRequestClose={() => setShowHeaderMenu(false)}
+      >
+        <SideMenuGroup title="Account">
+          <SideMenuItem
+            title={signedIn ? "Account" : "Sign In"}
+            icon="👤"
+            onPress={() => {
+              setShowHeaderMenu(false)
+              if (signedIn) {
+                // Navigate to account screen when available
+                console.log("Navigate to account")
+              } else {
+                navigation.replace('SignIn')
+              }
+            }}
+          />
+        </SideMenuGroup>
+
+        <SideMenuGroup title="Settings">
+          <SideMenuItem
+            title="App Settings"
+            icon="⚙️"
+            onPress={handleAppSettings}
+          />
+        </SideMenuGroup>
+
+        <SideMenuGroup title="Support">
+          <SideMenuItem
+            title="Help & Support"
+            icon="❓"
+            onPress={() => {
+              setShowHeaderMenu(false)
+              // Navigate to help screen when available
+              console.log("Navigate to help")
+            }}
+          />
+        </SideMenuGroup>
+
+        <SideMenuSeparator />
+
+        {signedIn && (
+          <SideMenuItem
+            title="Sign Out"
+            icon="🚪"
+            destructive={true}
+            onPress={handleSignOut}
+          />
+        )}
+      </SideModal>
     </View>
   )
 }
