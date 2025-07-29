@@ -36,6 +36,7 @@ import { useConnection } from "../context/ConnectionContext"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
 import LoadingScreen from "../components/LoadingScreen"
 import ReconnectionIndicator from "../components/ReconnectionIndicator"
+import LinkedAssetItem from "../components/LinkedAssetItem"
 import type { DeviceDetails, IWeighDevice } from "../types/Device"
 import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
@@ -81,6 +82,14 @@ const DeviceDetailsScreen = () => {
   const [showDropdownMenu, setShowDropdownMenu] = useState(false)
   const menuButtonRef = useRef<RNView | null>(null)
   const [dropdownPosition, setDropdownPosition] = useState<{ top: number; left?: number } | null>(null)
+
+  // State for linked assets polling
+  const [linkedAssets, setLinkedAssets] = useState<import("../types/Device").LinkedAsset[]>([])
+  const [isPollingLinkedAssets, setIsPollingLinkedAssets] = useState(false)
+  const pollingIntervalRef = useRef<NodeJS.Timeout | null>(null)
+  const isMountedRef = useRef(true)
+
+  const POLLING_INTERVAL = 5000 // 5 seconds
 
   // Permission state using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
@@ -131,6 +140,16 @@ const DeviceDetailsScreen = () => {
     try {
       if (isConnected) {
         await refresh()
+        
+        // Also manually refresh linked assets
+        if (device?.id) {
+          try {
+            const updatedLinkedAssets = await BleManager.readLinkedAssetsOnly(device.id)
+            setLinkedAssets(updatedLinkedAssets || [])
+          } catch (error) {
+            console.warn("Failed to refresh linked assets during pull-to-refresh:", error)
+          }
+        }
       } else {
         // Try to reconnect if not connected
         if (initialDevice) {
@@ -143,6 +162,95 @@ const DeviceDetailsScreen = () => {
       setRefreshing(false)
     }
   }
+
+  // Initialize linked assets from deviceDetails when it becomes available
+  useEffect(() => {
+    if (deviceDetails?.linkedAssets) {
+      setLinkedAssets(deviceDetails.linkedAssets)
+    }
+  }, [deviceDetails?.linkedAssets])
+
+  // Polling logic for linked assets
+  useEffect(() => {
+    isMountedRef.current = true
+
+    const startLinkedAssetsPolling = async () => {
+      if (!isConnected || !device?.id) {
+        return
+      }
+
+      console.log("LINKED_ASSETS_POLLING", "Starting linked assets polling", {
+        deviceId: device.id,
+        deviceName: device.name,
+        pollingInterval: POLLING_INTERVAL,
+      })
+
+      setIsPollingLinkedAssets(true)
+
+      pollingIntervalRef.current = setInterval(async () => {
+        if (!isMountedRef.current || !isConnected) {
+          return
+        }
+
+        const pollingStartTime = Date.now()
+        console.log("LINKED_ASSETS_POLLING", "Starting polling update", {
+          deviceId: device.id,
+          timestamp: pollingStartTime,
+        })
+
+        try {
+          // Read only linked assets data (more efficient than full device details)
+          const updatedLinkedAssets = await BleManager.readLinkedAssetsOnly(device.id)
+
+          if (!isMountedRef.current) return
+
+          const pollingEndTime = Date.now()
+          console.log("LINKED_ASSETS_POLLING", "Polling update completed", {
+            deviceId: device.id,
+            pollingTime: pollingEndTime - pollingStartTime,
+            linkedAssetsCount: updatedLinkedAssets?.length || 0,
+            timestamp: pollingEndTime,
+          })
+
+          setLinkedAssets(updatedLinkedAssets || [])
+        } catch (error) {
+          const pollingEndTime = Date.now()
+          console.error("LINKED_ASSETS_POLLING", "Polling failed", {
+            deviceId: device.id,
+            pollingTime: pollingEndTime - pollingStartTime,
+            error: error instanceof Error ? error.message : String(error),
+            timestamp: pollingEndTime,
+          })
+          
+          // Stop polling on persistent errors
+          if (pollingIntervalRef.current) {
+            clearInterval(pollingIntervalRef.current)
+            pollingIntervalRef.current = null
+            setIsPollingLinkedAssets(false)
+          }
+        }
+      }, POLLING_INTERVAL)
+    }
+
+    if (isConnected) {
+      startLinkedAssetsPolling()
+    }
+
+    return () => {
+      isMountedRef.current = false
+      setIsPollingLinkedAssets(false)
+
+      console.log("LINKED_ASSETS_POLLING", "Cleanup - stopping polling", {
+        deviceId: device?.id,
+        deviceName: device?.name,
+      })
+
+      if (pollingIntervalRef.current) {
+        clearInterval(pollingIntervalRef.current)
+        pollingIntervalRef.current = null
+      }
+    }
+  }, [isConnected, device?.id, device?.name])
 
   // DEPRECATED: Focus effect and manual connection handling removed
   // Connection is now managed by Redux and the useDeviceConnection hook
@@ -457,6 +565,27 @@ const DeviceDetailsScreen = () => {
                 value={"-"}
                 styles={styles}
               />
+            </View>
+          </>
+        )}
+
+        {/* Linked Assets section */}
+        {linkedAssets && linkedAssets.length > 0 && (
+          <>
+            <View style={styles.axleWeightsHeader}>
+              <Text style={styles.axleWeightsTitle}>
+                Linked Assets
+                {isPollingLinkedAssets && (
+                  <Text style={{ fontSize: 12, color: "#6A7283", marginLeft: 8 }}>
+                    • Updating...
+                  </Text>
+                )}
+              </Text>
+            </View>
+            <View style={styles.linkedAssetsContainer}>
+              {linkedAssets.map((asset: any, index: number) => (
+                <LinkedAssetItem key={`${asset.vehicleIndex}-${index}`} asset={asset} />
+              ))}
             </View>
           </>
         )}

@@ -42,6 +42,15 @@ export interface AxleGroup {
   fskRank?: number;
 }
 
+export interface LinkedAsset {
+  vehicleIndex: number;
+  vin?: string;
+  serialNumber?: string;
+  friendlyName?: string;
+  gvw: number;
+  axleGroups: AxleGroup[];
+}
+
 /**
  * DeviceDetails - Detailed device information interface
  * 
@@ -62,6 +71,7 @@ export interface DeviceDetails {
   weightBroadcast: boolean;
   axleGroups: AxleGroup[];
   linkedDevices: string[];
+  linkedAssets?: LinkedAsset[];
   isFskEnabled?: boolean;
   fskCurrentlyConnected?: number;
   datastreamEnabled?: boolean;

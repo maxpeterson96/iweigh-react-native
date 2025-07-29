@@ -2,6 +2,17 @@ export class BleConstants {
   // Main service UUID
   static readonly IWEIGH_SERVICE_UUID = "42d3982a-bdd9-4677-88cd-799746735b80"
 
+  // Integrator service UUID and characteristics
+  static readonly INTEGRATOR_SERVICE_UUID = "5f0d720a-0484-48f9-bc2e-6377781cad25"
+  static readonly INTEGRATOR_VEHICLE_NUMBER_UUID = "04ea4db1-8df6-445d-8f21-39cfc13a97cf"
+  static readonly INTEGRATOR_VEHICLE_COUNT_UUID = "d4da5b34-ed48-4124-a506-23c0f93f943d"
+  static readonly INTEGRATOR_AXLE_GROUP_NUMBER_UUID = "a2770e2e-2aef-4a3a-88e8-5ad43c71e156"
+  static readonly INTEGRATOR_AXLE_GROUP_NAME_UUID = "6f8e4cfa-69c8-4876-81c0-1986505556e3"
+  static readonly INTEGRATOR_AXLE_GROUP_COUNT_UUID = "d768b7ec-bba0-4607-bdb8-701882847b11"
+  static readonly INTEGRATOR_CURRENT_WEIGHT_UUID = "84c11c48-0c98-4f66-945f-ad69695d95e2"
+  static readonly INTEGRATOR_GROSS_VEHICLE_WEIGHT_UUID = "4818338d-018a-4ccd-bba7-59a401a0849a"
+  static readonly INTEGRATOR_VIN_UUID = "6ae8a757-6541-44f5-a087-74c6380eeb69"
+
   // Device info characteristics
   static readonly SERIAL_NUMBER_UUID = "cd5b1179-ad60-458b-835a-2101a356143f"
   static readonly FIRMWARE_VERSION_UUID = "cd5b1179-ad60-458b-835a-2101a3561440"

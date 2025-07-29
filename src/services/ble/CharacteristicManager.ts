@@ -636,6 +636,7 @@ export class CharacteristicManager {
    * - Device identity (serial number, friendly name, scale type)
    * - Configuration status (weight broadcast)
    * - Status information (scale status, sequence number)
+   * - Linked assets information
    */
   async readDeviceDetailsScreenData(
     deviceId: string,
@@ -652,6 +653,7 @@ export class CharacteristicManager {
     scaleStatus?: number
     sequenceNumber?: number
     axleGroups: AxleGroup[]
+    linkedAssets?: import("../../types/Device").LinkedAsset[]
   }> {
     return this.connectionManager.retryOperation(
       async () => {
@@ -675,6 +677,7 @@ export class CharacteristicManager {
           scaleStatus: undefined as number | undefined,
           sequenceNumber: undefined as number | undefined,
           axleGroups: [] as AxleGroup[],
+          linkedAssets: undefined as import("../../types/Device").LinkedAsset[] | undefined,
         }
 
         // Read GVW (primary weight display)
@@ -831,6 +834,14 @@ export class CharacteristicManager {
 
         // Read axle groups (weights and names)
         data.axleGroups = await this.readAxleGroupsForDeviceDetails(device)
+
+        // Read linked assets information
+        try {
+          data.linkedAssets = await this.readLinkedAssets(device)
+        } catch (error) {
+          console.warn("Failed to read linked assets:", error)
+          data.linkedAssets = []
+        }
 
         return data
       },
@@ -1102,5 +1113,173 @@ export class CharacteristicManager {
     }
 
     return axleGroups
+  }
+
+  /**
+   * Read linked assets information from the integrator service
+   */
+  private async readLinkedAssets(device: Device): Promise<import("../../types/Device").LinkedAsset[]> {
+    const linkedAssets: import("../../types/Device").LinkedAsset[] = []
+
+    try {
+      // First, read the vehicle count to know how many vehicles to check
+      const vehicleCountChar = await device.readCharacteristicForService(
+        BleConstants.INTEGRATOR_SERVICE_UUID,
+        BleConstants.INTEGRATOR_VEHICLE_COUNT_UUID,
+      )
+
+      let vehicleCount = 0
+      if (vehicleCountChar.value) {
+        vehicleCount = this.decodeBase64ToUint8(vehicleCountChar.value)
+      }
+
+      // Read information for each vehicle
+      for (let vehicleIndex = 1; vehicleIndex <= vehicleCount; vehicleIndex++) {
+        try {
+          // Set the vehicle number to read
+          await device.writeCharacteristicWithResponseForService(
+            BleConstants.INTEGRATOR_SERVICE_UUID,
+            BleConstants.INTEGRATOR_VEHICLE_NUMBER_UUID,
+            btoa(String.fromCharCode(vehicleIndex))
+          )
+
+          // Read VIN
+          let vin: string | undefined
+          try {
+            const vinChar = await device.readCharacteristicForService(
+              BleConstants.INTEGRATOR_SERVICE_UUID,
+              BleConstants.INTEGRATOR_VIN_UUID,
+            )
+            if (vinChar.value) {
+              vin = this.decodeBase64ToString(vinChar.value).trim()
+            }
+          } catch (error) {
+            console.warn(`Failed to read VIN for vehicle ${vehicleIndex}:`, error)
+          }
+
+          // Read GVW
+          let gvw = 0
+          try {
+            const gvwChar = await device.readCharacteristicForService(
+              BleConstants.INTEGRATOR_SERVICE_UUID,
+              BleConstants.INTEGRATOR_GROSS_VEHICLE_WEIGHT_UUID,
+            )
+            if (gvwChar.value) {
+              gvw = this.decode3ByteWeight(gvwChar.value)
+            }
+          } catch (error) {
+            console.warn(`Failed to read GVW for vehicle ${vehicleIndex}:`, error)
+          }
+
+          // Read axle group count
+          let axleGroupCount = 0
+          try {
+            const axleGroupCountChar = await device.readCharacteristicForService(
+              BleConstants.INTEGRATOR_SERVICE_UUID,
+              BleConstants.INTEGRATOR_AXLE_GROUP_COUNT_UUID,
+            )
+            if (axleGroupCountChar.value) {
+              axleGroupCount = this.decodeBase64ToUint8(axleGroupCountChar.value)
+            }
+          } catch (error) {
+            console.warn(`Failed to read axle group count for vehicle ${vehicleIndex}:`, error)
+          }
+
+          // Read axle groups for this vehicle
+          const axleGroups: import("../../types/Device").AxleGroup[] = []
+          for (let axleGroupIndex = 1; axleGroupIndex <= axleGroupCount; axleGroupIndex++) {
+            try {
+              // Set the axle group number to read
+              await device.writeCharacteristicWithResponseForService(
+                BleConstants.INTEGRATOR_SERVICE_UUID,
+                BleConstants.INTEGRATOR_AXLE_GROUP_NUMBER_UUID,
+                btoa(String.fromCharCode(axleGroupIndex))
+              )
+
+              // Read axle group name
+              let axleGroupName = `Axle ${axleGroupIndex}`
+              try {
+                const nameChar = await device.readCharacteristicForService(
+                  BleConstants.INTEGRATOR_SERVICE_UUID,
+                  BleConstants.INTEGRATOR_AXLE_GROUP_NAME_UUID,
+                )
+                if (nameChar.value) {
+                  const rawName = this.decodeBase64ToString(nameChar.value).trim()
+                  if (rawName && rawName !== "") {
+                    axleGroupName = rawName
+                  }
+                }
+              } catch (error) {
+                console.warn(`Failed to read axle group name for vehicle ${vehicleIndex}, axle ${axleGroupIndex}:`, error)
+              }
+
+              // Read axle group weight
+              let weight = 0
+              try {
+                const weightChar = await device.readCharacteristicForService(
+                  BleConstants.INTEGRATOR_SERVICE_UUID,
+                  BleConstants.INTEGRATOR_CURRENT_WEIGHT_UUID,
+                )
+                if (weightChar.value) {
+                  weight = this.decode3ByteWeight(weightChar.value)
+                }
+              } catch (error) {
+                console.warn(`Failed to read weight for vehicle ${vehicleIndex}, axle ${axleGroupIndex}:`, error)
+              }
+
+              axleGroups.push({
+                name: axleGroupName,
+                weight: weight,
+                weightQuality: 100, // Default quality for linked assets
+              })
+            } catch (error) {
+              console.warn(`Failed to read axle group ${axleGroupIndex} for vehicle ${vehicleIndex}:`, error)
+            }
+          }
+
+          // Only add the asset if we have meaningful data
+          if (gvw > 0 || axleGroups.length > 0) {
+            linkedAssets.push({
+              vehicleIndex,
+              vin,
+              gvw,
+              axleGroups,
+            })
+          }
+        } catch (error) {
+          console.warn(`Failed to read vehicle ${vehicleIndex}:`, error)
+        }
+      }
+    } catch (error) {
+      console.warn("Failed to read linked assets - integrator service not available:", error)
+    }
+
+    return linkedAssets
+  }
+
+  /**
+   * Read only linked assets information for polling purposes
+   * This is more efficient than reading all device details
+   */
+  async readLinkedAssetsOnly(
+    deviceId: string,
+    onProgress?: (message: string, attempt: number) => void,
+  ): Promise<import("../../types/Device").LinkedAsset[]> {
+    return this.connectionManager.retryOperation(
+      async () => {
+        const connectedDevices = await this.connectionManager
+          .getBleManager()
+          .connectedDevices([BleConstants.INTEGRATOR_SERVICE_UUID])
+        const device = connectedDevices.find((d) => d.id === deviceId)
+        if (!device) {
+          throw new Error("Device not found or not connected")
+        }
+
+        return this.readLinkedAssets(device)
+      },
+      "Reading linked assets only",
+      onProgress,
+      deviceId,
+    )
   }
 }

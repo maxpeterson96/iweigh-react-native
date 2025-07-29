@@ -309,6 +309,7 @@ class BleManagerService {
     scaleStatus?: number
     sequenceNumber?: number
     axleGroups: AxleGroup[]
+    linkedAssets?: import("../types/Device").LinkedAsset[]
   }> {
     return this.characteristicManager.readDeviceDetailsScreenData(deviceId, onProgress)
   }
@@ -326,6 +327,13 @@ class BleManagerService {
     weightUnits?: "kg" | "lb"
   }> {
     return this.characteristicManager.readSettingsScreenData(deviceId, onProgress)
+  }
+
+  async readLinkedAssetsOnly(
+    deviceId: string,
+    onProgress?: (message: string, attempt: number) => void,
+  ): Promise<import("../types/Device").LinkedAsset[]> {
+    return this.characteristicManager.readLinkedAssetsOnly(deviceId, onProgress)
   }
 
   decodeBase64ToBytes(base64: string): number[] {

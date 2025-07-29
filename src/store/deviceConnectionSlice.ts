@@ -101,6 +101,7 @@ export const connectAndReadDevice = createAsyncThunk(
         weightBroadcast: gattData.weightBroadcast || false,
         axleGroups: gattData.axleGroups,
         linkedDevices: [],
+        linkedAssets: gattData.linkedAssets || [],
       }
 
       return {
@@ -158,6 +159,7 @@ export const refreshDeviceData = createAsyncThunk(
         weightBroadcast: gattData.weightBroadcast || false,
         axleGroups: gattData.axleGroups,
         linkedDevices: deviceConnection.deviceDetails?.linkedDevices || [],
+        linkedAssets: gattData.linkedAssets || deviceConnection.deviceDetails?.linkedAssets || [],
       }
 
       return {
