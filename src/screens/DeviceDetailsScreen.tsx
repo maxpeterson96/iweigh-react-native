@@ -415,7 +415,8 @@ const DeviceDetailsScreen = () => {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       showsVerticalScrollIndicator={false}
     >
-      {/* Show warning if device is not configured */}
+      {/* DEPRECATED: Unconfigured warning card - configuration warnings now handled elsewhere */}
+      {/* 
       {!displayDevice.isConfigured && (
         <TouchableOpacity style={styles.warningCard} onPress={handleSetupDevice}>
           <View style={styles.warningIcon}>
@@ -432,6 +433,7 @@ const DeviceDetailsScreen = () => {
           </View>
         </TouchableOpacity>
       )}
+      */}
 
       {/* Main device card with header and axle weights */}
       <View style={[styles.deviceCard, !isOnline && styles.deviceCardOffline]}>
