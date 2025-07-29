@@ -22,6 +22,7 @@ import { useLazyGetDevicePortsQuery } from "../store/apiSlice"
 // import { useLazyGetDevicePortsQuery, useLazyGetDeviceLatestConfigurationQuery } from "../store/apiSlice"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useConnection } from "../context/ConnectionContext"
+import { useDeviceConnection } from "../hooks/useDeviceConnection"
 import {
   SensorSetupData,
   AxleGroupConfig,
@@ -224,7 +225,29 @@ type SetupStep = "type" | "vin" | "fsk" | "axleGroups" | "confirm"
 const SensorSetupScreen = () => {
   const navigation = useNavigation<SensorSetupScreenNavigationProp>()
   const route = useRoute<SensorSetupScreenRouteProp>()
-  const { device } = route.params || {}
+  const { device: initialDevice } = route.params || {}
+
+  // Use shared device connection (not as owner - DeviceDetailsScreen owns it)
+  const {
+    device,
+    deviceDetails,
+    connectionState,
+    connectionMessage,
+    error,
+    isInitialLoading,
+    connect,
+    refresh,
+    isConnected,
+    isConnecting,
+  } = useDeviceConnection(initialDevice, {
+    isOwner: false, // SensorSetupScreen is not the owner
+    autoConnect: false, // Don't auto-connect, rely on DeviceDetailsScreen
+    autoDisconnect: false, // Don't disconnect when unmounting
+  })
+
+  // Use the connected device or fallback to initial device
+  const activeDevice = device || initialDevice
+
   const [currentStep, setCurrentStep] = useState<SetupStep>("type")
   const [setupData, setSetupData] = useState<SensorSetupData>({
     deviceType: "truck",
@@ -263,51 +286,45 @@ const SensorSetupScreen = () => {
   // const [getDeviceLatestConfig] = useLazyGetDeviceLatestConfigurationQuery()
 
   useEffect(() => {
-    if (device) {
+    if (activeDevice) {
       setSetupData((prev) => ({
         ...prev,
-        deviceType: device.scaleType === "truck" ? "truck" : device.scaleType === "trailer" ? "trailer" : "tractor",
-        assetId: device.friendlyName || device.name || "",
-        vin: device.vin || "",
+        deviceType: activeDevice.scaleType === "truck" ? "truck" : activeDevice.scaleType === "trailer" ? "trailer" : "tractor",
+        assetId: activeDevice.friendlyName || activeDevice.name || "",
+        vin: activeDevice.vin || "",
       }))
       // Reset loading flags when device changes
       setHasLoadedFskData(false)
     }
     return () => {
-      if (device?.id) {
-        console.log(`SensorSetupScreen unmounting, cancelling operations for device: ${device.name}`)
-        BleManager.cancelDeviceOperations(device.id)
+      if (activeDevice?.id) {
+        console.log(`SensorSetupScreen unmounting, cancelling operations for device: ${activeDevice.name}`)
+        BleManager.cancelDeviceOperations(activeDevice.id)
       }
     }
-  }, [device])
+  }, [activeDevice])
 
   useEffect(() => {
-    if (currentStep === "axleGroups" && device && !hasLoadedDeviceData && !isLoading) {
+    if (currentStep === "axleGroups" && activeDevice && !hasLoadedDeviceData && !isLoading) {
       loadDeviceData()
     }
-    if (currentStep === "fsk" && device?.supportsFsk && !hasLoadedFskData && !isLoading) {
+    if (currentStep === "fsk" && activeDevice?.supportsFsk && !hasLoadedFskData && !isLoading) {
       loadFskSettings()
     }
-  }, [currentStep, device, hasLoadedDeviceData, hasLoadedFskData])
+  }, [currentStep, activeDevice, hasLoadedDeviceData, hasLoadedFskData])
 
   // Load FSK settings from device
   const loadFskSettings = async () => {
-    if (!device?.supportsFsk) return
+    if (!activeDevice?.supportsFsk) return
     
     try {
       setIsLoading(true)
       
-      // Check if DeviceDetailsScreen is currently reconnecting to avoid redundant attempts
-      if (isDeviceReconnecting(device.id)) {
-        // Wait a bit for the ongoing reconnection to complete
-        await new Promise(resolve => setTimeout(resolve, 2000))
-      }
-      
-      const isConnected = await BleManager.isDeviceConnected(device.id)
+      // Ensure we have a connection to read FSK data
       if (!isConnected) {
-        await BleManager.connect(device.id)
+        await connect(activeDevice)
       }
-      const fskSettings = await BleManager.readFskSettings(device.id)
+      const fskSettings = await BleManager.readFskSettings(activeDevice.id)
       
       if (fskSettings) {
         setSetupData((prev) => ({
@@ -354,14 +371,14 @@ const SensorSetupScreen = () => {
 
   // Load device data and update setup state
   const loadDeviceData = async () => {
-    if (!device) return
+    if (!activeDevice) return
     try {
       setIsLoading(true)
       // Try to fetch device ports from API using RTK Query
       let apiPortsData: ApiPortsResponse | null = null
       try {
-        console.log(`Fetching device ports for serial number: ${device.serialNumber}`)
-        const portsResponse = await getDevicePorts(device.serialNumber).unwrap()
+        console.log(`Fetching device ports for serial number: ${activeDevice.serialNumber}`)
+        const portsResponse = await getDevicePorts(activeDevice.serialNumber).unwrap()
         if (portsResponse) {
           apiPortsData = portsResponse
           console.log("Successfully fetched device ports from API:", apiPortsData)
@@ -393,23 +410,17 @@ const SensorSetupScreen = () => {
         setSensorDataSource("default")
       }
       
-      // Check if DeviceDetailsScreen is currently reconnecting to avoid redundant attempts
-      if (isDeviceReconnecting(device.id)) {
-        // Wait a bit for the ongoing reconnection to complete
-        await new Promise(resolve => setTimeout(resolve, 2000))
-      }
-      
-      const isConnected = await BleManager.isDeviceConnected(device.id)
+      // Ensure we have a connection to read device data
       if (!isConnected) {
-        await BleManager.connect(device.id)
+        await connect(activeDevice)
       }
-      const details = await BleManager.readDeviceDetails(device.id)
+      const details = await BleManager.readDeviceDetails(activeDevice.id)
       const existingAxleGroups: AxleGroupConfig[] = []
       for (let groupNumber = 1; groupNumber <= 7; groupNumber++) {
         try {
           const configUuid = BleConstants.getAxleGroupConfigUuid(groupNumber)
           const configValue = await BleManager.readCharacteristic(
-            device.id,
+            activeDevice.id,
             BleConstants.IWEIGH_SERVICE_UUID,
             configUuid,
           )
@@ -422,7 +433,7 @@ const SensorSetupScreen = () => {
           }
           if (sensorBitfield === 0) continue
           const nameUuid = BleConstants.getAxleGroupNameUuid(groupNumber)
-          const nameValue = await BleManager.readCharacteristic(device.id, BleConstants.IWEIGH_SERVICE_UUID, nameUuid)
+          const nameValue = await BleManager.readCharacteristic(activeDevice.id, BleConstants.IWEIGH_SERVICE_UUID, nameUuid)
           let axleName = `Axle ${groupNumber}`
           if (nameValue) {
             const bytes = BleManager.decodeBase64ToBytes(nameValue)
@@ -454,7 +465,7 @@ const SensorSetupScreen = () => {
       }
       setSetupData((prev) => ({
         ...prev,
-        vin: prev.vin || details.vin || device.vin || "",
+        vin: prev.vin || details.vin || activeDevice.vin || "",
         axleGroups: existingAxleGroups,
       }))
       setHasLoadedDeviceData(true
@@ -469,31 +480,24 @@ const SensorSetupScreen = () => {
 
   // Helper function for graceful connection attempts
   const ensureConnection = async (): Promise<boolean> => {
-    if (!device?.id) return false
+    if (!activeDevice?.id) return false
     
     try {
-      // Check if DeviceDetailsScreen is currently reconnecting to avoid redundant attempts
-      if (isDeviceReconnecting(device.id)) {
-        // Wait a bit for the ongoing reconnection to complete
-        await new Promise(resolve => setTimeout(resolve, 2000))
-      }
-      
-      const isConnected = await BleManager.isDeviceConnected(device.id)
       if (!isConnected) {
-        console.log(`Silent reconnection attempt for ${device.name}...`)
-        await BleManager.connect(device.id)
-        console.log(`Silent reconnection successful for ${device.name}`)
+        console.log(`Silent reconnection attempt for ${activeDevice.name}...`)
+        await connect(activeDevice)
+        console.log(`Silent reconnection successful for ${activeDevice.name}`)
       }
       return true
     } catch (error) {
-      console.warn(`Silent reconnection failed for ${device.name}:`, error)
+      console.warn(`Silent reconnection failed for ${activeDevice.name}:`, error)
       return false
     }
   }
 
   const getStepIndex = (step: SetupStep): number => {
     // Dynamic steps based on device FSK support
-    const steps: SetupStep[] = device?.supportsFsk 
+    const steps: SetupStep[] = activeDevice?.supportsFsk 
       ? ["type", "vin", "fsk", "axleGroups", "confirm"]
       : ["type", "vin", "axleGroups", "confirm"]
     return steps.indexOf(step)
@@ -561,7 +565,7 @@ const SensorSetupScreen = () => {
   // Save configuration to device
   const handleSaveToDevice = async (dataToSave?: SensorSetupData) => {
     const data = dataToSave || setupData
-    if (!device) {
+    if (!activeDevice) {
       Alert.alert("Error", "No device selected")
       return
     }
@@ -582,20 +586,14 @@ const SensorSetupScreen = () => {
         })),
       })
       
-      // Check if DeviceDetailsScreen is currently reconnecting to avoid redundant attempts
-      if (isDeviceReconnecting(device.id)) {
-        // Wait a bit for the ongoing reconnection to complete
-        await new Promise(resolve => setTimeout(resolve, 2000))
-      }
-      
-      const isConnected = await BleManager.isDeviceConnected(device.id)
+      // Ensure we have a connection to write device data
       if (!isConnected) {
-        await BleManager.connect(device.id)
+        await connect(activeDevice)
       }
       // Write VIN, asset ID, and scale type
       if (data.vin && data.vin.trim()) {
         await BleManager.writeCharacteristic(
-          device.id,
+          activeDevice.id,
           BleConstants.IWEIGH_SERVICE_UUID,
           BleConstants.VIN_UUID,
           data.vin.trim(),
@@ -604,7 +602,7 @@ const SensorSetupScreen = () => {
       if (data.assetId && data.assetId.trim()) {
         const assetIdBytes = new TextEncoder().encode(data.assetId.padEnd(15, "\0").substring(0, 15))
         await BleManager.writeCharacteristic(
-          device.id,
+          activeDevice.id,
           BleConstants.IWEIGH_SERVICE_UUID,
           BleConstants.FRIENDLY_NAME_UUID,
           assetIdBytes,
@@ -612,17 +610,17 @@ const SensorSetupScreen = () => {
       }
       const scaleTypeValue = data.deviceType === "truck" ? 0 : data.deviceType === "trailer" ? 1 : 2
       await BleManager.writeCharacteristic(
-        device.id,
+        activeDevice.id,
         BleConstants.IWEIGH_SERVICE_UUID,
         BleConstants.SCALE_TYPE_UUID,
         new Uint8Array([scaleTypeValue]),
       )
 
       // Write FSK settings if device supports FSK
-      if (device.supportsFsk && data.fskEnabled !== undefined) {
+      if (activeDevice.supportsFsk && data.fskEnabled !== undefined) {
         const fskEnabledBytes = new Uint8Array([data.fskEnabled ? 1 : 0])
         await BleManager.writeCharacteristic(
-          device.id,
+          activeDevice.id,
           BleConstants.IWEIGH_SERVICE_UUID,
           BleConstants.FSK_ENABLED_UUID,
           fskEnabledBytes,
@@ -634,7 +632,7 @@ const SensorSetupScreen = () => {
         try {
           const configUuid = BleConstants.getAxleGroupConfigUuid(groupNumber)
           const configValue = await BleManager.readCharacteristic(
-            device.id,
+            activeDevice.id,
             BleConstants.IWEIGH_SERVICE_UUID,
             configUuid,
           )
@@ -659,10 +657,10 @@ const SensorSetupScreen = () => {
           `Writing axle group ${axleGroup.groupNumber}: display name "${axleGroup.name}" -> device name "${deviceName}"`,
         )
         const nameUuid = BleConstants.getAxleGroupNameUuid(axleGroup.groupNumber)
-        await BleManager.writeCharacteristic(device.id, BleConstants.IWEIGH_SERVICE_UUID, nameUuid, deviceName)
+        await BleManager.writeCharacteristic(activeDevice.id, BleConstants.IWEIGH_SERVICE_UUID, nameUuid, deviceName)
         const configUuid = BleConstants.getAxleGroupConfigUuid(axleGroup.groupNumber)
         await BleManager.writeCharacteristic(
-          device.id,
+          activeDevice.id,
           BleConstants.IWEIGH_SERVICE_UUID,
           configUuid,
           new Uint8Array([axleGroup.sensorBitfield]),
@@ -673,24 +671,24 @@ const SensorSetupScreen = () => {
       for (const removedGroupNumber of deviceAxleGroups) {
         const configUuid = BleConstants.getAxleGroupConfigUuid(removedGroupNumber)
         await BleManager.writeCharacteristic(
-          device.id,
+          activeDevice.id,
           BleConstants.IWEIGH_SERVICE_UUID,
           configUuid,
           new Uint8Array([0x00]),
         )
         const defaultName = `axle #${removedGroupNumber}`
         const nameUuid = BleConstants.getAxleGroupNameUuid(removedGroupNumber)
-        await BleManager.writeCharacteristic(device.id, BleConstants.IWEIGH_SERVICE_UUID, nameUuid, defaultName)
+        await BleManager.writeCharacteristic(activeDevice.id, BleConstants.IWEIGH_SERVICE_UUID, nameUuid, defaultName)
       }
       const updatedDevice = {
-        ...device,
+        ...activeDevice,
         scaleType: data.deviceType,
         vin: data.vin.trim(),
         friendlyName: data.assetId.trim(),
-        name: data.assetId.trim() || device.name,
+        name: data.assetId.trim() || activeDevice.name,
         isConfigured: true,
       }
-      await BleManager.updateDeviceInCache(device.id, updatedDevice)
+      await BleManager.updateDeviceInCache(activeDevice.id, updatedDevice)
       Alert.alert("Configuration Saved", "Sensor setup has been saved to the device successfully.", [
         {
           text: "OK",

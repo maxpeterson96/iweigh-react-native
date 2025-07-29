@@ -29,7 +29,7 @@ import SettingSwitch from "../components/SettingSwitch"
 import SettingSelect from "../components/SettingSelect"
 import RetryButton from "../components/RetryButton"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
-import { useConnection } from "../context/ConnectionContext"
+import { useDeviceConnection } from "../hooks/useDeviceConnection"
 
 type SettingsScreenRouteProp = RouteProp<RootStackParamList, "Settings">
 type SettingsNavigationProp = StackNavigationProp<RootStackParamList, "Settings">
@@ -45,8 +45,24 @@ const SettingsScreen = () => {
   const { device: initialDevice } = route.params
   const isMountedRef = useRef(true)
 
+  // Use shared device connection (not as owner - DeviceDetailsScreen owns it)
+  const {
+    device,
+    isConnected,
+    connect,
+    disconnect,
+    isConnecting,
+    error: connectionError,
+  } = useDeviceConnection(initialDevice, {
+    isOwner: false,
+    autoConnect: false,
+    autoDisconnect: false,
+  })
+
+  // Use the connected device or fallback to initial device
+  const activeDevice = device || initialDevice
+
   // State and refs for device connection and settings
-  const [device, setDevice] = useState<IWeighDevice>(initialDevice)
   const [connectionState, setConnectionState] = useState<ConnectionState>("disconnected")
   const [saveState, setSaveState] = useState<SaveState>("idle")
   const [connectionProgress, setConnectionProgress] = useState<string>("")
@@ -73,22 +89,17 @@ const SettingsScreen = () => {
   // Permissions using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
 
-  // Connection context to check for ongoing reconnections
-  const { 
-    isDeviceReconnecting
-  } = useConnection()
-
   // No polling needed - SettingsScreen only does initial read and manual refresh
   useFocusEffect(
     useCallback(() => {
-      console.log(`SettingsScreen focused for device ${device.name}`)
+      console.log(`SettingsScreen focused for device ${activeDevice.name}`)
       // No continuous polling needed, DeviceDetailsScreen handles that
 
       return () => {
-        console.log(`SettingsScreen unfocused for device ${device.name}`)
+        console.log(`SettingsScreen unfocused for device ${activeDevice.name}`)
         // No polling to stop
       }
-    }, [device.id, device.name]),
+    }, [activeDevice.id, activeDevice.name]),
   )
 
   useEffect(() => {
@@ -126,20 +137,9 @@ const SettingsScreen = () => {
     setConnectionProgress("Connecting to device...")
 
     try {
-      // Check if DeviceDetailsScreen is currently reconnecting to avoid redundant attempts
-      if (isDeviceReconnecting(device.id)) {
-        setConnectionProgress("Waiting for existing connection...")
-        // Wait a bit for the ongoing reconnection to complete
-        await new Promise(resolve => setTimeout(resolve, 2000))
-      }
-
-      const isConnected = await BleManager.isDeviceConnected(device.id)
+      // Ensure we have a connection to read settings data
       if (!isConnected) {
-        await BleManager.connect(device.id, (message, attempt) => {
-          setConnectionProgress(`${message}`)
-        })
-      } else {
-        console.log(`Device ${device.id} is already connected, skipping connection attempt`)
+        await connect(activeDevice)
       }
 
       setConnectionState("connected")
@@ -164,7 +164,7 @@ const SettingsScreen = () => {
       setConnectionProgress("Loading device settings...")
 
       // Use direct GATT read to get settings-relevant characteristics (no cache)
-      const settingsData = await BleManager.readSettingsScreenData(device.id)
+      const settingsData = await BleManager.readSettingsScreenData(activeDevice.id)
 
       // Update settings state with GATT data
       const newSettings = {
@@ -230,7 +230,7 @@ const SettingsScreen = () => {
       setSaveProgress("Saving Asset ID...")
       const assetIdBytes = new TextEncoder().encode(settings.assetId.padEnd(15, "\0").substring(0, 15))
       await BleManager.writeCharacteristic(
-        device.id,
+        activeDevice.id,
         BleConstants.IWEIGH_SERVICE_UUID,
         BleConstants.FRIENDLY_NAME_UUID,
         assetIdBytes,
@@ -240,7 +240,7 @@ const SettingsScreen = () => {
       setSaveProgress("Saving weight broadcast setting...")
       const weightBroadcastBytes = new Uint8Array([settings.weightBroadcast ? 1 : 0])
       await BleManager.writeCharacteristic(
-        device.id,
+        activeDevice.id,
         BleConstants.IWEIGH_SERVICE_UUID,
         BleConstants.WEIGHT_BROADCAST_UUID,
         weightBroadcastBytes,
@@ -262,19 +262,19 @@ const SettingsScreen = () => {
       }
       const baudrateBytes = new Uint8Array([baudrateValue])
       await BleManager.writeCharacteristic(
-        device.id,
+        activeDevice.id,
         BleConstants.IWEIGH_SERVICE_UUID,
         BleConstants.J1939_BAUDRATE_UUID,
         baudrateBytes,
       )
 
       // Save FSK settings if device supports FSK
-      if (device.supportsFsk) {
+      if (activeDevice.supportsFsk) {
         // Save FSK Enabled
         setSaveProgress("Saving FSK settings...")
         const fskEnabledBytes = new Uint8Array([settings.fskEnabled ? 1 : 0])
         await BleManager.writeCharacteristic(
-          device.id,
+          activeDevice.id,
           BleConstants.IWEIGH_SERVICE_UUID,
           BleConstants.FSK_ENABLED_UUID,
           fskEnabledBytes,
@@ -284,7 +284,7 @@ const SettingsScreen = () => {
         setSaveProgress("Saving datastream settings...")
         const datastreamEnabledBytes = new Uint8Array([settings.datastreamEnabled ? 1 : 0])
         await BleManager.writeCharacteristic(
-          device.id,
+          activeDevice.id,
           BleConstants.IWEIGH_SERVICE_UUID,
           BleConstants.DATASTREAM_ENABLED_UUID,
           datastreamEnabledBytes,
@@ -309,7 +309,7 @@ const SettingsScreen = () => {
         }
         const datastreamModeBytes = new Uint8Array([datastreamModeValue])
         await BleManager.writeCharacteristic(
-          device.id,
+          activeDevice.id,
           BleConstants.IWEIGH_SERVICE_UUID,
           BleConstants.DATASTREAM_MODE_UUID,
           datastreamModeBytes,
@@ -325,20 +325,18 @@ const SettingsScreen = () => {
 
       // Update local device state immediately with new friendly name
       const updatedDevice: IWeighDevice = {
-        ...device,
+        ...activeDevice,
         friendlyName: settings.assetId.trim(),
-        name: settings.assetId.trim() || device.name,
+        name: settings.assetId.trim() || activeDevice.name,
         weightBroadcastEnabled: settings.weightBroadcast,
       }
-      setDevice(updatedDevice)
 
       // Force refresh the device to get updated broadcast status and friendly name
       setSaveProgress("Refreshing device status...")
       try {
-        await BleManager.updateDeviceInCache(device.id, updatedDevice)
-        const refreshedDevice = await BleManager.refreshDevice(device.id)
+        await BleManager.updateDeviceInCache(activeDevice.id, updatedDevice)
+        const refreshedDevice = await BleManager.refreshDevice(activeDevice.id)
         if (refreshedDevice) {
-          setDevice(refreshedDevice)
           console.log("Device refreshed after settings save")
         }
       } catch (refreshError) {
@@ -416,7 +414,7 @@ const SettingsScreen = () => {
     }
   }
 
-  const isOnline = device.isOnline !== false
+  const isOnline = activeDevice.isOnline !== false
 
   // Refresh settings data from device when user pulls to refresh
   const onRefresh = useCallback(async () => {
@@ -449,8 +447,8 @@ const SettingsScreen = () => {
       {/* Connection Status */}
       <StatusCard
         connectionState={connectionState}
-        deviceName={device.name}
-        deviceSerial={device.serialNumber}
+        deviceName={activeDevice.name}
+        deviceSerial={activeDevice.serialNumber}
         connectionProgress={connectionProgress}
         styles={styles}
       />
@@ -487,7 +485,7 @@ const SettingsScreen = () => {
             displayValue={getBaudrateDisplayText(settings.j1939Baudrate)}
             styles={styles}
           />
-          {device.supportsFsk && (
+          {activeDevice.supportsFsk && (
             <>
               <SettingSwitch
                 label="FSK Communication"

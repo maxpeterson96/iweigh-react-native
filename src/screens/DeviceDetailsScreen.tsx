@@ -33,6 +33,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useConnection } from "../context/ConnectionContext"
+import { useDeviceConnection } from "../hooks/useDeviceConnection"
 import LoadingScreen from "../components/LoadingScreen"
 import ReconnectionIndicator from "../components/ReconnectionIndicator"
 import type { DeviceDetails, IWeighDevice } from "../types/Device"
@@ -56,38 +57,30 @@ const DeviceDetailsScreen = () => {
   const insets = useSafeAreaInsets()
   const { device: initialDevice } = route.params
 
-  // State for device, connection, dropdown, etc.
-  // Initialize with ONLY the essential data needed for connection (id, name)
-  // ALL device details and weights will be read from GATT characteristics, not advertisement data
-  const [device, setDevice] = useState<IWeighDevice>({
-    id: initialDevice.id,
-    name: initialDevice.name || "Unknown Device",
-    rssi: initialDevice.rssi || -100,
-    isOnline: true, // Assume online if we can navigate to it
-    lastSeen: Date.now(),
-    // Everything else will be populated from GATT reads
-    serialNumber: "Loading...",
-    scaleType: "Loading...",
-    gvw: 0,
-    gcw: undefined,
-    friendlyName: undefined,
-    vin: undefined,
-    axleGroups: [],
-    isConfigured: false,
-    weightBroadcastEnabled: undefined,
+  // Initialize device connection as owner with auto-connect and auto-disconnect
+  const {
+    device,
+    deviceDetails,
+    connectionState,
+    connectionMessage,
+    error,
+    isInitialLoading,
+    connect,
+    refresh,
+    disconnect,
+    isConnected,
+    isConnecting,
+  } = useDeviceConnection(initialDevice, {
+    isOwner: true,
+    autoConnect: true,
+    autoDisconnect: true,
   })
-  const [deviceDetails, setDeviceDetails] = useState<DeviceDetails | null>(null)
-  const [connectionState, setConnectionState] = useState<ConnectionState>("disconnected")
+
+  // Local state for UI elements
   const [refreshing, setRefreshing] = useState(false)
-  const [isInitialLoading, setIsInitialLoading] = useState(true)
-  const [connectionMessage, setConnectionMessage] = useState<string>("")
-  // DEPRECATED: lastWeightUpdate removed - no longer needed without polling
   const [showDropdownMenu, setShowDropdownMenu] = useState(false)
   const menuButtonRef = useRef<RNView | null>(null)
   const [dropdownPosition, setDropdownPosition] = useState<{ top: number; left?: number } | null>(null)
-  const connectionMonitorCleanupRef = useRef<(() => void) | null>(null)
-  // DEPRECATED: gattPollingCleanupRef removed - GATT polling deprecated
-  const isMountedRef = useRef(true)
 
   // Permission state using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
@@ -101,419 +94,82 @@ const DeviceDetailsScreen = () => {
 
   const DROPDOWN_MENU_WIDTH = 200
 
-  // DEPRECATED: GATT polling has been removed
-  // Real-time updates are now handled by advertisement data in ScanScreen
-  useFocusEffect(
-    useCallback(() => {
-      console.log(`DeviceDetailsScreen focused for device ${device.name}`)
-      // Note: Device data is read once on connection, no continuous polling
-
-      return () => {
-        console.log(`DeviceDetailsScreen unfocused for device ${device.name}`)
-        // Note: No polling cleanup needed anymore
-      }
-    }, [device.id, device.name]),
-  )
-
+  // Handle connection errors by showing alert and navigating back
   useEffect(() => {
-    // Establish persistent connection on mount and maintain it
-    establishPersistentConnection()
-
-    // Cleanup function to disconnect when component unmounts
-    return () => {
-      // Mark component as unmounted
-      isMountedRef.current = false
-      
-      // DEPRECATED: GATT polling removed - no cleanup needed
-      
-      // Clean up connection monitoring
-      if (connectionMonitorCleanupRef.current) {
-        connectionMonitorCleanupRef.current()
-        connectionMonitorCleanupRef.current = null
-      }
-      
-      if (device?.id) {
-        console.log(`DeviceDetailsScreen unmounting, disconnecting from device: ${device.name}`)
-        // Cancel any pending operations first
-        BleManager.cancelDeviceOperations(device.id)
-        // Then disconnect from the device
-        BleManager.disconnect(device.id).catch((error) => {
-          console.warn(`Failed to disconnect from ${device.name} on unmount:`, error)
-        })
-      }
-    }
-  }, [])
-
-  // Establish and maintain persistent connection
-  const establishPersistentConnection = async () => {
-    if (!device?.id || !isMountedRef.current) {
-      if (isMountedRef.current) {
-        // Show alert if device ID is missing and navigate back
-        Alert.alert(
-          "Device Error", 
-          "Device information is missing. Please try again.",
-          [
-            {
-              text: "OK",
-              onPress: () => navigation.goBack()
-            }
-          ]
-        )
-      }
-      return
-    }
-
-    // Declare timeout variable outside try-catch for access in both blocks
-    let connectionTimeout: NodeJS.Timeout | null = null
-
-    try {
-      if (!isMountedRef.current) return
-      setConnectionState("connecting")
-      setConnectionMessage("Connecting to Device...")
-      console.log(`Establishing persistent connection to ${device.name}...`)
-
-      // Set a timeout to prevent infinite loading
-      connectionTimeout = setTimeout(() => {
-        if (!isMountedRef.current) return
-        console.warn(`Connection timeout for ${device.name}, failed to load device data`)
-        
-        // Show alert and navigate back on timeout
-        Alert.alert(
-          "Connection Timeout", 
-          `Failed to connect and read data from ${device.name || "device"} within 30 seconds. Please try again.`,
-          [
-            {
-              text: "OK",
-              onPress: () => {
-                if (isMountedRef.current) {
-                  navigation.goBack()
-                }
-              }
-            }
-          ]
-        )
-      }, 30000) // 30 second timeout (increased from 15s to allow more time for data loading)
-
-      const isConnected = await BleManager.isDeviceConnected(device.id)
-      if (!isConnected && isMountedRef.current) {
-        // Use progress callback to update connection messages
-        await BleManager.connect(device.id, (message: string, attempt: number) => {
-          if (isMountedRef.current) {
-            setConnectionMessage(message)
-          }
-        })
-      }
-
-      if (!isMountedRef.current) return
-      
-      setConnectionState("connected")
-      setConnectionMessage("Connected successfully")
-      console.log(`Persistent connection established to ${device.name}`)
-
-      // Load initial device details using direct GATT reads (no advertisement data used)
-      if (isMountedRef.current) {
-        setConnectionMessage("Reading device information from GATT...")
-        console.log(`DeviceDetailsScreen: Reading ALL device data from GATT characteristics for ${device.id} (ignoring advertisement data)`)
-        
-        // Double-check connection before attempting GATT read
-        const stillConnected = await BleManager.isDeviceConnected(device.id)
-        if (!stillConnected) {
-          throw new Error("Device disconnected before reading GATT data")
-        }
-        
-        // This will throw an error if it fails after retries, which will be caught by our catch block
-        const gattData = await BleManager.readDeviceDetailsScreenData(device.id)
-        
-        // Debug: Log the GATT data to see what we're receiving
-        console.log(`DeviceDetailsScreen: GATT data received:`, {
-          serialNumber: gattData.serialNumber,
-          friendlyName: gattData.friendlyName,
-          firmwareVersion: gattData.firmwareVersion,
-          vin: gattData.vin,
-          scaleType: gattData.scaleType,
-          gvw: gattData.gvw,
-          gcw: gattData.gcw
-        })
-        
-        // Validate that we received essential data - if not, throw an error
-        if (!gattData || (gattData.gvw === undefined && !gattData.serialNumber && !gattData.friendlyName)) {
-          throw new Error("Failed to read essential device data from GATT characteristics")
-        }
-        
-        if (isMountedRef.current) {
-          // Replace ALL device data with GATT readings - advertisement data is ignored
-          const updatedDevice: IWeighDevice = {
-            // Preserve only connection-essential fields
-            id: device.id,
-            rssi: device.rssi,
-            isOnline: device.isOnline,
-            lastSeen: device.lastSeen,
-            // Replace everything else with GATT data
-            name: gattData.friendlyName || gattData.serialNumber || "Unknown Device",
-            serialNumber: gattData.serialNumber || "Unknown",
-            friendlyName: gattData.friendlyName,
-            vin: gattData.vin,
-            scaleType: gattData.scaleType || "iWeigh",
-            gvw: gattData.gvw,
-            gcw: gattData.gcw,
-            weightBroadcastEnabled: gattData.weightBroadcast,
-            axleGroups: gattData.axleGroups,
-            isConfigured: (gattData.scaleStatus && (gattData.scaleStatus & 0x04) !== 0) || false,
-          }
-          setDevice(updatedDevice)
-
-          const initialDetails: DeviceDetails = {
-            firmwareVersion: gattData.firmwareVersion || "",
-            vin: gattData.vin || "",
-            gvw: gattData.gvw,
-            gcw: gattData.gcw || 0,
-            scaleStatus: gattData.scaleStatus || 0,
-            sequenceNumber: gattData.sequenceNumber || 0,
-            uptime: 0,
-            weightBroadcast: gattData.weightBroadcast || false,
-            axleGroups: gattData.axleGroups,
-            linkedDevices: [],
-          }
-          setDeviceDetails(initialDetails)
-          
-          // Clear the connection timeout since we successfully loaded data
-          if (connectionTimeout) {
-            clearTimeout(connectionTimeout)
-            connectionTimeout = null
-          }
-          
-          // Data successfully loaded - stop showing loading screen
-          setIsInitialLoading(false)
-          console.log(`DeviceDetailsScreen: Initial data load complete for ${device.id}`)
-        }
-      }
-
-      // Start monitoring connection health
-      // DEPRECATED: GATT polling removed - only connection monitoring remains
-      if (isMountedRef.current) {
-        startConnectionMonitoring()
-      }
-    } catch (error) {
-      console.error("Failed to establish persistent connection or read device data:", error)
-      if (!isMountedRef.current) return
-      
-      // Clear the timeout since we're handling the error
-      if (connectionTimeout) {
-        clearTimeout(connectionTimeout)
-        connectionTimeout = null
-      }
-      
-      // Show alert and navigate back instead of showing incomplete screen
-      const errorMessage = error instanceof Error ? error.message : "Unknown error"
-      const isConnectionError = errorMessage.includes("not connected") || errorMessage.includes("disconnected")
+    if (error && connectionState === "failed") {
+      const isConnectionError = error.includes("not connected") || error.includes("disconnected")
       
       Alert.alert(
-        isConnectionError ? "Connection Failed" : "Reading Failed", 
+        isConnectionError ? "Connection Failed" : "Reading Failed",
         isConnectionError 
-          ? `Failed to connect to ${device.name || "device"}. Please try again.`
-          : `Failed to read device data from ${device.name || "device"}. ${errorMessage}`,
+          ? `Failed to connect to ${initialDevice.name || "device"}. Please try again.`
+          : `Failed to read device data from ${initialDevice.name || "device"}. ${error}`,
         [
           {
             text: "OK",
-            onPress: () => {
-              if (isMountedRef.current) {
-                navigation.goBack()
-              }
-            }
+            onPress: () => navigation.goBack()
           }
         ]
       )
     }
-    // Note: Removed finally block - loading only stops when data is successfully loaded
-  }
+  }, [error, connectionState, initialDevice.name, navigation])
 
-  // Monitor connection health and silently reconnect if needed
-  const startConnectionMonitoring = () => {
-    // Clear any existing monitoring
-    if (connectionMonitorCleanupRef.current) {
-      connectionMonitorCleanupRef.current()
-    }
-
-    const connectionCheckInterval = setInterval(async () => {
-      if (!device?.id || !isMountedRef.current) {
-        clearInterval(connectionCheckInterval)
-        return
-      }
-
-      try {
-        const isConnected = await BleManager.isDeviceConnected(device.id)
-        if (!isConnected && connectionState === "connected" && isMountedRef.current) {
-          console.log(`Connection lost to ${device.name}, attempting silent reconnection...`)
-          setConnectionState("connecting")
-          
-          // Set reconnection state in context to show floating indicator
-          setReconnecting(device.id, "Trying to reconnect...")
-          
-          await BleManager.connect(device.id)
-          if (isMountedRef.current) {
-            setConnectionState("connected")
-            console.log(`Silent reconnection successful to ${device.name}`)
-            
-            // Clear reconnection state from context
-            clearReconnecting()
-          }
-        }
-      } catch (error) {
-        console.warn("Connection monitoring check failed:", error)
-        
-        // Clear reconnection state on error
-        clearReconnecting()
-        
-        if (connectionState === "connected" && isMountedRef.current) {
-          setConnectionState("failed")
-          // Retry establishing connection using silent reconnection only if still mounted
-          setTimeout(() => {
-            if (isMountedRef.current) {
-              attemptSilentReconnection()
-            }
-          }, 5000)
-        }
-      }
-    }, 10000) // Check every 10 seconds
-
-    // Store cleanup function
-    connectionMonitorCleanupRef.current = () => clearInterval(connectionCheckInterval)
-  }
-
-  // Silent reconnection without affecting loading state
-  const attemptSilentReconnection = async () => {
-    if (!device?.id || !isMountedRef.current) return
-
-    try {
-      if (!isMountedRef.current) return
-      setConnectionState("connecting")
-      console.log(`Attempting silent reconnection to ${device.name}...`)
-
-      // Set reconnection state in context to show floating indicator
+  // Connection monitoring for reconnection state in context
+  useEffect(() => {
+    if (connectionState === "connecting" && device?.id) {
       setReconnecting(device.id, "Trying to reconnect...")
-
-      const isConnected = await BleManager.isDeviceConnected(device.id)
-      if (!isConnected && isMountedRef.current) {
-        await BleManager.connect(device.id)
-      }
-
-      if (!isMountedRef.current) return
-      setConnectionState("connected")
-      console.log(`Silent reconnection successful to ${device.name}`)
-
-      // Clear reconnection state from context
+    } else if (connectionState === "connected") {
       clearReconnecting()
-
-      // Load device details using GATT characteristics only (no advertisement data)
-      if (!deviceDetails && isMountedRef.current) {
-        const gattData = await BleManager.readDeviceDetailsScreenData(device.id)
-        
-        if (isMountedRef.current) {
-          const initialDetails: DeviceDetails = {
-            firmwareVersion: gattData.firmwareVersion || "",
-            vin: gattData.vin || "",
-            gvw: gattData.gvw,
-            gcw: gattData.gcw || 0,
-            scaleStatus: gattData.scaleStatus || 0,
-            sequenceNumber: gattData.sequenceNumber || 0,
-            uptime: 0,
-            weightBroadcast: gattData.weightBroadcast || false,
-            axleGroups: gattData.axleGroups,
-            linkedDevices: [],
-          }
-          setDeviceDetails(initialDetails)
-        }
-      }
-
-      // Restart monitoring connection health
-      // DEPRECATED: GATT polling removed - only connection monitoring remains  
-      if (isMountedRef.current) {
-        startConnectionMonitoring()
-      }
-    } catch (error) {
-      console.error("Silent reconnection failed:", error)
-      
-      // Clear reconnection state on error
+    } else if (connectionState === "failed") {
       clearReconnecting()
-      
-      if (!isMountedRef.current) return
-      
-      setConnectionState("failed")
-      // Retry connection after delay only if still mounted
-      setTimeout(() => {
-        if (isMountedRef.current) {
-          attemptSilentReconnection()
-        }
-      }, 5000)
     }
-  }
+  }, [connectionState, device?.id, setReconnecting, clearReconnecting])
 
-  // DEPRECATED: GATT polling functions removed
-  // Real-time updates are now handled by advertisement data in ScanScreen
-
-  // Pull-to-refresh handler - reads fresh data from GATT characteristics only
-  // NOTE: This is now the primary way to get updated device data (polling removed)
+  // Pull-to-refresh handler - uses Redux refresh action
   const onRefresh = async () => {
     setRefreshing(true)
     try {
-      if (connectionState === "connected") {
-        // Read fresh device data from GATT characteristics (no advertisement data)
-        const gattData = await BleManager.readDeviceDetailsScreenData(device.id)
-        
-        // Update device state with fresh GATT data only
-        const updatedDevice: IWeighDevice = {
-          // Preserve connection metadata
-          id: device.id,
-          rssi: device.rssi,
-          isOnline: device.isOnline,
-          lastSeen: Date.now(),
-          // All device data from GATT characteristics
-          gvw: gattData.gvw,
-          gcw: gattData.gcw,
-          serialNumber: gattData.serialNumber || "Unknown",
-          friendlyName: gattData.friendlyName,
-          name: gattData.friendlyName || gattData.serialNumber || "Unknown Device",
-          scaleType: gattData.scaleType || "iWeigh",
-          vin: gattData.vin,
-          weightBroadcastEnabled: gattData.weightBroadcast,
-          axleGroups: gattData.axleGroups,
-          isConfigured: (gattData.scaleStatus && (gattData.scaleStatus & 0x04) !== 0) || false,
-        }
-
-        setDevice(updatedDevice)
-
-        // Update device details with fresh GATT data
-        const updatedDetails: DeviceDetails = {
-          firmwareVersion: gattData.firmwareVersion || deviceDetails?.firmwareVersion || "",
-          vin: gattData.vin || deviceDetails?.vin || "",
-          gvw: gattData.gvw,
-          gcw: gattData.gcw || 0,
-          scaleStatus: gattData.scaleStatus || 0,
-          sequenceNumber: gattData.sequenceNumber || 0,
-          uptime: deviceDetails?.uptime || 0,
-          weightBroadcast: gattData.weightBroadcast || false,
-          axleGroups: gattData.axleGroups,
-          linkedDevices: deviceDetails?.linkedDevices || [],
-        }
-
-        setDeviceDetails(updatedDetails)
+      if (isConnected) {
+        await refresh()
       } else {
-        // Try to re-establish connection if not connected (using silent reconnection)
-        await attemptSilentReconnection()
+        // Try to reconnect if not connected
+        if (initialDevice) {
+          await connect(initialDevice)
+        }
       }
     } catch (error) {
       console.error("Refresh error:", error)
-      Alert.alert("Refresh Error", "Failed to refresh device data")
     } finally {
       setRefreshing(false)
     }
   }
 
-  // Prefer connected data, fallback to broadcast
-  const displayName = device.name || "Unknown"
-  const displayGvw = deviceDetails?.gvw ?? device.gvw
-  const displayGcw = deviceDetails?.gcw ?? device.gcw
-  const displayAxleGroups = deviceDetails?.axleGroups?.length ? deviceDetails.axleGroups : device.axleGroups
+  // DEPRECATED: Focus effect and manual connection handling removed
+  // Connection is now managed by Redux and the useDeviceConnection hook
+  useFocusEffect(
+    useCallback(() => {
+      console.log(`DeviceDetailsScreen focused for device ${device?.name || initialDevice.name}`)
+      // Note: Connection is automatically managed by Redux
+
+      return () => {
+        console.log(`DeviceDetailsScreen unfocused for device ${device?.name || initialDevice.name}`)
+        // Note: Cleanup is handled by the hook automatically
+      }
+    }, [device?.id, device?.name, initialDevice.name]),
+  )
+
+  // DEPRECATED: All connection handling functions removed - now managed by Redux
+  // Connection logic is handled by the useDeviceConnection hook
+
+  // Pull-to-refresh handler - uses Redux refresh action
+  // NOTE: This is now the primary way to get updated device data (polling removed)
+
+  // Prefer connected data, fallback to initial device
+  const displayDevice = device || initialDevice
+  const displayName = displayDevice.name || "Unknown"
+  const displayGvw = deviceDetails?.gvw ?? displayDevice.gvw
+  const displayGcw = deviceDetails?.gcw ?? displayDevice.gcw
+  const displayAxleGroups = deviceDetails?.axleGroups?.length ? deviceDetails.axleGroups : displayDevice.axleGroups
 
   // Utility: color for weight value
   const getWeightStatusColor = (weight: number) => {
@@ -539,7 +195,7 @@ const DeviceDetailsScreen = () => {
   }
 
   // Is the device currently online?
-  const isOnline = device.isOnline !== false
+  const isOnline = displayDevice.isOnline !== false
 
   // Navigation handlers for dropdown menu actions
   const handleConfigureSensors = () => {
@@ -549,7 +205,7 @@ const DeviceDetailsScreen = () => {
       Alert.alert("Permission Denied", getPermissionErrorMessage("sensorSetupRead"))
       return
     }
-    navigation.navigate("SensorSetup", { device })
+    navigation.navigate("SensorSetup", { device: displayDevice })
   }
 
   const handleSetupDevice = () => {
@@ -559,7 +215,7 @@ const DeviceDetailsScreen = () => {
       Alert.alert("Permission Denied", getPermissionErrorMessage("sensorSetupRead"))
       return
     }
-    navigation.navigate("SensorSetup", { device })
+    navigation.navigate("SensorSetup", { device: displayDevice })
   }
 
   const handleCalibrate = () => {
@@ -569,7 +225,7 @@ const DeviceDetailsScreen = () => {
       Alert.alert("Permission Denied", getPermissionErrorMessage("calibrationRead"))
       return
     }
-    navigation.navigate("Calibration", { device })
+    navigation.navigate("Calibration", { device: displayDevice })
   }
 
   const handleDeviceSettings = () => {
@@ -579,7 +235,7 @@ const DeviceDetailsScreen = () => {
       Alert.alert("Permission Denied", getPermissionErrorMessage("preferencesRead"))
       return
     }
-    navigation.navigate("Settings", { device })
+    navigation.navigate("Settings", { device: displayDevice })
   }
 
   const handleSystemInfo = () => {
@@ -589,7 +245,7 @@ const DeviceDetailsScreen = () => {
       Alert.alert("Permission Denied", getPermissionErrorMessage("configurationProfilesRead"))
       return
     }
-    navigation.navigate("SystemInfo", { device })
+    navigation.navigate("SystemInfo", { device: displayDevice })
   }
 
   const handleLinkedVehicles = () => {
@@ -599,7 +255,7 @@ const DeviceDetailsScreen = () => {
       Alert.alert("Permission Denied", getPermissionErrorMessage("linkedAssetsRead"))
       return
     }
-    navigation.navigate("LinkedVehicles", { device })
+    navigation.navigate("LinkedVehicles", { device: displayDevice })
   }
 
   // Open the dropdown menu below the hamburger button
@@ -652,7 +308,7 @@ const DeviceDetailsScreen = () => {
       showsVerticalScrollIndicator={false}
     >
       {/* Show warning if device is not configured */}
-      {!device.isConfigured && (
+      {!displayDevice.isConfigured && (
         <TouchableOpacity style={styles.warningCard} onPress={handleSetupDevice}>
           <View style={styles.warningIcon}>
             <Text style={styles.warningIconText}>⚠️</Text>
@@ -677,23 +333,23 @@ const DeviceDetailsScreen = () => {
             <View style={styles.deviceHeaderLeft}>
               {/* Asset ID: Always show serial number (S/N) */}
               <Text style={styles.assetIdLabel}>
-                Asset ID: <Text style={styles.assetIdValue}>{device.serialNumber || "S/N: Unknown"}</Text>
+                Asset ID: <Text style={styles.assetIdValue}>{displayDevice.serialNumber || "S/N: Unknown"}</Text>
               </Text>
               {/* Device: Show friendly name if available, otherwise device name */}
               <Text style={styles.deviceLabel}>
-                Device: <Text style={styles.deviceValue}>{device.friendlyName || displayName}</Text>
+                Device: <Text style={styles.deviceValue}>{displayDevice.friendlyName || displayName}</Text>
               </Text>
               <Text style={styles.assetTypeLabel}>
                 Asset Type: <Text style={styles.assetTypeValue}>
-                  {device.isConfigured ? device.scaleType.toUpperCase() : "UNCONFIGURED"}
+                  {displayDevice.isConfigured ? displayDevice.scaleType.toUpperCase() : "UNCONFIGURED"}
                 </Text>
               </Text>
               <Text style={styles.registrationLabel}>
                 Registration:{" "}
-                <Text style={styles.registrationValue}>{device.isConfigured ? "REGISTERED" : "UNREGISTERED"}</Text>
+                <Text style={styles.registrationValue}>{displayDevice.isConfigured ? "REGISTERED" : "UNREGISTERED"}</Text>
               </Text>
               {/* Only show weights if weight broadcast is enabled */}
-              {device.weightBroadcastEnabled === false ? (
+              {displayDevice.weightBroadcastEnabled === false ? (
                 <View style={[styles.statusBadge, styles.unconfiguredBadge, { marginTop: 8 }]}> 
                   <Text style={styles.statusBadgeText}>Weight broadcast disabled</Text>
                 </View>
@@ -727,7 +383,7 @@ const DeviceDetailsScreen = () => {
         </View>
 
         {/* Axle weights section, only if online and data available and weight broadcast is enabled */}
-        {device.weightBroadcastEnabled !== false && isOnline && displayAxleGroups && displayAxleGroups.length > 0 && (
+        {displayDevice.weightBroadcastEnabled !== false && isOnline && displayAxleGroups && displayAxleGroups.length > 0 && (
           <>
             {/* Axle Weights Header - Gray Section */}
             <View style={styles.axleWeightsHeader}>
@@ -739,7 +395,7 @@ const DeviceDetailsScreen = () => {
               {(() => {
                 // Filter to only show configured axle groups (not default "Axle X" or "axle #X" names)
                 const configuredAxleGroups = displayAxleGroups.filter(
-                  (axleGroup) =>
+                  (axleGroup: any) =>
                     axleGroup.name &&
                     axleGroup.name.trim() &&
                     !axleGroup.name.match(/^Axle \d+$/i) &&
@@ -754,14 +410,14 @@ const DeviceDetailsScreen = () => {
                     />
                   )
                 }
-                return configuredAxleGroups.map((axleGroup, index) => {
+                return configuredAxleGroups.map((axleGroup: any, index: number) => {
                   const axleName =
                     axleGroup.name?.trim()
                       ? axleGroup.name.charAt(0).toUpperCase() + axleGroup.name.slice(1)
                       : `Axle ${index + 1}`
                   return (
                     <AxleWeightItem
-                      key={`${device.id}-axle-${index}`}
+                      key={`${displayDevice.id}-axle-${index}`}
                       name={axleName}
                       value={`${axleGroup.weight.toLocaleString()} kg`}
                       valueColor={getWeightStatusColor(axleGroup.weight)}
@@ -775,7 +431,7 @@ const DeviceDetailsScreen = () => {
         )}
 
         {/* Show message if no axle data available and weight broadcast is enabled */}
-        {device.weightBroadcastEnabled !== false && isOnline && (!displayAxleGroups || displayAxleGroups.length === 0) && (
+        {displayDevice.weightBroadcastEnabled !== false && isOnline && (!displayAxleGroups || displayAxleGroups.length === 0) && (
           <>
             <View style={styles.axleWeightsHeader}>
               <Text style={styles.axleWeightsTitle}>Axle Weights</Text>
@@ -790,7 +446,7 @@ const DeviceDetailsScreen = () => {
           </>
         )}
         {/* If weight broadcast is disabled, show a message instead of axle weights */}
-        {device.weightBroadcastEnabled === false && (
+        {displayDevice.weightBroadcastEnabled === false && (
           <>
             <View style={styles.axleWeightsHeader}>
               <Text style={styles.axleWeightsTitle}>Axle Weights</Text>
@@ -822,7 +478,7 @@ const DeviceDetailsScreen = () => {
           <TouchableOpacity style={styles.dropdownItem} onPress={handleConfigureSensors}>
             <Text style={styles.dropdownItemText}>Configure Sensors</Text>
           </TouchableOpacity>
-          {device.scaleType === "truck" && (
+          {displayDevice.scaleType === "truck" && (
             <TouchableOpacity style={styles.dropdownItem} onPress={handleLinkedVehicles}>
               <Text style={styles.dropdownItemText}>Linked Vehicles</Text>
             </TouchableOpacity>

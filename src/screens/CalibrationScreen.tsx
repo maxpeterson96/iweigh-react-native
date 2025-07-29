@@ -27,6 +27,7 @@ import AxleGroupListItem from "../components/AxleGroupListItem"
 import RetryButton from "../components/RetryButton"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useConnection } from "../context/ConnectionContext"
+import { useDeviceConnection } from "../hooks/useDeviceConnection"
 
 // CalibrationScreen: Handles calibration of axle groups for a device
 
@@ -44,14 +45,30 @@ const CalibrationScreen = () => {
   // Navigation and route hooks
   const navigation = useNavigation<CalibrationScreenNavigationProp>()
   const route = useRoute<CalibrationScreenRouteProp>()
-  const { device } = route.params || {}
+  const { device: initialDevice } = route.params || {}
+
+  // Use shared device connection (not as owner - DeviceDetailsScreen owns it)
+  const {
+    device,
+    deviceDetails,
+    connectionState,
+    connectionMessage,
+    error,
+    isInitialLoading,
+    connect,
+    refresh,
+    isConnected,
+    isConnecting,
+  } = useDeviceConnection(initialDevice, {
+    isOwner: false, // CalibrationScreen is not the owner
+    autoConnect: false, // Don't auto-connect, rely on DeviceDetailsScreen
+    autoDisconnect: false, // Don't disconnect when unmounting
+  })
 
   // State for axle groups, calibration, and UI
   const [axleGroups, setAxleGroups] = useState<AxleGroupCalibration[]>([])
   const [selectedAxleGroup, setSelectedAxleGroup] = useState<AxleGroupCalibration | null>(null)
   const [isLoading, setIsLoading] = useState(true)
-  const [connectionState, setConnectionState] = useState<ConnectionState>("disconnected")
-  const [connectionProgress, setConnectionProgress] = useState<string>("")
   const [activeCalibrationType, setActiveCalibrationType] = useState<CalibrationType>(null)
   const [calibratingGroupNumber, setCalibratingGroupNumber] = useState<number | null>(null)
   const [calibrationWeight, setCalibrationWeight] = useState("")
@@ -70,21 +87,24 @@ const CalibrationScreen = () => {
   // Ref to track component mount status
   const isMountedRef = useRef(true)
 
+  // Use the connected device or fallback to initial device
+  const activeDevice = device || initialDevice
+
   useEffect(() => {
     // Load axle group and calibration data on mount or device change
-    if (device) {
+    if (activeDevice) {
       loadAxleGroupsAndCalibration()
     }
 
     // Clean up BLE operations on unmount
     return () => {
       isMountedRef.current = false
-      if (device?.id) {
-        console.log(`CalibrationScreen unmounting, cancelling operations for device: ${device.name}`)
-        BleManager.cancelDeviceOperations(device.id)
+      if (activeDevice?.id) {
+        console.log(`CalibrationScreen unmounting, cancelling operations for device: ${activeDevice.name}`)
+        BleManager.cancelDeviceOperations(activeDevice.id)
       }
     }
-  }, [device])
+  }, [activeDevice])
 
   useEffect(() => {
     // Check permissions and redirect if no read access
@@ -105,40 +125,36 @@ const CalibrationScreen = () => {
 
   useFocusEffect(
     useCallback(() => {
-      console.log(`CalibrationScreen focused for device ${device?.name}`)
+      console.log(`CalibrationScreen focused for device ${activeDevice?.name}`)
       return () => {
-        console.log(`CalibrationScreen unfocused for device ${device?.name}`)
+        console.log(`CalibrationScreen unfocused for device ${activeDevice?.name}`)
       }
-    }, [device]),
+    }, [activeDevice]),
   )
 
   // Load axle group configuration and calibration data from device
   const loadAxleGroupsAndCalibration = async () => {
-    if (!device) return
+    if (!activeDevice) return
 
     setIsLoading(true)
-    setConnectionState("connecting")
-    setConnectionProgress("Connecting to device...")
-
+    
     try {
-      // Check if DeviceDetailsScreen is currently reconnecting to avoid redundant attempts
-      if (isDeviceReconnecting(device.id)) {
-        setConnectionProgress("Waiting for existing connection...")
-        // Wait a bit for the ongoing reconnection to complete
-        await new Promise(resolve => setTimeout(resolve, 2000))
-      }
-
-      const isConnected = await BleManager.isDeviceConnected(device.id)
+      // Check if device is connected through shared connection
       if (!isConnected) {
-        await BleManager.connect(device.id, (message, attempt) => {
-          setConnectionProgress(`${message}`)
-        })
-      } else {
-        console.log(`Device ${device.id} is already connected, skipping connection attempt`)
+        console.log("Device not connected through shared connection, waiting...")
+        // If not connected, try to connect using the shared hook
+        if (initialDevice) {
+          await connect(initialDevice)
+        } else {
+          throw new Error("No device available to connect")
+        }
       }
 
-      setConnectionState("connected")
-      setConnectionProgress("Connected successfully")
+      // Ensure device is connected before proceeding
+      const deviceConnected = await BleManager.isDeviceConnected(activeDevice.id)
+      if (!deviceConnected) {
+        throw new Error("Device connection lost")
+      }
 
       const configuredAxleGroups: AxleGroupCalibration[] = []
 
@@ -147,12 +163,9 @@ const CalibrationScreen = () => {
           // Read sensor bitfield to check if group is configured
           const configUuid = BleConstants.getAxleGroupConfigUuid(groupNumber)
           const configValue = await BleManager.readCharacteristic(
-            device.id,
+            activeDevice.id,
             BleConstants.IWEIGH_SERVICE_UUID,
             configUuid,
-            (message, attempt) => {
-              setConnectionProgress(`${message}`)
-            },
           )
 
           let sensorBitfield = 0
@@ -169,12 +182,9 @@ const CalibrationScreen = () => {
           // Read axle group name
           const nameUuid = BleConstants.getAxleGroupNameUuid(groupNumber)
           const nameValue = await BleManager.readCharacteristic(
-            device.id,
+            activeDevice.id,
             BleConstants.IWEIGH_SERVICE_UUID,
             nameUuid,
-            (message, attempt) => {
-              setConnectionProgress(`${message}`)
-            },
           )
 
           let axleName = `Axle ${groupNumber}`
@@ -196,12 +206,9 @@ const CalibrationScreen = () => {
           try {
             const heavyCalUuid = BleConstants.getAxleGroupHeavyCalUuid(groupNumber)
             const heavyCalValue = await BleManager.readCharacteristic(
-              device.id,
+              activeDevice.id,
               BleConstants.IWEIGH_SERVICE_UUID,
               heavyCalUuid,
-              (message, attempt) => {
-                setConnectionProgress(`${message}`)
-              },
             )
 
             if (heavyCalValue) {
@@ -213,12 +220,9 @@ const CalibrationScreen = () => {
 
             const emptyCalUuid = BleConstants.getAxleGroupEmptyCalUuid(groupNumber)
             const emptyCalValue = await BleManager.readCharacteristic(
-              device.id,
+              activeDevice.id,
               BleConstants.IWEIGH_SERVICE_UUID,
               emptyCalUuid,
-              (message, attempt) => {
-                setConnectionProgress(`${message}`)
-              },
             )
 
             if (emptyCalValue) {
@@ -259,33 +263,32 @@ const CalibrationScreen = () => {
 
       setAxleGroups(configuredAxleGroups)
       setSelectedAxleGroup(configuredAxleGroups[0])
-      setConnectionProgress("Calibration loaded successfully")
+      console.log(`Loaded ${configuredAxleGroups.length} configured axle groups for calibration`)
     } catch (error) {
       console.error("Failed to load axle groups and calibration:", error)
-      setConnectionState("failed")
-      setConnectionProgress("Connection failed")
       if (isMountedRef.current) {
-        Alert.alert("Connection Error", "Failed to connect to device. Please try again.")
+        Alert.alert("Loading Error", "Failed to load calibration data. Please try again.")
       }
     } finally {
       setIsLoading(false)
     }
   }
 
-  // Helper function for graceful connection attempts
+  // Helper function for graceful connection attempts using shared connection
   const ensureConnection = async (): Promise<boolean> => {
-    if (!device?.id) return false
+    if (!activeDevice?.id) return false
     
     try {
-      const isConnected = await BleManager.isDeviceConnected(device.id)
       if (!isConnected) {
-        console.log(`Silent reconnection attempt for ${device.name}...`)
-        await BleManager.connect(device.id)
-        console.log(`Silent reconnection successful for ${device.name}`)
+        console.log(`Reconnection needed for calibration operations on ${activeDevice.name}...`)
+        if (initialDevice) {
+          await connect(initialDevice)
+        }
+        return isConnected
       }
       return true
     } catch (error) {
-      console.warn(`Silent reconnection failed for ${device.name}:`, error)
+      console.error("Failed to ensure connection:", error)
       return false
     }
   }
@@ -432,11 +435,11 @@ const CalibrationScreen = () => {
   }
 
   // Show loading screen while fetching data
-  if (isLoading) {
+  if (isLoading || isInitialLoading) {
     return (
       <LoadingScreen
         loadingText="Loading calibration data..."
-        subtext={connectionProgress}
+        subtext={connectionMessage || "Connecting to device..."}
         containerStyle={styles.loadingContainer}
         textStyle={styles.loadingText}
         subtextStyle={styles.loadingSubtext}
@@ -449,6 +452,16 @@ const CalibrationScreen = () => {
     return null
   }
 
+  // Map Redux connection state to component expected state
+  const mapConnectionState = (state: typeof connectionState): "disconnected" | "connecting" | "connected" | "failed" => {
+    switch (state) {
+      case "reconnecting":
+        return "connecting"
+      default:
+        return state as "disconnected" | "connecting" | "connected" | "failed"
+    }
+  }
+
   return (
     <View style={styles.container}>
       <ScrollView
@@ -458,15 +471,15 @@ const CalibrationScreen = () => {
       >
         {/* Connection status card for device */}
         <StatusCard
-          connectionState={connectionState}
-          deviceName={device?.name || "Unknown Device"}
-          deviceSerial={device?.serialNumber}
-          connectionProgress={connectionProgress}
+          connectionState={mapConnectionState(connectionState)}
+          deviceName={activeDevice?.name || "Unknown Device"}
+          deviceSerial={activeDevice?.serialNumber || "Unknown"}
+          connectionProgress={connectionMessage || "Ready"}
           styles={styles}
         />
 
         {/* Main content: axle group selection and calibration controls */}
-        {connectionState === "connected" && (
+        {isConnected && (
           <View style={[styles.mainContent, isSmallScreen && styles.mainContentSmall]}>
             {/* Small screen: dropdown for axle group selection */}
             {isSmallScreen ? (
