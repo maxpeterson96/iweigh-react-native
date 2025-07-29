@@ -1,25 +1,28 @@
 /*
- * DeviceDetailsScreen - GATT-Only Data Screen
+ * DeviceDetailsScreen - GATT-Only Data Screen (DEPRECATED: Polling Removed)
  * 
- * This screen reads ALL device data from GATT characteristics, NOT from advertisement data.
+ * This screen reads device data from GATT characteristics on initial connection only.
  * Advertisement data is used ONLY in ScanScreen for device discovery and basic listing.
+ * 
+ * DEPRECATED FEATURES:
+ * - Continuous GATT polling (removed for performance)
+ * - Real-time weight updates (now handled by ScanScreen advertisement data)
  * 
  * Data Source Separation:
  * - ScanScreen: Uses advertisement data for discovery, device cards, and real-time weight display
- * - DeviceDetailsScreen: Uses GATT characteristics for ALL device information and configuration
+ * - DeviceDetailsScreen: Uses GATT characteristics for device information on connection only
  * 
  * Connection Flow:
  * 1. On mount: Connect to device using only basic ID/name from scan screen
- * 2. Read ALL device details from GATT characteristics (serial, name, weights, config, etc.)
- * 3. Start continuous GATT polling (every 2 seconds) with fresh reads (NO CACHE)
- * 4. Other screens do only one-time GATT reads when needed
- * 5. On unmount: Disconnect and stop GATT polling
+ * 2. Read device details from GATT characteristics ONCE (serial, name, weights, config, etc.)
+ * 3. Maintain connection monitoring only (no continuous polling)
+ * 4. On unmount: Disconnect from device
  * 
  * Key Features:
- * - All GATT reads are fresh from device (no caching)
+ * - Single GATT read on connection (no continuous polling)
  * - Uses ConnectionContext to track reconnection state
- * - Only this screen maintains persistent connection and continuous polling
  * - Advertisement data is completely ignored once connected
+ * - Pull-to-refresh still available for manual updates
  */
 
 "use client"
@@ -78,12 +81,12 @@ const DeviceDetailsScreen = () => {
   const [refreshing, setRefreshing] = useState(false)
   const [isInitialLoading, setIsInitialLoading] = useState(true)
   const [connectionMessage, setConnectionMessage] = useState<string>("")
-  const [lastWeightUpdate, setLastWeightUpdate] = useState<Date>(new Date())
+  // DEPRECATED: lastWeightUpdate removed - no longer needed without polling
   const [showDropdownMenu, setShowDropdownMenu] = useState(false)
   const menuButtonRef = useRef<RNView | null>(null)
   const [dropdownPosition, setDropdownPosition] = useState<{ top: number; left?: number } | null>(null)
   const connectionMonitorCleanupRef = useRef<(() => void) | null>(null)
-  const gattPollingCleanupRef = useRef<(() => void) | null>(null)
+  // DEPRECATED: gattPollingCleanupRef removed - GATT polling deprecated
   const isMountedRef = useRef(true)
 
   // Permission state using custom hook
@@ -98,17 +101,16 @@ const DeviceDetailsScreen = () => {
 
   const DROPDOWN_MENU_WIDTH = 200
 
-  // Start GATT polling on focus
+  // DEPRECATED: GATT polling has been removed
+  // Real-time updates are now handled by advertisement data in ScanScreen
   useFocusEffect(
     useCallback(() => {
       console.log(`DeviceDetailsScreen focused for device ${device.name}`)
-
-      // Start GATT polling for real-time updates
-      startGattPolling()
+      // Note: Device data is read once on connection, no continuous polling
 
       return () => {
         console.log(`DeviceDetailsScreen unfocused for device ${device.name}`)
-        stopGattPolling()
+        // Note: No polling cleanup needed anymore
       }
     }, [device.id, device.name]),
   )
@@ -122,8 +124,7 @@ const DeviceDetailsScreen = () => {
       // Mark component as unmounted
       isMountedRef.current = false
       
-      // Stop GATT polling
-      stopGattPolling()
+      // DEPRECATED: GATT polling removed - no cleanup needed
       
       // Clean up connection monitoring
       if (connectionMonitorCleanupRef.current) {
@@ -287,10 +288,10 @@ const DeviceDetailsScreen = () => {
         }
       }
 
-      // Start monitoring connection health and GATT polling
+      // Start monitoring connection health
+      // DEPRECATED: GATT polling removed - only connection monitoring remains
       if (isMountedRef.current) {
         startConnectionMonitoring()
-        startGattPolling()
       }
     } catch (error) {
       console.error("Failed to establish persistent connection or read device data:", error)
@@ -424,10 +425,10 @@ const DeviceDetailsScreen = () => {
         }
       }
 
-      // Restart monitoring connection health and GATT polling
+      // Restart monitoring connection health
+      // DEPRECATED: GATT polling removed - only connection monitoring remains  
       if (isMountedRef.current) {
         startConnectionMonitoring()
-        startGattPolling()
       }
     } catch (error) {
       console.error("Silent reconnection failed:", error)
@@ -447,80 +448,11 @@ const DeviceDetailsScreen = () => {
     }
   }
 
-  // GATT polling for real-time device data updates - NO CACHE, ALWAYS READ FRESH FROM DEVICE
-  const startGattPolling = () => {
-    // Clear any existing polling
-    stopGattPolling()
-
-    const pollingInterval = setInterval(async () => {
-      if (!device?.id || !isMountedRef.current || connectionState !== "connected") {
-        return
-      }
-
-      try {
-        // Direct GATT read - always fresh data from device, no advertisement data or caching
-        const gattData = await BleManager.readDeviceDetailsScreenData(device.id)
-        
-        if (!isMountedRef.current) return
-
-        // Update device state with fresh GATT data only (no advertisement data fallbacks)
-        const updatedDevice: IWeighDevice = {
-          // Preserve connection metadata
-          id: device.id,
-          rssi: device.rssi,
-          isOnline: device.isOnline,
-          lastSeen: Date.now(),
-          // All device data from GATT characteristics
-          gvw: gattData.gvw,
-          gcw: gattData.gcw,
-          serialNumber: gattData.serialNumber || "Unknown",
-          friendlyName: gattData.friendlyName,
-          name: gattData.friendlyName || gattData.serialNumber || "Unknown Device",
-          scaleType: gattData.scaleType || "iWeigh",
-          vin: gattData.vin,
-          weightBroadcastEnabled: gattData.weightBroadcast,
-          axleGroups: gattData.axleGroups,
-          isConfigured: (gattData.scaleStatus && (gattData.scaleStatus & 0x04) !== 0) || false,
-        }
-
-        setDevice(updatedDevice)
-        setLastWeightUpdate(new Date())
-
-        // Update device details with fresh GATT data (no cache)
-        const updatedDetails: DeviceDetails = {
-          firmwareVersion: gattData.firmwareVersion || deviceDetails?.firmwareVersion || "",
-          vin: gattData.vin || deviceDetails?.vin || "",
-          gvw: gattData.gvw,
-          gcw: gattData.gcw || 0,
-          scaleStatus: gattData.scaleStatus || 0,
-          sequenceNumber: gattData.sequenceNumber || 0,
-          uptime: deviceDetails?.uptime || 0,
-          weightBroadcast: gattData.weightBroadcast || false,
-          axleGroups: gattData.axleGroups,
-          linkedDevices: deviceDetails?.linkedDevices || [],
-        }
-
-        setDeviceDetails(updatedDetails)
-
-        console.log(`GATT polling update for ${device.name}: GVW=${gattData.gvw}kg, axles=${gattData.axleGroups.length} [FRESH GATT READ - NO ADVERTISEMENT DATA]`)
-      } catch (error) {
-        console.warn("GATT polling failed:", error)
-        // Don't stop polling on single failures, just log the error
-      }
-    }, 2000) // Poll every 2 seconds for real-time weight updates
-
-    // Store cleanup function
-    gattPollingCleanupRef.current = () => clearInterval(pollingInterval)
-  }
-
-  const stopGattPolling = () => {
-    if (gattPollingCleanupRef.current) {
-      gattPollingCleanupRef.current()
-      gattPollingCleanupRef.current = null
-    }
-  }
+  // DEPRECATED: GATT polling functions removed
+  // Real-time updates are now handled by advertisement data in ScanScreen
 
   // Pull-to-refresh handler - reads fresh data from GATT characteristics only
+  // NOTE: This is now the primary way to get updated device data (polling removed)
   const onRefresh = async () => {
     setRefreshing(true)
     try {
