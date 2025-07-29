@@ -79,7 +79,7 @@ const SystemInfoScreen = () => {
   )
 
   useEffect(() => {
-    connectAndLoadSystemInfo()
+    loadSystemInfoData()
 
     return () => {
       isMountedRef.current = false
@@ -117,15 +117,17 @@ const SystemInfoScreen = () => {
     }
   }, [permissions.configurationProfilesRead, permissionsLoading])
 
-  // Connect to device and load system information
-  const connectAndLoadSystemInfo = async () => {
+  // Load system information from shared device connection
+  const loadSystemInfoData = async () => {
     setConnectionState("connecting")
-    setConnectionProgress("Connecting to device...")
+    setConnectionProgress("Checking device connection...")
 
     try {
-      // Ensure we have a connection to read system information
+      // Wait for shared connection to be established
       if (!isConnected) {
-        await connect(activeDevice)
+        setConnectionState("failed")
+        setConnectionProgress("Device not connected through shared connection")
+        throw new Error("Device not connected through shared connection")
       }
 
       setConnectionState("connected")
@@ -354,21 +356,17 @@ const SystemInfoScreen = () => {
     )
   }
 
-  // Helper function for graceful connection attempts
+  // Helper function to check if connection is available through shared connection
   const ensureConnection = async (): Promise<boolean> => {
     if (!activeDevice?.id) return false
     
-    try {
-      if (!isConnected) {
-        console.log(`Silent reconnection attempt for ${activeDevice.name}...`)
-        await connect(activeDevice)
-        console.log(`Silent reconnection successful for ${activeDevice.name}`)
-      }
-      return true
-    } catch (error) {
-      console.warn(`Silent reconnection failed for ${activeDevice.name}:`, error)
+    // Only check if connected through shared connection - don't attempt independent connections
+    if (!isConnected) {
+      console.log(`Device ${activeDevice.name} not connected through shared connection`)
       return false
     }
+    
+    return true
   }
 
   const isOnline = activeDevice.isOnline !== false
@@ -516,7 +514,7 @@ const SystemInfoScreen = () => {
         )}
 
         {connectionState === "failed" && (
-          <RetryButton onPress={connectAndLoadSystemInfo} />
+          <RetryButton onPress={loadSystemInfoData} />
         )}
       </ScrollView>
     </View>

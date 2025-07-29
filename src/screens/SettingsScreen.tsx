@@ -103,7 +103,7 @@ const SettingsScreen = () => {
   )
 
   useEffect(() => {
-    connectAndLoadSettings()
+    loadSettingsData()
 
     // Cancel operations when component unmounts
     return () => {
@@ -132,14 +132,14 @@ const SettingsScreen = () => {
     }
   }, [permissions.preferencesRead, permissionsLoading])
 
-  const connectAndLoadSettings = async () => {
+  const loadSettingsData = async () => {
     setConnectionState("connecting")
-    setConnectionProgress("Connecting to device...")
+    setConnectionProgress("Checking device connection...")
 
     try {
-      // Ensure we have a connection to read settings data
+      // Wait for shared connection to be established
       if (!isConnected) {
-        await connect(activeDevice)
+        throw new Error("Device not connected through shared connection")
       }
 
       setConnectionState("connected")
@@ -164,7 +164,12 @@ const SettingsScreen = () => {
       setConnectionProgress("Loading device settings...")
 
       // Use direct GATT read to get settings-relevant characteristics (no cache)
-      const settingsData = await BleManager.readSettingsScreenData(activeDevice.id)
+      const settingsData = await BleManager.readSettingsScreenData(
+        activeDevice.id,
+        (message, attempt) => {
+          setConnectionProgress(`${message}`)
+        }
+      )
 
       // Update settings state with GATT data
       const newSettings = {
@@ -234,6 +239,9 @@ const SettingsScreen = () => {
         BleConstants.IWEIGH_SERVICE_UUID,
         BleConstants.FRIENDLY_NAME_UUID,
         assetIdBytes,
+        (message, attempt) => {
+          setSaveProgress(`${message}`)
+        },
       )
 
       // Save Weight Broadcast setting
@@ -244,6 +252,9 @@ const SettingsScreen = () => {
         BleConstants.IWEIGH_SERVICE_UUID,
         BleConstants.WEIGHT_BROADCAST_UUID,
         weightBroadcastBytes,
+        (message, attempt) => {
+          setSaveProgress(`${message}`)
+        },
       )
 
       // Save J1939 Baudrate setting
@@ -266,6 +277,9 @@ const SettingsScreen = () => {
         BleConstants.IWEIGH_SERVICE_UUID,
         BleConstants.J1939_BAUDRATE_UUID,
         baudrateBytes,
+        (message, attempt) => {
+          setSaveProgress(`${message}`)
+        },
       )
 
       // Save FSK settings if device supports FSK
@@ -278,6 +292,9 @@ const SettingsScreen = () => {
           BleConstants.IWEIGH_SERVICE_UUID,
           BleConstants.FSK_ENABLED_UUID,
           fskEnabledBytes,
+          (message, attempt) => {
+            setSaveProgress(`${message}`)
+          },
         )
 
         // Save Datastream Enabled
@@ -288,6 +305,9 @@ const SettingsScreen = () => {
           BleConstants.IWEIGH_SERVICE_UUID,
           BleConstants.DATASTREAM_ENABLED_UUID,
           datastreamEnabledBytes,
+          (message, attempt) => {
+            setSaveProgress(`${message}`)
+          },
         )
 
         // Save Datastream Mode
@@ -313,6 +333,9 @@ const SettingsScreen = () => {
           BleConstants.IWEIGH_SERVICE_UUID,
           BleConstants.DATASTREAM_MODE_UUID,
           datastreamModeBytes,
+          (message, attempt) => {
+            setSaveProgress(`${message}`)
+          },
         )
       }
 
@@ -367,22 +390,17 @@ const SettingsScreen = () => {
     }
   }
 
-  // Helper function for graceful connection attempts
+  // Helper function to check if connection is available through shared connection
   const ensureConnection = async (): Promise<boolean> => {
-    if (!device?.id) return false
+    if (!activeDevice?.id) return false
 
-    try {
-      const isConnected = await BleManager.isDeviceConnected(device.id)
-      if (!isConnected) {
-        console.log(`Silent reconnection attempt for ${device.name}...`)
-        await BleManager.connect(device.id)
-        console.log(`Silent reconnection successful for ${device.name}`)
-      }
-      return true
-    } catch (error) {
-      console.warn(`Silent reconnection failed for ${device.name}:`, error)
+    // Only check if connected through shared connection - don't attempt independent connections
+    if (!isConnected) {
+      console.log(`Device ${activeDevice.name} not connected through shared connection`)
       return false
     }
+    
+    return true
   }
 
   // Helpers for displaying baudrate and datastream mode
@@ -546,11 +564,9 @@ const SettingsScreen = () => {
       )}
 
       {/* Retry Connection */}
-      {connectionState === "failed" && (
-        <RetryButton onPress={connectAndLoadSettings} />
-      )}
-
-      {/* Baudrate Selection Modal */}
+        {connectionState === "failed" && (
+          <RetryButton onPress={loadSettingsData} />
+        )}      {/* Baudrate Selection Modal */}
       <AppModal
         visible={showBaudrateModal}
         onRequestClose={() => setShowBaudrateModal(false)}

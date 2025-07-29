@@ -30,6 +30,9 @@ import { useConnection } from "../context/ConnectionContext"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
 
 // CalibrationScreen: Handles calibration of axle groups for a device
+// NOTE: This screen relies on the shared device connection from DeviceDetailsScreen
+// and does not attempt independent connections. It uses useDeviceConnection with
+// isOwner: false to access the shared connection state.
 
 // Types for navigation and axle group calibration
 type CalibrationScreenRouteProp = RouteProp<RootStackParamList, "Calibration">
@@ -69,6 +72,7 @@ const CalibrationScreen = () => {
   const [axleGroups, setAxleGroups] = useState<AxleGroupCalibration[]>([])
   const [selectedAxleGroup, setSelectedAxleGroup] = useState<AxleGroupCalibration | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [connectionProgress, setConnectionProgress] = useState<string>("")
   const [activeCalibrationType, setActiveCalibrationType] = useState<CalibrationType>(null)
   const [calibratingGroupNumber, setCalibratingGroupNumber] = useState<number | null>(null)
   const [calibrationWeight, setCalibrationWeight] = useState("")
@@ -91,9 +95,12 @@ const CalibrationScreen = () => {
   const activeDevice = device || initialDevice
 
   useEffect(() => {
-    // Load axle group and calibration data on mount or device change
-    if (activeDevice) {
+    // Load axle group and calibration data when device is available and connected
+    if (activeDevice && isConnected) {
       loadAxleGroupsAndCalibration()
+    } else if (activeDevice && !isConnected && !isConnecting) {
+      // If device is available but not connected and not currently connecting, show loading
+      setIsLoading(true)
     }
 
     // Clean up BLE operations on unmount
@@ -104,7 +111,7 @@ const CalibrationScreen = () => {
         BleManager.cancelDeviceOperations(activeDevice.id)
       }
     }
-  }, [activeDevice])
+  }, [activeDevice, isConnected, isConnecting])
 
   useEffect(() => {
     // Check permissions and redirect if no read access
@@ -137,35 +144,35 @@ const CalibrationScreen = () => {
     if (!activeDevice) return
 
     setIsLoading(true)
+    setConnectionProgress("Checking device connection...")
     
     try {
-      // Check if device is connected through shared connection
+      // Wait for shared connection to be established
       if (!isConnected) {
-        console.log("Device not connected through shared connection, waiting...")
-        // If not connected, try to connect using the shared hook
-        if (initialDevice) {
-          await connect(initialDevice)
-        } else {
-          throw new Error("No device available to connect")
-        }
+        setConnectionProgress("Device not connected through shared connection")
+        console.log("Device not connected through shared connection, waiting for connection...")
+        // Don't attempt independent connection - rely on shared connection from DeviceDetailsScreen
+        throw new Error("Device not connected through shared connection")
       }
 
-      // Ensure device is connected before proceeding
-      const deviceConnected = await BleManager.isDeviceConnected(activeDevice.id)
-      if (!deviceConnected) {
-        throw new Error("Device connection lost")
-      }
+      setConnectionProgress("Connected successfully")
+      setConnectionProgress("Loading calibration data...")
 
       const configuredAxleGroups: AxleGroupCalibration[] = []
 
       for (let groupNumber = 1; groupNumber <= 7; groupNumber++) {
         try {
+          setConnectionProgress(`Reading axle group ${groupNumber} configuration...`)
+          
           // Read sensor bitfield to check if group is configured
           const configUuid = BleConstants.getAxleGroupConfigUuid(groupNumber)
           const configValue = await BleManager.readCharacteristic(
             activeDevice.id,
             BleConstants.IWEIGH_SERVICE_UUID,
             configUuid,
+            (message, attempt) => {
+              setConnectionProgress(`${message}`)
+            },
           )
 
           let sensorBitfield = 0
@@ -185,6 +192,9 @@ const CalibrationScreen = () => {
             activeDevice.id,
             BleConstants.IWEIGH_SERVICE_UUID,
             nameUuid,
+            (message, attempt) => {
+              setConnectionProgress(`${message}`)
+            },
           )
 
           let axleName = `Axle ${groupNumber}`
@@ -204,11 +214,16 @@ const CalibrationScreen = () => {
           let emptyWeight = 0
 
           try {
+            setConnectionProgress(`Reading calibration data for ${axleName}...`)
+            
             const heavyCalUuid = BleConstants.getAxleGroupHeavyCalUuid(groupNumber)
             const heavyCalValue = await BleManager.readCharacteristic(
               activeDevice.id,
               BleConstants.IWEIGH_SERVICE_UUID,
               heavyCalUuid,
+              (message, attempt) => {
+                setConnectionProgress(`${message}`)
+              },
             )
 
             if (heavyCalValue) {
@@ -223,6 +238,9 @@ const CalibrationScreen = () => {
               activeDevice.id,
               BleConstants.IWEIGH_SERVICE_UUID,
               emptyCalUuid,
+              (message, attempt) => {
+                setConnectionProgress(`${message}`)
+              },
             )
 
             if (emptyCalValue) {
@@ -251,6 +269,7 @@ const CalibrationScreen = () => {
       }
 
       if (configuredAxleGroups.length === 0) {
+        setConnectionProgress("No axle groups configured")
         if (isMountedRef.current) {
           Alert.alert(
             "No Axle Groups Configured",
@@ -263,9 +282,11 @@ const CalibrationScreen = () => {
 
       setAxleGroups(configuredAxleGroups)
       setSelectedAxleGroup(configuredAxleGroups[0])
+      setConnectionProgress("Calibration data loaded successfully")
       console.log(`Loaded ${configuredAxleGroups.length} configured axle groups for calibration`)
     } catch (error) {
       console.error("Failed to load axle groups and calibration:", error)
+      setConnectionProgress("Connection failed")
       if (isMountedRef.current) {
         Alert.alert("Loading Error", "Failed to load calibration data. Please try again.")
       }
@@ -274,23 +295,17 @@ const CalibrationScreen = () => {
     }
   }
 
-  // Helper function for graceful connection attempts using shared connection
+  // Helper function to check if connection is available through shared connection
   const ensureConnection = async (): Promise<boolean> => {
     if (!activeDevice?.id) return false
     
-    try {
-      if (!isConnected) {
-        console.log(`Reconnection needed for calibration operations on ${activeDevice.name}...`)
-        if (initialDevice) {
-          await connect(initialDevice)
-        }
-        return isConnected
-      }
-      return true
-    } catch (error) {
-      console.error("Failed to ensure connection:", error)
+    // Only check if connected through shared connection - don't attempt independent connections
+    if (!isConnected) {
+      console.log(`Device ${activeDevice.name} not connected through shared connection`)
       return false
     }
+    
+    return true
   }
 
   // Start calibration for selected axle group and type
@@ -331,7 +346,13 @@ const CalibrationScreen = () => {
 
   // Save calibration value to device
   const saveCalibration = async () => {
-    if (!device || !activeCalibrationType || calibratingGroupNumber === null) return
+    if (!activeDevice || !activeCalibrationType || calibratingGroupNumber === null) return
+
+    // Ensure we have a valid connection through shared connection
+    if (!isConnected) {
+      Alert.alert("Connection Error", "Device is not connected. Please ensure the device is connected and try again.")
+      return
+    }
 
     const weight = Number.parseInt(calibrationWeight, 10)
     if (isNaN(weight) || weight < 0 || weight > 16777215) {
@@ -352,7 +373,7 @@ const CalibrationScreen = () => {
           : BleConstants.getAxleGroupEmptyCalUuid(calibratingGroupNumber)
 
       await BleManager.writeCharacteristic(
-        device.id,
+        activeDevice.id,
         BleConstants.IWEIGH_SERVICE_UUID,
         uuid,
         weightBytes,
@@ -429,9 +450,17 @@ const CalibrationScreen = () => {
     setShowGroupDropdown(false)
   }
 
-  // Retry connection to device
-  const handleRetryConnection = () => {
-    loadAxleGroupsAndCalibration()
+  // Retry connection to device using shared connection
+  const handleRetryConnection = async () => {
+    try {
+      // Use the shared connection's refresh method instead of independent connection
+      await refresh()
+      // Load calibration data after successful refresh
+      await loadAxleGroupsAndCalibration()
+    } catch (error) {
+      console.error("Failed to retry connection:", error)
+      Alert.alert("Connection Error", "Failed to reconnect to device. Please try again.")
+    }
   }
 
   // Show loading screen while fetching data
@@ -439,7 +468,7 @@ const CalibrationScreen = () => {
     return (
       <LoadingScreen
         loadingText="Loading calibration data..."
-        subtext={connectionMessage || "Connecting to device..."}
+        subtext={connectionProgress || connectionMessage || "Connecting to device..."}
         containerStyle={styles.loadingContainer}
         textStyle={styles.loadingText}
         subtextStyle={styles.loadingSubtext}

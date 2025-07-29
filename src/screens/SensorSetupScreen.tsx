@@ -320,10 +320,11 @@ const SensorSetupScreen = () => {
     try {
       setIsLoading(true)
       
-      // Ensure we have a connection to read FSK data
+      // Wait for shared connection to be established
       if (!isConnected) {
-        await connect(activeDevice)
+        throw new Error("Device not connected through shared connection")
       }
+      
       const fskSettings = await BleManager.readFskSettings(activeDevice.id)
       
       if (fskSettings) {
@@ -410,10 +411,11 @@ const SensorSetupScreen = () => {
         setSensorDataSource("default")
       }
       
-      // Ensure we have a connection to read device data
+      // Wait for shared connection to be established
       if (!isConnected) {
-        await connect(activeDevice)
+        throw new Error("Device not connected through shared connection")
       }
+      
       const details = await BleManager.readDeviceDetails(activeDevice.id)
       const existingAxleGroups: AxleGroupConfig[] = []
       for (let groupNumber = 1; groupNumber <= 7; groupNumber++) {
@@ -478,21 +480,17 @@ const SensorSetupScreen = () => {
     }
   }
 
-  // Helper function for graceful connection attempts
+  // Helper function to check if connection is available through shared connection
   const ensureConnection = async (): Promise<boolean> => {
     if (!activeDevice?.id) return false
     
-    try {
-      if (!isConnected) {
-        console.log(`Silent reconnection attempt for ${activeDevice.name}...`)
-        await connect(activeDevice)
-        console.log(`Silent reconnection successful for ${activeDevice.name}`)
-      }
-      return true
-    } catch (error) {
-      console.warn(`Silent reconnection failed for ${activeDevice.name}:`, error)
+    // Only check if connected through shared connection - don't attempt independent connections
+    if (!isConnected) {
+      console.log(`Device ${activeDevice.name} not connected through shared connection`)
       return false
     }
+    
+    return true
   }
 
   const getStepIndex = (step: SetupStep): number => {
@@ -586,10 +584,11 @@ const SensorSetupScreen = () => {
         })),
       })
       
-      // Ensure we have a connection to write device data
+      // Wait for shared connection to be established
       if (!isConnected) {
-        await connect(activeDevice)
+        throw new Error("Device not connected through shared connection")
       }
+      
       // Write VIN, asset ID, and scale type
       if (data.vin && data.vin.trim()) {
         await BleManager.writeCharacteristic(
