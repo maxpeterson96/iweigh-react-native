@@ -24,7 +24,6 @@ import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
 import LinkedVehicleCard from "../components/LinkedVehicleCard"
 import NearbyTrailerCard from "../components/NearbyTrailerCard"
-import RetryButton from "../components/RetryButton"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
 
@@ -154,17 +153,26 @@ const LinkedVehiclesScreen = () => {
     isLoadingRef.current = true
     setIsLoading(true)
     setConnectionState("connecting")
-    setConnectionProgress("Connecting to device...")
+    setConnectionProgress("Waiting for device connection...")
 
     try {
-      // Wait for shared connection to be established
+      // Wait for shared connection to be established (don't trigger new connection)
+      let retryCount = 0
+      const maxRetries = 10 // Wait up to 5 seconds (500ms * 10)
+      
+      while (!isConnected && retryCount < maxRetries) {
+        await new Promise(resolve => setTimeout(resolve, 500))
+        retryCount++
+        setConnectionProgress(`Waiting for connection... (${retryCount}/${maxRetries})`)
+      }
+
       if (!isConnected) {
-        throw new Error("Device not connected through shared connection")
+        throw new Error("Device connection not available. Please ensure device is connected from Device Details screen.")
       }
       
       if (!isMountedRef.current) return
       setConnectionState("connected")
-      setConnectionProgress("Connected successfully")
+      setConnectionProgress("Connection ready")
       setConnectionProgress("Loading linked vehicles...")
       const linkedVehiclesData = await loadLinkedVehicles()
       if (!isMountedRef.current) return
@@ -178,7 +186,25 @@ const LinkedVehiclesScreen = () => {
       if (isMountedRef.current) {
         setConnectionState("failed")
         setConnectionProgress("Connection failed")
-        Alert.alert("Connection Error", "Failed to connect to device. Please try again.")
+        const errorMessage = error instanceof Error ? error.message : "Unknown error"
+        const isTimeoutError = errorMessage.includes("Device connection not available")
+        
+        Alert.alert(
+          "Connection Error", 
+          isTimeoutError 
+            ? "Unable to access device connection. Please return to the Device Details screen and ensure the device is connected, then try again."
+            : "Failed to access device connection. Please ensure the device is connected and try again.",
+          [
+            {
+              text: "Go Back",
+              onPress: () => navigation.goBack()
+            },
+            {
+              text: "Retry",
+              onPress: () => loadLinkedVehiclesData()
+            }
+          ]
+        )
       }
     } finally {
       isLoadingRef.current = false
@@ -387,13 +413,6 @@ const LinkedVehiclesScreen = () => {
     ])
   }
 
-  // Retry connection if failed
-  const handleRetryConnection = () => {
-    if (!isLoadingRef.current) {
-      loadLinkedVehiclesData()
-    }
-  }
-
   // Helper function to check if connection is available through shared connection
   const ensureConnection = async (): Promise<boolean> => {
     if (!activeDevice?.id) return false
@@ -564,9 +583,6 @@ const LinkedVehiclesScreen = () => {
         </>
       )}
 
-      {connectionState === "failed" && (
-        <RetryButton onPress={handleRetryConnection} />
-      )}
     </ScrollView>
   )
 }

@@ -27,7 +27,6 @@ import StatusCard from "../components/StatusCard"
 import SettingInput from "../components/SettingInput"
 import SettingSwitch from "../components/SettingSwitch"
 import SettingSelect from "../components/SettingSelect"
-import RetryButton from "../components/RetryButton"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
 
@@ -134,16 +133,25 @@ const SettingsScreen = () => {
 
   const loadSettingsData = async () => {
     setConnectionState("connecting")
-    setConnectionProgress("Checking device connection...")
+    setConnectionProgress("Waiting for device connection...")
 
     try {
-      // Wait for shared connection to be established
+      // Wait for shared connection to be established (don't trigger new connection)
+      let retryCount = 0
+      const maxRetries = 10 // Wait up to 5 seconds (500ms * 10)
+      
+      while (!isConnected && retryCount < maxRetries) {
+        await new Promise(resolve => setTimeout(resolve, 500))
+        retryCount++
+        setConnectionProgress(`Waiting for connection... (${retryCount}/${maxRetries})`)
+      }
+
       if (!isConnected) {
-        throw new Error("Device not connected through shared connection")
+        throw new Error("Device connection not available. Please ensure device is connected from Device Details screen.")
       }
 
       setConnectionState("connected")
-      setConnectionProgress("Connected successfully")
+      setConnectionProgress("Connection ready")
 
       // Load current settings from device using direct GATT read (no cache)
       await loadDeviceSettings()
@@ -152,7 +160,25 @@ const SettingsScreen = () => {
       setConnectionState("failed")
       setConnectionProgress("Connection failed")
       if (isMountedRef.current) {
-        Alert.alert("Connection Error", "Failed to connect to device. Please try again.")
+        const errorMessage = error instanceof Error ? error.message : "Unknown error"
+        const isTimeoutError = errorMessage.includes("Device connection not available")
+        
+        Alert.alert(
+          "Connection Error", 
+          isTimeoutError 
+            ? "Unable to access device connection. Please return to the Device Details screen and ensure the device is connected, then try again."
+            : "Failed to access device connection. Please ensure the device is connected and try again.",
+          [
+            {
+              text: "Go Back",
+              onPress: () => navigation.goBack()
+            },
+            {
+              text: "Retry",
+              onPress: () => loadSettingsData()
+            }
+          ]
+        )
       }
     } finally {
       setIsLoading(false)
@@ -161,13 +187,22 @@ const SettingsScreen = () => {
 
   const loadDeviceSettings = async () => {
     try {
-      setConnectionProgress("Loading device settings...")
+      setConnectionProgress("Reading device settings...")
 
       // Use direct GATT read to get settings-relevant characteristics (no cache)
       const settingsData = await BleManager.readSettingsScreenData(
         activeDevice.id,
         (message, attempt) => {
-          setConnectionProgress(`${message}`)
+          // Show more user-friendly messages for settings screen
+          if (message.includes("Reading settings screen data")) {
+            setConnectionProgress("Loading settings...")
+          } else if (message.includes("Almost there")) {
+            setConnectionProgress("Almost ready...")
+          } else if (message.includes("taking longer")) {
+            setConnectionProgress("Still loading settings...")
+          } else {
+            setConnectionProgress(message)
+          }
         }
       )
 
@@ -563,10 +598,7 @@ const SettingsScreen = () => {
         </View>
       )}
 
-      {/* Retry Connection */}
-        {connectionState === "failed" && (
-          <RetryButton onPress={loadSettingsData} />
-        )}      {/* Baudrate Selection Modal */}
+      {/* Baudrate Selection Modal */}
       <AppModal
         visible={showBaudrateModal}
         onRequestClose={() => setShowBaudrateModal(false)}

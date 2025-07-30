@@ -320,9 +320,17 @@ const SensorSetupScreen = () => {
     try {
       setIsLoading(true)
       
-      // Wait for shared connection to be established
+      // Wait for shared connection to be established (don't trigger new connection)
+      let retryCount = 0
+      const maxRetries = 10 // Wait up to 5 seconds (500ms * 10)
+      
+      while (!isConnected && retryCount < maxRetries) {
+        await new Promise(resolve => setTimeout(resolve, 500))
+        retryCount++
+      }
+
       if (!isConnected) {
-        throw new Error("Device not connected through shared connection")
+        throw new Error("Device connection not available. Please ensure device is connected from Device Details screen.")
       }
       
       const fskSettings = await BleManager.readFskSettings(activeDevice.id)
@@ -336,8 +344,28 @@ const SensorSetupScreen = () => {
       setHasLoadedFskData(true)
     } catch (error) {
       console.error("Failed to load FSK settings:", error)
-      // Continue with default FSK settings (disabled)
-      setHasLoadedFskData(true)
+      const errorMessage = error instanceof Error ? error.message : "Unknown error"
+      const isTimeoutError = errorMessage.includes("Device connection not available")
+      
+      if (isTimeoutError) {
+        Alert.alert(
+          "Connection Error", 
+          "Unable to access device connection. Please return to the Device Details screen and ensure the device is connected, then try again.",
+          [
+            {
+              text: "Go Back",
+              onPress: () => navigation.goBack()
+            },
+            {
+              text: "Continue with Defaults",
+              onPress: () => setHasLoadedFskData(true)
+            }
+          ]
+        )
+      } else {
+        // Continue with default FSK settings for other errors
+        setHasLoadedFskData(true)
+      }
     } finally {
       setIsLoading(false)
     }
@@ -411,9 +439,17 @@ const SensorSetupScreen = () => {
         setSensorDataSource("default")
       }
       
-      // Wait for shared connection to be established
+      // Wait for shared connection to be established (don't trigger new connection)
+      let retryCount = 0
+      const maxRetries = 10 // Wait up to 5 seconds (500ms * 10)
+      
+      while (!isConnected && retryCount < maxRetries) {
+        await new Promise(resolve => setTimeout(resolve, 500))
+        retryCount++
+      }
+
       if (!isConnected) {
-        throw new Error("Device not connected through shared connection")
+        throw new Error("Device connection not available. Please ensure device is connected from Device Details screen.")
       }
       
       const details = await BleManager.readDeviceDetails(activeDevice.id)
@@ -474,7 +510,28 @@ const SensorSetupScreen = () => {
       )
     } catch (error) {
       console.error("Failed to load device data:", error)
-      setHasLoadedDeviceData(true)
+      const errorMessage = error instanceof Error ? error.message : "Unknown error"
+      const isTimeoutError = errorMessage.includes("Device connection not available")
+      
+      if (isTimeoutError) {
+        Alert.alert(
+          "Connection Error", 
+          "Unable to access device connection. Please return to the Device Details screen and ensure the device is connected, then try again.",
+          [
+            {
+              text: "Go Back",
+              onPress: () => navigation.goBack()
+            },
+            {
+              text: "Continue without Data",
+              onPress: () => setHasLoadedDeviceData(true)
+            }
+          ]
+        )
+      } else {
+        // For other errors, continue without existing data
+        setHasLoadedDeviceData(true)
+      }
     } finally {
       setIsLoading(false)
     }
@@ -584,9 +641,17 @@ const SensorSetupScreen = () => {
         })),
       })
       
-      // Wait for shared connection to be established
+      // Wait for shared connection to be established (don't trigger new connection)
+      let retryCount = 0
+      const maxRetries = 10 // Wait up to 5 seconds (500ms * 10)
+      
+      while (!isConnected && retryCount < maxRetries) {
+        await new Promise(resolve => setTimeout(resolve, 500))
+        retryCount++
+      }
+
       if (!isConnected) {
-        throw new Error("Device not connected through shared connection")
+        throw new Error("Device connection not available. Please ensure device is connected from Device Details screen.")
       }
       
       // Write VIN, asset ID, and scale type

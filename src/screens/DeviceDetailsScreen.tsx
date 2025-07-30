@@ -34,6 +34,9 @@ import { BleManager } from "../services/BleManager"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useConnection } from "../context/ConnectionContext"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
+import { useDispatch } from "react-redux"
+import { startAutoReconnect, handleUnexpectedDisconnection } from "../store/deviceConnectionSlice"
+import type { AppDispatch } from "../store/store"
 import LoadingScreen from "../components/LoadingScreen"
 import ReconnectionIndicator from "../components/ReconnectionIndicator"
 import LinkedAssetItem from "../components/LinkedAssetItem"
@@ -57,6 +60,7 @@ const DeviceDetailsScreen = () => {
   const navigation = useNavigation<DeviceDetailsNavigationProp>()
   const insets = useSafeAreaInsets()
   const { device: initialDevice } = route.params
+  const dispatch = useDispatch<AppDispatch>()
 
   // Initialize device connection as owner with auto-connect and auto-disconnect
   const {
@@ -133,12 +137,46 @@ const DeviceDetailsScreen = () => {
   useEffect(() => {
     if (connectionState === "connecting" && device?.id) {
       setReconnecting(device.id, "Trying to reconnect...")
+    } else if (connectionState === "reconnecting" && device?.id) {
+      setReconnecting(device.id, "Reconnecting automatically...")
     } else if (connectionState === "connected") {
       clearReconnecting()
     } else if (connectionState === "failed") {
       clearReconnecting()
     }
   }, [connectionState, device?.id, setReconnecting, clearReconnecting])
+
+  // Connection monitoring with automatic reconnection
+  useEffect(() => {
+    let connectionCheckInterval: NodeJS.Timeout | null = null
+
+    if (device?.id && connectionState === "connected") {
+      // Start monitoring connection every 5 seconds
+      connectionCheckInterval = setInterval(async () => {
+        try {
+          const isStillConnected = await BleManager.isDeviceConnected(device.id)
+          
+          if (!isStillConnected && connectionState === "connected") {
+            console.log(`Device ${device.name} disconnected unexpectedly, triggering auto-reconnection`)
+            
+            // Handle unexpected disconnection
+            dispatch(handleUnexpectedDisconnection())
+            
+            // Start auto-reconnection process
+            dispatch(startAutoReconnect())
+          }
+        } catch (error) {
+          console.error("Error checking connection status:", error)
+        }
+      }, 5000) // Check every 5 seconds
+    }
+
+    return () => {
+      if (connectionCheckInterval) {
+        clearInterval(connectionCheckInterval)
+      }
+    }
+  }, [device?.id, connectionState, dispatch])
 
   // Pull-to-refresh handler - uses Redux refresh action
   const onRefresh = async () => {
@@ -283,8 +321,8 @@ const DeviceDetailsScreen = () => {
     }
 
     if (isConnected) {
-      startLinkedAssetsPolling()
-      startWeightPolling()
+      // startLinkedAssetsPolling()
+      // startWeightPolling()
     }
 
     return () => {

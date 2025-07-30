@@ -929,7 +929,7 @@ export class CharacteristicManager {
 
         // Read linked assets information
         try {
-          data.linkedAssets = await this.readLinkedAssets(device)
+          // data.linkedAssets = await this.readLinkedAssets(device)
         } catch (error) {
           console.warn("Failed to read linked assets:", error)
           data.linkedAssets = []

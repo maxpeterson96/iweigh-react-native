@@ -11,6 +11,7 @@ import {
   setOwnership,
   clearConnection,
   clearError,
+  startAutoReconnect,
   ConnectionState,
 } from '../store/deviceConnectionSlice'
 
@@ -36,6 +37,7 @@ export interface UseDeviceConnectionReturn {
   refresh: () => Promise<void>
   disconnect: () => Promise<void>
   clearConnectionError: () => void
+  triggerAutoReconnect: () => Promise<void>
   
   // Status helpers
   isConnected: boolean
@@ -161,6 +163,17 @@ export const useDeviceConnection = (
     dispatch(clearError())
   }, [dispatch])
 
+  const triggerAutoReconnect = useCallback(async () => {
+    if (!isMountedRef.current) return
+
+    try {
+      await dispatch(startAutoReconnect()).unwrap()
+      console.log('Auto-reconnection completed successfully')
+    } catch (error) {
+      console.error("Auto-reconnection error:", error)
+    }
+  }, [dispatch])
+
   // Status helpers
   const isConnected = connectionState === "connected"
   const isConnecting = connectionState === "connecting" || connectionState === "reconnecting"
@@ -183,6 +196,7 @@ export const useDeviceConnection = (
     refresh,
     disconnect,
     clearConnectionError,
+    triggerAutoReconnect,
     
     // Status helpers
     isConnected,

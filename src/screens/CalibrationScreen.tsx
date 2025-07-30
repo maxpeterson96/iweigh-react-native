@@ -24,7 +24,6 @@ import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
 import CalibrationCard from "../components/CalibrationCard"
 import AxleGroupListItem from "../components/AxleGroupListItem"
-import RetryButton from "../components/RetryButton"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useConnection } from "../context/ConnectionContext"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
@@ -144,18 +143,24 @@ const CalibrationScreen = () => {
     if (!activeDevice) return
 
     setIsLoading(true)
-    setConnectionProgress("Checking device connection...")
+    setConnectionProgress("Waiting for device connection...")
     
     try {
-      // Wait for shared connection to be established
-      if (!isConnected) {
-        setConnectionProgress("Device not connected through shared connection")
-        console.log("Device not connected through shared connection, waiting for connection...")
-        // Don't attempt independent connection - rely on shared connection from DeviceDetailsScreen
-        throw new Error("Device not connected through shared connection")
+      // Wait for shared connection to be established (don't trigger new connection)
+      let retryCount = 0
+      const maxRetries = 10 // Wait up to 5 seconds (500ms * 10)
+      
+      while (!isConnected && retryCount < maxRetries) {
+        await new Promise(resolve => setTimeout(resolve, 500))
+        retryCount++
+        setConnectionProgress(`Waiting for connection... (${retryCount}/${maxRetries})`)
       }
 
-      setConnectionProgress("Connected successfully")
+      if (!isConnected) {
+        throw new Error("Device connection not available. Please ensure device is connected from Device Details screen.")
+      }
+
+      setConnectionProgress("Connection ready")
       setConnectionProgress("Loading calibration data...")
 
       const configuredAxleGroups: AxleGroupCalibration[] = []
@@ -288,7 +293,25 @@ const CalibrationScreen = () => {
       console.error("Failed to load axle groups and calibration:", error)
       setConnectionProgress("Connection failed")
       if (isMountedRef.current) {
-        Alert.alert("Loading Error", "Failed to load calibration data. Please try again.")
+        const errorMessage = error instanceof Error ? error.message : "Unknown error"
+        const isTimeoutError = errorMessage.includes("Device connection not available")
+        
+        Alert.alert(
+          "Loading Error", 
+          isTimeoutError 
+            ? "Unable to access device connection. Please return to the Device Details screen and ensure the device is connected, then try again."
+            : "Failed to load calibration data. Please ensure the device is connected and try again.",
+          [
+            {
+              text: "Go Back",
+              onPress: () => navigation.goBack()
+            },
+            {
+              text: "Retry",
+              onPress: () => loadAxleGroupsAndCalibration()
+            }
+          ]
+        )
       }
     } finally {
       setIsLoading(false)
@@ -450,18 +473,7 @@ const CalibrationScreen = () => {
     setShowGroupDropdown(false)
   }
 
-  // Retry connection to device using shared connection
-  const handleRetryConnection = async () => {
-    try {
-      // Use the shared connection's refresh method instead of independent connection
-      await refresh()
-      // Load calibration data after successful refresh
-      await loadAxleGroupsAndCalibration()
-    } catch (error) {
-      console.error("Failed to retry connection:", error)
-      Alert.alert("Connection Error", "Failed to reconnect to device. Please try again.")
-    }
-  }
+
 
   // Show loading screen while fetching data
   if (isLoading || isInitialLoading) {
@@ -732,10 +744,6 @@ const CalibrationScreen = () => {
           </View>
         )}
 
-        {/* Show retry button if connection failed */}
-        {connectionState === "failed" && (
-          <RetryButton onPress={handleRetryConnection} />
-        )}
       </ScrollView>
 
       {/* Calibration modal for entering weight */}

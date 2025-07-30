@@ -18,7 +18,6 @@ import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
 import InfoRow from "../components/InfoRow"
 import SensorCard from "../components/SensorCard"
-import RetryButton from "../components/RetryButton"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useConnection } from "../context/ConnectionContext"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
@@ -120,18 +119,27 @@ const SystemInfoScreen = () => {
   // Load system information from shared device connection
   const loadSystemInfoData = async () => {
     setConnectionState("connecting")
-    setConnectionProgress("Checking device connection...")
+    setConnectionProgress("Waiting for device connection...")
 
     try {
-      // Wait for shared connection to be established
+      // Wait for shared connection to be established (don't trigger new connection)
+      let retryCount = 0
+      const maxRetries = 10 // Wait up to 5 seconds (500ms * 10)
+      
+      while (!isConnected && retryCount < maxRetries) {
+        await new Promise(resolve => setTimeout(resolve, 500))
+        retryCount++
+        setConnectionProgress(`Waiting for connection... (${retryCount}/${maxRetries})`)
+      }
+
       if (!isConnected) {
         setConnectionState("failed")
-        setConnectionProgress("Device not connected through shared connection")
-        throw new Error("Device not connected through shared connection")
+        setConnectionProgress("Connection failed")
+        throw new Error("Device connection not available. Please ensure device is connected from Device Details screen.")
       }
 
       setConnectionState("connected")
-      setConnectionProgress("Connected successfully")
+      setConnectionProgress("Connection ready")
 
       await loadSystemInformation()
     } catch (error) {
@@ -139,7 +147,25 @@ const SystemInfoScreen = () => {
       setConnectionState("failed")
       setConnectionProgress("Connection failed")
       if (isMountedRef.current) {
-        Alert.alert("Connection Error", "Failed to connect to device. Please try again.")
+        const errorMessage = error instanceof Error ? error.message : "Unknown error"
+        const isTimeoutError = errorMessage.includes("Device connection not available")
+        
+        Alert.alert(
+          "Connection Error", 
+          isTimeoutError 
+            ? "Unable to access device connection. Please return to the Device Details screen and ensure the device is connected, then try again."
+            : "Failed to access device connection. Please ensure the device is connected and try again.",
+          [
+            {
+              text: "Go Back",
+              onPress: () => navigation.goBack()
+            },
+            {
+              text: "Retry",
+              onPress: () => loadSystemInfoData()
+            }
+          ]
+        )
       }
     } finally {
       setIsLoading(false)
@@ -513,9 +539,6 @@ const SystemInfoScreen = () => {
           </>
         )}
 
-        {connectionState === "failed" && (
-          <RetryButton onPress={loadSystemInfoData} />
-        )}
       </ScrollView>
     </View>
   )
