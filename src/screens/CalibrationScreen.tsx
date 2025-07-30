@@ -355,34 +355,7 @@ const CalibrationScreen = () => {
             },
             {
               text: "Retry",
-              onPress: () => {
-                // Restart the connection waiting process, like other screens do
-                setLocalConnectionState("connecting")
-                setConnectionProgress("Waiting for device connection...")
-                
-                // Use the same connection check logic as in useEffect
-                const retryConnection = async () => {
-                  let retryCount = 0
-                  const maxRetries = 10
-                  
-                  while (!isConnected && retryCount < maxRetries && isMountedRef.current) {
-                    await new Promise(resolve => setTimeout(resolve, 500))
-                    retryCount++
-                    if (isMountedRef.current) {
-                      setConnectionProgress(`Waiting for connection... (${retryCount}/${maxRetries})`)
-                    }
-                  }
-
-                  if (isConnected && isMountedRef.current) {
-                    loadAxleGroupsAndCalibration()
-                  } else if (isMountedRef.current) {
-                    setLocalConnectionState("failed")
-                    setConnectionProgress("Connection failed")
-                  }
-                }
-                
-                retryConnection()
-              }
+              onPress: () => loadAxleGroupsAndCalibration()
             }
           ]
         )
