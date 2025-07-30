@@ -837,7 +837,7 @@ export class CharacteristicManager {
 
         // Read linked assets information
         try {
-          data.linkedAssets = await this.readLinkedAssets(device)
+          // data.linkedAssets = await this.readLinkedAssets(device)
         } catch (error) {
           console.warn("Failed to read linked assets:", error)
           data.linkedAssets = []
@@ -1361,5 +1361,52 @@ export class CharacteristicManager {
       onProgress,
       deviceId,
     )
+  }
+
+  /**
+   * Read only GVW and GCW for high-frequency polling
+   * This is optimized for fast polling every 50ms
+   */
+  async readWeightDataOnly(deviceId: string): Promise<{ gvw: number; gcw?: number }> {
+    const connectedDevices = await this.connectionManager
+      .getBleManager()
+      .connectedDevices([BleConstants.IWEIGH_SERVICE_UUID])
+    const device = connectedDevices.find((d) => d.id === deviceId)
+    if (!device) {
+      throw new Error("Device not found or not connected")
+    }
+
+    const weightData = {
+      gvw: 0,
+      gcw: undefined as number | undefined,
+    }
+
+    try {
+      // Read GVW (primary weight display)
+      const gvwChar = await device.readCharacteristicForService(
+        BleConstants.IWEIGH_SERVICE_UUID,
+        BleConstants.GROSS_VEHICLE_WEIGHT_UUID,
+      )
+      if (gvwChar.value) {
+        weightData.gvw = this.decode3ByteWeight(gvwChar.value)
+      }
+    } catch (error) {
+      console.warn("Failed to read GVW during weight polling:", error)
+    }
+
+    try {
+      // Read GCW (combined weight display)  
+      const gcwChar = await device.readCharacteristicForService(
+        BleConstants.IWEIGH_SERVICE_UUID,
+        BleConstants.GROSS_COMBINED_WEIGHT_UUID,
+      )
+      if (gcwChar.value) {
+        weightData.gcw = this.decode3ByteWeight(gcwChar.value)
+      }
+    } catch (error) {
+      console.warn("Failed to read GCW during weight polling:", error)
+    }
+
+    return weightData
   }
 }

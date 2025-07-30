@@ -89,7 +89,13 @@ const DeviceDetailsScreen = () => {
   const pollingIntervalRef = useRef<NodeJS.Timeout | null>(null)
   const isMountedRef = useRef(true)
 
-  const POLLING_INTERVAL = 5000 // 5 seconds
+  // State for high-frequency weight polling
+  const [currentWeights, setCurrentWeights] = useState<{ gvw: number; gcw?: number } | null>(null)
+  const [isPollingWeights, setIsPollingWeights] = useState(false)
+  const weightPollingIntervalRef = useRef<NodeJS.Timeout | null>(null)
+
+  const POLLING_INTERVAL = 50 // 50ms for linked assets
+  const WEIGHT_POLLING_INTERVAL = 50 // 50ms for GVW/GCW
 
   // Permission state using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
@@ -149,6 +155,9 @@ const DeviceDetailsScreen = () => {
           } catch (error) {
             console.warn("Failed to refresh linked assets during pull-to-refresh:", error)
           }
+
+          // Reset current weights to force fresh polling data
+          setCurrentWeights(null)
         }
       } else {
         // Try to reconnect if not connected
@@ -170,7 +179,7 @@ const DeviceDetailsScreen = () => {
     }
   }, [deviceDetails?.linkedAssets])
 
-  // Polling logic for linked assets
+  // Polling logic for linked assets and weight data
   useEffect(() => {
     isMountedRef.current = true
 
@@ -232,15 +241,58 @@ const DeviceDetailsScreen = () => {
       }, POLLING_INTERVAL)
     }
 
+    const startWeightPolling = async () => {
+      if (!isConnected || !device?.id) {
+        return
+      }
+
+      console.log("WEIGHT_POLLING", "Starting high-frequency weight polling", {
+        deviceId: device.id,
+        deviceName: device.name,
+        pollingInterval: WEIGHT_POLLING_INTERVAL,
+      })
+
+      setIsPollingWeights(true)
+
+      weightPollingIntervalRef.current = setInterval(async () => {
+        if (!isMountedRef.current || !isConnected) {
+          return
+        }
+
+        try {
+          // Read only GVW and GCW data (optimized for high frequency)
+          const weightData = await BleManager.readWeightDataOnly(device.id)
+
+          if (!isMountedRef.current) return
+
+          setCurrentWeights(weightData)
+        } catch (error) {
+          console.warn("WEIGHT_POLLING", "Weight polling failed", {
+            deviceId: device.id,
+            error: error instanceof Error ? error.message : String(error),
+          })
+          
+          // Stop weight polling on persistent errors
+          if (weightPollingIntervalRef.current) {
+            clearInterval(weightPollingIntervalRef.current)
+            weightPollingIntervalRef.current = null
+            setIsPollingWeights(false)
+          }
+        }
+      }, WEIGHT_POLLING_INTERVAL)
+    }
+
     if (isConnected) {
-      startLinkedAssetsPolling()
+      // startLinkedAssetsPolling()
+      startWeightPolling()
     }
 
     return () => {
       isMountedRef.current = false
       setIsPollingLinkedAssets(false)
+      setIsPollingWeights(false)
 
-      console.log("LINKED_ASSETS_POLLING", "Cleanup - stopping polling", {
+      console.log("POLLING_CLEANUP", "Cleanup - stopping polling", {
         deviceId: device?.id,
         deviceName: device?.name,
       })
@@ -248,6 +300,11 @@ const DeviceDetailsScreen = () => {
       if (pollingIntervalRef.current) {
         clearInterval(pollingIntervalRef.current)
         pollingIntervalRef.current = null
+      }
+
+      if (weightPollingIntervalRef.current) {
+        clearInterval(weightPollingIntervalRef.current)
+        weightPollingIntervalRef.current = null
       }
     }
   }, [isConnected, device?.id, device?.name])
@@ -275,8 +332,11 @@ const DeviceDetailsScreen = () => {
   // Prefer connected data, fallback to initial device
   const displayDevice = device || initialDevice
   const displayName = displayDevice.name || "Unknown"
-  const displayGvw = deviceDetails?.gvw ?? displayDevice.gvw
-  const displayGcw = deviceDetails?.gcw ?? displayDevice.gcw
+  
+  // Use polled weight data if available, otherwise fall back to deviceDetails or initial device
+  const displayGvw = currentWeights?.gvw ?? deviceDetails?.gvw ?? displayDevice.gvw
+  const displayGcw = currentWeights?.gcw ?? deviceDetails?.gcw ?? displayDevice.gcw
+  
   const displayAxleGroups = deviceDetails?.axleGroups?.length ? deviceDetails.axleGroups : displayDevice.axleGroups
 
   // Utility: color for weight value
@@ -468,11 +528,17 @@ const DeviceDetailsScreen = () => {
                   {isOnline && displayGvw !== undefined && (
                     <Text style={styles.gvwLabel}>
                       GVW: <Text style={styles.gvwValue}>{displayGvw.toLocaleString()} kg</Text>
+                      {isPollingWeights && (
+                        <Text style={{ fontSize: 10, color: "#41851d", marginLeft: 4 }}>●</Text>
+                      )}
                     </Text>
                   )}
                   {isOnline && displayGcw !== undefined && displayGcw !== null && (
                     <Text style={styles.gvwLabel}>
                       GCW: <Text style={styles.gvwValue}>{displayGcw.toLocaleString()} kg</Text>
+                      {isPollingWeights && (
+                        <Text style={{ fontSize: 10, color: "#41851d", marginLeft: 4 }}>●</Text>
+                      )}
                     </Text>
                   )}
                 </>

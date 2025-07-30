@@ -336,6 +336,10 @@ class BleManagerService {
     return this.characteristicManager.readLinkedAssetsOnly(deviceId, onProgress)
   }
 
+  async readWeightDataOnly(deviceId: string): Promise<{ gvw: number; gcw?: number }> {
+    return this.characteristicManager.readWeightDataOnly(deviceId)
+  }
+
   decodeBase64ToBytes(base64: string): number[] {
     return this.characteristicManager.decodeBase64ToBytes(base64)
   }
