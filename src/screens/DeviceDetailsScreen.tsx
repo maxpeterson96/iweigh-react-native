@@ -283,8 +283,8 @@ const DeviceDetailsScreen = () => {
     }
 
     if (isConnected) {
-      // startLinkedAssetsPolling()
-      startWeightPolling()
+      startLinkedAssetsPolling()
+      // startWeightPolling()
     }
 
     return () => {

@@ -929,7 +929,7 @@ export class CharacteristicManager {
 
         // Read linked assets information
         try {
-          // data.linkedAssets = await this.readLinkedAssets(device)
+          data.linkedAssets = await this.readLinkedAssets(device)
         } catch (error) {
           console.warn("Failed to read linked assets:", error)
           data.linkedAssets = []
@@ -1299,12 +1299,10 @@ export class CharacteristicManager {
         return linkedAssets // Return empty array if no vehicle count
       }
 
-      // Read information for each vehicle (0-based indexing as per BLE specification)
-      for (let vehicleIndex = 0; vehicleIndex < vehicleCount; vehicleIndex++) {
-        console.log(`CharacteristicManager: Reading data for vehicle ${vehicleIndex + 1}/${vehicleCount} (0-based index: ${vehicleIndex})`)
+      for (let vehicleIndex = 1; vehicleIndex <= vehicleCount; vehicleIndex++) {
+        console.log(`CharacteristicManager: Reading data for vehicle ${vehicleIndex + 1}/${vehicleCount} ( index: ${vehicleIndex})`)
         try {
-          // Set the vehicle number to read (0-based indexing as per BLE spec)
-          console.log(`CharacteristicManager: Setting vehicle number to ${vehicleIndex} (0-based)`)
+          console.log(`CharacteristicManager: Setting vehicle number to ${vehicleIndex} ()`)
           const vehicleSelectBytes = [vehicleIndex]
           console.log(`CharacteristicManager: Vehicle select raw bytes:`, vehicleSelectBytes)
           const vehicleSelectBase64 = btoa(String.fromCharCode(vehicleIndex))
@@ -1315,12 +1313,12 @@ export class CharacteristicManager {
             BleConstants.INTEGRATOR_VEHICLE_NUMBER_UUID,
             vehicleSelectBase64
           )
-          console.log(`CharacteristicManager: Successfully wrote vehicle number ${vehicleIndex} to device (0-based)`)
+          console.log(`CharacteristicManager: Successfully wrote vehicle number ${vehicleIndex} to device ()`)
 
           // Read VIN
           let vin: string | undefined
           try {
-            console.log(`CharacteristicManager: Reading VIN for vehicle ${vehicleIndex + 1} (0-based index: ${vehicleIndex}) from UUID: ${BleConstants.INTEGRATOR_VIN_UUID}`)
+            console.log(`CharacteristicManager: Reading VIN for vehicle ${vehicleIndex + 1} ( index: ${vehicleIndex}) from UUID: ${BleConstants.INTEGRATOR_VIN_UUID}`)
             const vinChar = await device.readCharacteristicForService(
               BleConstants.INTEGRATOR_SERVICE_UUID,
               BleConstants.INTEGRATOR_VIN_UUID,
@@ -1346,7 +1344,7 @@ export class CharacteristicManager {
           // Read GVW
           let gvw = 0
           try {
-            console.log(`CharacteristicManager: Reading GVW for vehicle ${vehicleIndex + 1} (0-based index: ${vehicleIndex}) from UUID: ${BleConstants.INTEGRATOR_GROSS_VEHICLE_WEIGHT_UUID}`)
+            console.log(`CharacteristicManager: Reading GVW for vehicle ${vehicleIndex + 1} ( index: ${vehicleIndex}) from UUID: ${BleConstants.INTEGRATOR_GROSS_VEHICLE_WEIGHT_UUID}`)
             const gvwChar = await device.readCharacteristicForService(
               BleConstants.INTEGRATOR_SERVICE_UUID,
               BleConstants.INTEGRATOR_GROSS_VEHICLE_WEIGHT_UUID,
@@ -1372,7 +1370,7 @@ export class CharacteristicManager {
           // Read axle group count
           let axleGroupCount = 0
           try {
-            console.log(`CharacteristicManager: Reading axle group count for vehicle ${vehicleIndex + 1} (0-based index: ${vehicleIndex}) from UUID: ${BleConstants.INTEGRATOR_AXLE_GROUP_COUNT_UUID}`)
+            console.log(`CharacteristicManager: Reading axle group count for vehicle ${vehicleIndex + 1} ( index: ${vehicleIndex}) from UUID: ${BleConstants.INTEGRATOR_AXLE_GROUP_COUNT_UUID}`)
             const axleGroupCountChar = await device.readCharacteristicForService(
               BleConstants.INTEGRATOR_SERVICE_UUID,
               BleConstants.INTEGRATOR_AXLE_GROUP_COUNT_UUID,
@@ -1395,14 +1393,12 @@ export class CharacteristicManager {
             console.warn(`Failed to read axle group count for vehicle ${vehicleIndex + 1}:`, error)
           }
 
-          // Read axle groups for this vehicle (0-based indexing for axle group selection as per BLE spec)
           const axleGroups: import("../../types/Device").AxleGroup[] = []
           console.log(`CharacteristicManager: Reading ${axleGroupCount} axle groups for vehicle ${vehicleIndex + 1}`)
           for (let ag = 0; ag < axleGroupCount; ag++) {
-            console.log(`CharacteristicManager: Reading axle group ${ag + 1}/${axleGroupCount} for vehicle ${vehicleIndex + 1} (0-based index: ${ag})`)
+            console.log(`CharacteristicManager: Reading axle group ${ag + 1}/${axleGroupCount} for vehicle ${vehicleIndex + 1} ( index: ${ag})`)
             try {
-              // Set the axle group number to read (0-based indexing as per BLE spec)
-              console.log(`CharacteristicManager: Setting axle group number to ${ag} (0-based)`)
+              console.log(`CharacteristicManager: Setting axle group number to ${ag} ()`)
               const axleSelectBytes = [ag]
               console.log(`CharacteristicManager: Axle group select raw bytes:`, axleSelectBytes)
               const axleSelectBase64 = btoa(String.fromCharCode(ag))
@@ -1413,12 +1409,12 @@ export class CharacteristicManager {
                 BleConstants.INTEGRATOR_AXLE_GROUP_NUMBER_UUID,
                 axleSelectBase64
               )
-              console.log(`CharacteristicManager: Successfully wrote axle group number ${ag} to device (0-based)`)
+              console.log(`CharacteristicManager: Successfully wrote axle group number ${ag} to device ()`)
 
               // Read axle group name
               let name = `Axle ${ag + 1}`
               try {
-                console.log(`CharacteristicManager: Reading axle group name for vehicle ${vehicleIndex + 1}, axle ${ag + 1} (0-based index: ${ag})`)
+                console.log(`CharacteristicManager: Reading axle group name for vehicle ${vehicleIndex + 1}, axle ${ag + 1} ( index: ${ag})`)
                 const nameChar = await device.readCharacteristicForService(
                   BleConstants.INTEGRATOR_SERVICE_UUID,
                   BleConstants.INTEGRATOR_AXLE_GROUP_NAME_UUID,
@@ -1440,7 +1436,7 @@ export class CharacteristicManager {
               // Read axle group weight
               let weight = 0
               try {
-                console.log(`CharacteristicManager: Reading weight for vehicle ${vehicleIndex + 1}, axle ${ag + 1} (0-based index: ${ag}) from UUID: ${BleConstants.INTEGRATOR_CURRENT_WEIGHT_UUID}`)
+                console.log(`CharacteristicManager: Reading weight for vehicle ${vehicleIndex + 1}, axle ${ag + 1} ( index: ${ag}) from UUID: ${BleConstants.INTEGRATOR_CURRENT_WEIGHT_UUID}`)
                 const weightChar = await device.readCharacteristicForService(
                   BleConstants.INTEGRATOR_SERVICE_UUID,
                   BleConstants.INTEGRATOR_CURRENT_WEIGHT_UUID,
