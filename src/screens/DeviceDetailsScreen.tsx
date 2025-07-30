@@ -284,7 +284,7 @@ const DeviceDetailsScreen = () => {
 
     if (isConnected) {
       startLinkedAssetsPolling()
-      // startWeightPolling()
+      startWeightPolling()
     }
 
     return () => {
@@ -643,11 +643,6 @@ const DeviceDetailsScreen = () => {
             <View style={styles.axleWeightsHeader}>
               <Text style={styles.axleWeightsTitle}>
                 Linked Assets
-                {isPollingLinkedAssets && (
-                  <Text style={{ fontSize: 12, color: "#6A7283", marginLeft: 8 }}>
-                    • Updating...
-                  </Text>
-                )}
               </Text>
             </View>
             <View style={styles.linkedAssetsContainer}>

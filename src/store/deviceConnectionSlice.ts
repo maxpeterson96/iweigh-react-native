@@ -62,7 +62,7 @@ export const connectAndReadDevice = createAsyncThunk(
       }
 
       dispatch(setConnectionMessage("Connected successfully"))
-      dispatch(setConnectionMessage("Reading device information from GATT..."))
+      dispatch(setConnectionMessage("Reading device information"))
 
       // Read device data from GATT characteristics
       const gattData = await BleManager.readDeviceDetailsScreenData(device.id)
