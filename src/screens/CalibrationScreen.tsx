@@ -72,6 +72,7 @@ const CalibrationScreen = () => {
   const [selectedAxleGroup, setSelectedAxleGroup] = useState<AxleGroupCalibration | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [connectionProgress, setConnectionProgress] = useState<string>("")
+  const [localConnectionState, setLocalConnectionState] = useState<ConnectionState>("disconnected")
   const [activeCalibrationType, setActiveCalibrationType] = useState<CalibrationType>(null)
   const [calibratingGroupNumber, setCalibratingGroupNumber] = useState<number | null>(null)
   const [calibrationWeight, setCalibrationWeight] = useState("")
@@ -96,10 +97,62 @@ const CalibrationScreen = () => {
   useEffect(() => {
     // Load axle group and calibration data when device is available and connected
     if (activeDevice && isConnected) {
+      setLocalConnectionState("connected")
       loadAxleGroupsAndCalibration()
-    } else if (activeDevice && !isConnected && !isConnecting) {
-      // If device is available but not connected and not currently connecting, show loading
+    } else if (activeDevice && !isConnected) {
+      // If device is available but not connected (including reconnecting state), trigger loading
+      // This will show the proper "waiting for connection" message instead of Redux messages
+      console.log(`CalibrationScreen: Device not connected (state: ${connectionState}), starting connection wait for ${activeDevice.name}`)
+      setLocalConnectionState("connecting")
       setIsLoading(true)
+      setConnectionProgress("Waiting for device connection...")
+      
+      // Automatically attempt to reload when connection becomes available
+      const checkConnection = async () => {
+        let retryCount = 0
+        const maxRetries = 10 // Wait up to 5 seconds (500ms * 10)
+        
+        console.log(`CalibrationScreen: Starting connection check for ${activeDevice.name}`)
+        
+        while (!isConnected && retryCount < maxRetries && isMountedRef.current) {
+          await new Promise(resolve => setTimeout(resolve, 500))
+          retryCount++
+          if (isMountedRef.current) {
+            const progressMsg = `Waiting for connection... (${retryCount}/${maxRetries})`
+            console.log(`CalibrationScreen: ${progressMsg}`)
+            setConnectionProgress(progressMsg)
+          }
+        }
+
+        if (!isConnected && isMountedRef.current) {
+          // Connection timeout - show alert like other screens
+          console.log(`CalibrationScreen: Connection timeout after ${maxRetries} attempts`)
+          setLocalConnectionState("failed")
+          setConnectionProgress("Connection failed")
+          setIsLoading(false) // Stop loading to show main screen behind alert
+          Alert.alert(
+            "Connection Error", 
+            "Unable to access device connection. Please return to the Device Details screen and ensure the device is connected, then try again.",
+            [
+              {
+                text: "Go Back",
+                onPress: () => navigation.goBack()
+              },
+              {
+                text: "Retry",
+                onPress: () => {
+                  // Restart the connection waiting process, don't call loadAxleGroupsAndCalibration directly
+                  setLocalConnectionState("connecting")
+                  setConnectionProgress("Waiting for device connection...")
+                  checkConnection()
+                }
+              }
+            ]
+          )
+        }
+      }
+      
+      checkConnection()
     }
 
     // Clean up BLE operations on unmount
@@ -110,7 +163,7 @@ const CalibrationScreen = () => {
         BleManager.cancelDeviceOperations(activeDevice.id)
       }
     }
-  }, [activeDevice, isConnected, isConnecting])
+  }, [activeDevice, isConnected, connectionState])
 
   useEffect(() => {
     // Check permissions and redirect if no read access
@@ -142,24 +195,17 @@ const CalibrationScreen = () => {
   const loadAxleGroupsAndCalibration = async () => {
     if (!activeDevice) return
 
+    setLocalConnectionState("connecting")
     setIsLoading(true)
-    setConnectionProgress("Waiting for device connection...")
+    setConnectionProgress("Loading calibration data...")
     
     try {
-      // Wait for shared connection to be established (don't trigger new connection)
-      let retryCount = 0
-      const maxRetries = 10 // Wait up to 5 seconds (500ms * 10)
-      
-      while (!isConnected && retryCount < maxRetries) {
-        await new Promise(resolve => setTimeout(resolve, 500))
-        retryCount++
-        setConnectionProgress(`Waiting for connection... (${retryCount}/${maxRetries})`)
-      }
-
+      // Check if we have a shared connection available
       if (!isConnected) {
         throw new Error("Device connection not available. Please ensure device is connected from Device Details screen.")
       }
 
+      setLocalConnectionState("connected")
       setConnectionProgress("Connection ready")
       setConnectionProgress("Loading calibration data...")
 
@@ -291,13 +337,14 @@ const CalibrationScreen = () => {
       console.log(`Loaded ${configuredAxleGroups.length} configured axle groups for calibration`)
     } catch (error) {
       console.error("Failed to load axle groups and calibration:", error)
+      setLocalConnectionState("failed")
       setConnectionProgress("Connection failed")
       if (isMountedRef.current) {
         const errorMessage = error instanceof Error ? error.message : "Unknown error"
         const isTimeoutError = errorMessage.includes("Device connection not available")
         
         Alert.alert(
-          "Loading Error", 
+          "Connection Error", 
           isTimeoutError 
             ? "Unable to access device connection. Please return to the Device Details screen and ensure the device is connected, then try again."
             : "Failed to load calibration data. Please ensure the device is connected and try again.",
@@ -308,7 +355,34 @@ const CalibrationScreen = () => {
             },
             {
               text: "Retry",
-              onPress: () => loadAxleGroupsAndCalibration()
+              onPress: () => {
+                // Restart the connection waiting process, like other screens do
+                setLocalConnectionState("connecting")
+                setConnectionProgress("Waiting for device connection...")
+                
+                // Use the same connection check logic as in useEffect
+                const retryConnection = async () => {
+                  let retryCount = 0
+                  const maxRetries = 10
+                  
+                  while (!isConnected && retryCount < maxRetries && isMountedRef.current) {
+                    await new Promise(resolve => setTimeout(resolve, 500))
+                    retryCount++
+                    if (isMountedRef.current) {
+                      setConnectionProgress(`Waiting for connection... (${retryCount}/${maxRetries})`)
+                    }
+                  }
+
+                  if (isConnected && isMountedRef.current) {
+                    loadAxleGroupsAndCalibration()
+                  } else if (isMountedRef.current) {
+                    setLocalConnectionState("failed")
+                    setConnectionProgress("Connection failed")
+                  }
+                }
+                
+                retryConnection()
+              }
             }
           ]
         )
@@ -480,7 +554,7 @@ const CalibrationScreen = () => {
     return (
       <LoadingScreen
         loadingText="Loading calibration data..."
-        subtext={connectionProgress || connectionMessage || "Connecting to device..."}
+        subtext={connectionProgress || "Connecting to device..."}
         containerStyle={styles.loadingContainer}
         textStyle={styles.loadingText}
         subtextStyle={styles.loadingSubtext}
@@ -512,10 +586,10 @@ const CalibrationScreen = () => {
       >
         {/* Connection status card for device */}
         <StatusCard
-          connectionState={mapConnectionState(connectionState)}
+          connectionState={localConnectionState}
           deviceName={activeDevice?.name || "Unknown Device"}
           deviceSerial={activeDevice?.serialNumber || "Unknown"}
-          connectionProgress={connectionMessage || "Ready"}
+          connectionProgress={connectionProgress || "Ready"}
           styles={styles}
         />
 
