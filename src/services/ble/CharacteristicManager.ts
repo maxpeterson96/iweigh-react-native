@@ -1119,10 +1119,14 @@ export class CharacteristicManager {
    * Read linked assets information from the integrator service
    */
   private async readLinkedAssets(device: Device): Promise<import("../../types/Device").LinkedAsset[]> {
+    console.log("CharacteristicManager: Starting to read linked assets")
+    console.log(`CharacteristicManager: Using integrator service UUID: ${BleConstants.INTEGRATOR_SERVICE_UUID}`)
+    console.log(`CharacteristicManager: Device services available:`, await device.services())
     const linkedAssets: import("../../types/Device").LinkedAsset[] = []
 
     try {
       // First, read the vehicle count to know how many vehicles to check
+      console.log("CharacteristicManager: Reading vehicle count from integrator service")
       const vehicleCountChar = await device.readCharacteristicForService(
         BleConstants.INTEGRATOR_SERVICE_UUID,
         BleConstants.INTEGRATOR_VEHICLE_COUNT_UUID,
@@ -1131,129 +1135,205 @@ export class CharacteristicManager {
       let vehicleCount = 0
       if (vehicleCountChar.value) {
         vehicleCount = this.decodeBase64ToUint8(vehicleCountChar.value)
+        console.log(`CharacteristicManager: Found ${vehicleCount} vehicles in integrator service`)
+      } else {
+        console.log("CharacteristicManager: Vehicle count characteristic returned null value")
+        return linkedAssets // Return empty array if no vehicle count
       }
 
-      // Read information for each vehicle
-      for (let vehicleIndex = 1; vehicleIndex <= vehicleCount; vehicleIndex++) {
+      // Read information for each vehicle (0-based indexing as per BLE specification)
+      for (let vehicleIndex = 0; vehicleIndex < vehicleCount; vehicleIndex++) {
+        console.log(`CharacteristicManager: Reading data for vehicle ${vehicleIndex + 1}/${vehicleCount} (0-based index: ${vehicleIndex})`)
         try {
-          // Set the vehicle number to read
+          // Set the vehicle number to read (0-based indexing as per BLE spec)
+          console.log(`CharacteristicManager: Setting vehicle number to ${vehicleIndex} (0-based)`)
+          const vehicleSelectBytes = [vehicleIndex]
+          console.log(`CharacteristicManager: Vehicle select raw bytes:`, vehicleSelectBytes)
+          const vehicleSelectBase64 = btoa(String.fromCharCode(vehicleIndex))
+          console.log(`CharacteristicManager: Vehicle select base64: "${vehicleSelectBase64}"`)
+          
           await device.writeCharacteristicWithResponseForService(
             BleConstants.INTEGRATOR_SERVICE_UUID,
             BleConstants.INTEGRATOR_VEHICLE_NUMBER_UUID,
-            btoa(String.fromCharCode(vehicleIndex))
+            vehicleSelectBase64
           )
+          console.log(`CharacteristicManager: Successfully wrote vehicle number ${vehicleIndex} to device (0-based)`)
 
           // Read VIN
           let vin: string | undefined
           try {
+            console.log(`CharacteristicManager: Reading VIN for vehicle ${vehicleIndex + 1} (0-based index: ${vehicleIndex}) from UUID: ${BleConstants.INTEGRATOR_VIN_UUID}`)
             const vinChar = await device.readCharacteristicForService(
               BleConstants.INTEGRATOR_SERVICE_UUID,
               BleConstants.INTEGRATOR_VIN_UUID,
             )
+            console.log(`CharacteristicManager: VIN characteristic read result for vehicle ${vehicleIndex + 1}:`, {
+              hasValue: !!vinChar.value,
+              rawValue: vinChar.value,
+              base64Length: vinChar.value?.length || 0
+            })
             if (vinChar.value) {
+              const bytes = this.decodeBase64ToBytes(vinChar.value)
+              console.log(`CharacteristicManager: VIN raw bytes for vehicle ${vehicleIndex + 1}:`, bytes)
+              
               vin = this.decodeBase64ToString(vinChar.value).trim()
+              console.log(`CharacteristicManager: Vehicle ${vehicleIndex + 1} VIN decoded: "${vin}" (length: ${vin.length})`)
+            } else {
+              console.log(`CharacteristicManager: Vehicle ${vehicleIndex + 1} VIN characteristic returned null`)
             }
           } catch (error) {
-            console.warn(`Failed to read VIN for vehicle ${vehicleIndex}:`, error)
+            console.warn(`Failed to read VIN for vehicle ${vehicleIndex + 1}:`, error)
           }
 
           // Read GVW
           let gvw = 0
           try {
+            console.log(`CharacteristicManager: Reading GVW for vehicle ${vehicleIndex + 1} (0-based index: ${vehicleIndex}) from UUID: ${BleConstants.INTEGRATOR_GROSS_VEHICLE_WEIGHT_UUID}`)
             const gvwChar = await device.readCharacteristicForService(
               BleConstants.INTEGRATOR_SERVICE_UUID,
               BleConstants.INTEGRATOR_GROSS_VEHICLE_WEIGHT_UUID,
             )
+            console.log(`CharacteristicManager: GVW characteristic read result for vehicle ${vehicleIndex + 1}:`, {
+              hasValue: !!gvwChar.value,
+              rawValue: gvwChar.value,
+              base64Length: gvwChar.value?.length || 0
+            })
             if (gvwChar.value) {
+              const bytes = this.decodeBase64ToBytes(gvwChar.value)
+              console.log(`CharacteristicManager: GVW raw bytes for vehicle ${vehicleIndex + 1}:`, bytes)
+              
               gvw = this.decode3ByteWeight(gvwChar.value)
+              console.log(`CharacteristicManager: Vehicle ${vehicleIndex + 1} GVW decoded: ${gvw}`)
+            } else {
+              console.log(`CharacteristicManager: Vehicle ${vehicleIndex + 1} GVW characteristic returned null`)
             }
           } catch (error) {
-            console.warn(`Failed to read GVW for vehicle ${vehicleIndex}:`, error)
+            console.warn(`Failed to read GVW for vehicle ${vehicleIndex + 1}:`, error)
           }
 
           // Read axle group count
           let axleGroupCount = 0
           try {
+            console.log(`CharacteristicManager: Reading axle group count for vehicle ${vehicleIndex + 1} (0-based index: ${vehicleIndex}) from UUID: ${BleConstants.INTEGRATOR_AXLE_GROUP_COUNT_UUID}`)
             const axleGroupCountChar = await device.readCharacteristicForService(
               BleConstants.INTEGRATOR_SERVICE_UUID,
               BleConstants.INTEGRATOR_AXLE_GROUP_COUNT_UUID,
             )
+            console.log(`CharacteristicManager: Axle group count characteristic read result for vehicle ${vehicleIndex + 1}:`, {
+              hasValue: !!axleGroupCountChar.value,
+              rawValue: axleGroupCountChar.value,
+              base64Length: axleGroupCountChar.value?.length || 0
+            })
             if (axleGroupCountChar.value) {
+              const bytes = this.decodeBase64ToBytes(axleGroupCountChar.value)
+              console.log(`CharacteristicManager: Axle group count raw bytes for vehicle ${vehicleIndex + 1}:`, bytes)
+              
               axleGroupCount = this.decodeBase64ToUint8(axleGroupCountChar.value)
+              console.log(`CharacteristicManager: Vehicle ${vehicleIndex + 1} has ${axleGroupCount} axle groups`)
+            } else {
+              console.log(`CharacteristicManager: Vehicle ${vehicleIndex + 1} axle group count characteristic returned null`)
             }
           } catch (error) {
-            console.warn(`Failed to read axle group count for vehicle ${vehicleIndex}:`, error)
+            console.warn(`Failed to read axle group count for vehicle ${vehicleIndex + 1}:`, error)
           }
 
-          // Read axle groups for this vehicle
+          // Read axle groups for this vehicle (0-based indexing for axle group selection as per BLE spec)
           const axleGroups: import("../../types/Device").AxleGroup[] = []
-          for (let axleGroupIndex = 1; axleGroupIndex <= axleGroupCount; axleGroupIndex++) {
+          console.log(`CharacteristicManager: Reading ${axleGroupCount} axle groups for vehicle ${vehicleIndex + 1}`)
+          for (let ag = 0; ag < axleGroupCount; ag++) {
+            console.log(`CharacteristicManager: Reading axle group ${ag + 1}/${axleGroupCount} for vehicle ${vehicleIndex + 1} (0-based index: ${ag})`)
             try {
-              // Set the axle group number to read
+              // Set the axle group number to read (0-based indexing as per BLE spec)
+              console.log(`CharacteristicManager: Setting axle group number to ${ag} (0-based)`)
+              const axleSelectBytes = [ag]
+              console.log(`CharacteristicManager: Axle group select raw bytes:`, axleSelectBytes)
+              const axleSelectBase64 = btoa(String.fromCharCode(ag))
+              console.log(`CharacteristicManager: Axle group select base64: "${axleSelectBase64}"`)
+              
               await device.writeCharacteristicWithResponseForService(
                 BleConstants.INTEGRATOR_SERVICE_UUID,
                 BleConstants.INTEGRATOR_AXLE_GROUP_NUMBER_UUID,
-                btoa(String.fromCharCode(axleGroupIndex))
+                axleSelectBase64
               )
+              console.log(`CharacteristicManager: Successfully wrote axle group number ${ag} to device (0-based)`)
 
               // Read axle group name
-              let axleGroupName = `Axle ${axleGroupIndex}`
+              let name = `Axle ${ag + 1}`
               try {
+                console.log(`CharacteristicManager: Reading axle group name for vehicle ${vehicleIndex + 1}, axle ${ag + 1} (0-based index: ${ag})`)
                 const nameChar = await device.readCharacteristicForService(
                   BleConstants.INTEGRATOR_SERVICE_UUID,
                   BleConstants.INTEGRATOR_AXLE_GROUP_NAME_UUID,
                 )
-                if (nameChar.value) {
+                if (nameChar?.value) {
                   const rawName = this.decodeBase64ToString(nameChar.value).trim()
-                  if (rawName && rawName !== "") {
-                    axleGroupName = rawName
+                  const cleanName = rawName.replace(/\d+$/, "").trim()
+                  if (cleanName && cleanName !== "") {
+                    name = cleanName.charAt(0).toUpperCase() + cleanName.slice(1).toLowerCase()
                   }
+                  console.log(`CharacteristicManager: Vehicle ${vehicleIndex + 1}, axle ${ag + 1} name: "${name}"`)
+                } else {
+                  console.log(`CharacteristicManager: Vehicle ${vehicleIndex + 1}, axle ${ag + 1} name characteristic returned null`)
                 }
               } catch (error) {
-                console.warn(`Failed to read axle group name for vehicle ${vehicleIndex}, axle ${axleGroupIndex}:`, error)
+                console.warn(`Failed to read axle group name for vehicle ${vehicleIndex + 1}, axle ${ag + 1}:`, error)
               }
 
               // Read axle group weight
               let weight = 0
               try {
+                console.log(`CharacteristicManager: Reading weight for vehicle ${vehicleIndex + 1}, axle ${ag + 1} (0-based index: ${ag}) from UUID: ${BleConstants.INTEGRATOR_CURRENT_WEIGHT_UUID}`)
                 const weightChar = await device.readCharacteristicForService(
                   BleConstants.INTEGRATOR_SERVICE_UUID,
                   BleConstants.INTEGRATOR_CURRENT_WEIGHT_UUID,
                 )
-                if (weightChar.value) {
+                console.log(`CharacteristicManager: Weight characteristic read result for vehicle ${vehicleIndex + 1}, axle ${ag + 1}:`, {
+                  hasValue: !!weightChar?.value,
+                  rawValue: weightChar?.value,
+                  base64Length: weightChar?.value?.length || 0
+                })
+                if (weightChar?.value) {
+                  const bytes = this.decodeBase64ToBytes(weightChar.value)
+                  console.log(`CharacteristicManager: Weight raw bytes for vehicle ${vehicleIndex + 1}, axle ${ag + 1}:`, bytes)
+                  
                   weight = this.decode3ByteWeight(weightChar.value)
+                  console.log(`CharacteristicManager: Vehicle ${vehicleIndex + 1}, axle ${ag + 1} weight decoded: ${weight}`)
+                } else {
+                  console.log(`CharacteristicManager: Vehicle ${vehicleIndex + 1}, axle ${ag + 1} weight characteristic returned null`)
                 }
               } catch (error) {
-                console.warn(`Failed to read weight for vehicle ${vehicleIndex}, axle ${axleGroupIndex}:`, error)
+                console.warn(`Failed to read weight for vehicle ${vehicleIndex + 1}, axle ${ag + 1}:`, error)
               }
 
+              console.log(`CharacteristicManager: Adding axle group "${name}" with weight ${weight} to vehicle ${vehicleIndex + 1}`)
               axleGroups.push({
-                name: axleGroupName,
-                weight: weight,
-                weightQuality: 100, // Default quality for linked assets
+                name,
+                weight,
+                weightQuality: 0, // Set to 0 as per diff logic
               })
             } catch (error) {
-              console.warn(`Failed to read axle group ${axleGroupIndex} for vehicle ${vehicleIndex}:`, error)
+              console.warn(`Failed to read axle group ${ag + 1} for vehicle ${vehicleIndex + 1}:`, error)
             }
           }
 
-          // Only add the asset if we have meaningful data
-          if (gvw > 0 || axleGroups.length > 0) {
-            linkedAssets.push({
-              vehicleIndex,
-              vin,
-              gvw,
-              axleGroups,
-            })
-          }
+          // Always add the vehicle to linked assets (matching diff logic - no filtering here)
+          // Use vehicleIndex + 1 for display purposes (1-based for user interface)
+          console.log(`CharacteristicManager: Adding vehicle ${vehicleIndex + 1} to linked assets - VIN: "${vin}", GVW: ${gvw}, Axle Groups: ${axleGroups.length}`)
+          linkedAssets.push({
+            vehicleIndex: vehicleIndex + 1, // Convert to 1-based for UI display
+            vin,
+            gvw,
+            axleGroups,
+          })
         } catch (error) {
-          console.warn(`Failed to read vehicle ${vehicleIndex}:`, error)
+          console.warn(`Failed to read vehicle ${vehicleIndex + 1}:`, error)
         }
       }
     } catch (error) {
       console.warn("Failed to read linked assets - integrator service not available:", error)
     }
 
+    console.log(`CharacteristicManager: Finished reading linked assets. Found ${linkedAssets.length} assets`)
     return linkedAssets
   }
 
