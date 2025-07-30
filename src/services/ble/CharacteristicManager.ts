@@ -682,12 +682,23 @@ export class CharacteristicManager {
 
         // Read GVW (primary weight display)
         try {
+          console.log(`CharacteristicManager: Reading GVW from UUID: ${BleConstants.GROSS_VEHICLE_WEIGHT_UUID}`)
           const gvwChar = await device.readCharacteristicForService(
             BleConstants.IWEIGH_SERVICE_UUID,
             BleConstants.GROSS_VEHICLE_WEIGHT_UUID,
           )
+          console.log(`CharacteristicManager: GVW characteristic read result:`, {
+            hasValue: !!gvwChar.value,
+            rawValue: gvwChar.value,
+            base64Length: gvwChar.value?.length || 0
+          })
           if (gvwChar.value) {
+            const bytes = this.decodeBase64ToBytes(gvwChar.value)
+            console.log(`CharacteristicManager: GVW raw bytes:`, bytes)
             data.gvw = this.decode3ByteWeight(gvwChar.value)
+            console.log(`CharacteristicManager: GVW decoded value: ${data.gvw}`)
+          } else {
+            console.warn("CharacteristicManager: GVW characteristic returned null value")
           }
         } catch (error) {
           console.warn("Failed to read GVW:", error)
@@ -695,12 +706,23 @@ export class CharacteristicManager {
 
         // Read GCW (combined weight display)
         try {
+          console.log(`CharacteristicManager: Reading GCW from UUID: ${BleConstants.GROSS_COMBINED_WEIGHT_UUID}`)
           const gcwChar = await device.readCharacteristicForService(
             BleConstants.IWEIGH_SERVICE_UUID,
             BleConstants.GROSS_COMBINED_WEIGHT_UUID,
           )
+          console.log(`CharacteristicManager: GCW characteristic read result:`, {
+            hasValue: !!gcwChar.value,
+            rawValue: gcwChar.value,
+            base64Length: gcwChar.value?.length || 0
+          })
           if (gcwChar.value) {
+            const bytes = this.decodeBase64ToBytes(gcwChar.value)
+            console.log(`CharacteristicManager: GCW raw bytes:`, bytes)
             data.gcw = this.decode3ByteWeight(gcwChar.value)
+            console.log(`CharacteristicManager: GCW decoded value: ${data.gcw}`)
+          } else {
+            console.warn("CharacteristicManager: GCW characteristic returned null value")
           }
         } catch (error) {
           console.warn("Failed to read GCW:", error)
@@ -730,9 +752,11 @@ export class CharacteristicManager {
             console.log(`CharacteristicManager: Decoded as string: "${decodedString}" (length: ${decodedString.length})`)
             console.log(`CharacteristicManager: Decoded as hex: "${decodedHex}" (length: ${decodedHex.length})`)
             
-            // Use hex if string is empty, otherwise use string
-            data.serialNumber = decodedString.length > 0 ? decodedString : decodedHex
-            console.log(`CharacteristicManager: Final serial number: "${data.serialNumber}"`)
+            // For serial numbers, prefer hex decoding as they are typically stored as BCD/hex values
+            // Only use string decoding if it produces readable alphanumeric characters
+            const isReadableString = /^[A-Za-z0-9\-_]+$/.test(decodedString) && decodedString.length > 0
+            data.serialNumber = isReadableString ? decodedString : decodedHex
+            console.log(`CharacteristicManager: Using ${isReadableString ? 'string' : 'hex'} decoding for serial number: "${data.serialNumber}"`)
           } else {
             console.warn("CharacteristicManager: Serial number characteristic returned null value")
           }
@@ -742,12 +766,23 @@ export class CharacteristicManager {
 
         // Read Friendly Name (Device name display)
         try {
+          console.log(`CharacteristicManager: Reading friendly name from UUID: ${BleConstants.FRIENDLY_NAME_UUID}`)
           const nameChar = await device.readCharacteristicForService(
             BleConstants.IWEIGH_SERVICE_UUID,
             BleConstants.FRIENDLY_NAME_UUID,
           )
+          console.log(`CharacteristicManager: Friendly name characteristic read result:`, {
+            hasValue: !!nameChar.value,
+            rawValue: nameChar.value,
+            base64Length: nameChar.value?.length || 0
+          })
           if (nameChar.value) {
+            const bytes = this.decodeBase64ToBytes(nameChar.value)
+            console.log(`CharacteristicManager: Friendly name raw bytes:`, bytes)
             data.friendlyName = this.decodeBase64ToString(nameChar.value).trim()
+            console.log(`CharacteristicManager: Friendly name decoded value: "${data.friendlyName}"`)
+          } else {
+            console.warn("CharacteristicManager: Friendly name characteristic returned null value")
           }
         } catch (error) {
           console.warn("Failed to read friendly name:", error)
@@ -755,12 +790,23 @@ export class CharacteristicManager {
 
         // Read Firmware Version (displayed in device details)
         try {
+          console.log(`CharacteristicManager: Reading firmware version from UUID: ${BleConstants.FIRMWARE_VERSION_UUID}`)
           const firmwareChar = await device.readCharacteristicForService(
             BleConstants.IWEIGH_SERVICE_UUID,
             BleConstants.FIRMWARE_VERSION_UUID,
           )
+          console.log(`CharacteristicManager: Firmware version characteristic read result:`, {
+            hasValue: !!firmwareChar.value,
+            rawValue: firmwareChar.value,
+            base64Length: firmwareChar.value?.length || 0
+          })
           if (firmwareChar.value) {
+            const bytes = this.decodeBase64ToBytes(firmwareChar.value)
+            console.log(`CharacteristicManager: Firmware version raw bytes:`, bytes)
             data.firmwareVersion = this.decodeBase64ToString(firmwareChar.value).trim()
+            console.log(`CharacteristicManager: Firmware version decoded value: "${data.firmwareVersion}"`)
+          } else {
+            console.warn("CharacteristicManager: Firmware version characteristic returned null value")
           }
         } catch (error) {
           console.warn("Failed to read firmware version:", error)
@@ -768,12 +814,23 @@ export class CharacteristicManager {
 
         // Read VIN (Vehicle Identification Number - displayed in device details)
         try {
+          console.log(`CharacteristicManager: Reading VIN from UUID: ${BleConstants.VIN_UUID}`)
           const vinChar = await device.readCharacteristicForService(
             BleConstants.IWEIGH_SERVICE_UUID,
             BleConstants.VIN_UUID,
           )
+          console.log(`CharacteristicManager: VIN characteristic read result:`, {
+            hasValue: !!vinChar.value,
+            rawValue: vinChar.value,
+            base64Length: vinChar.value?.length || 0
+          })
           if (vinChar.value) {
+            const bytes = this.decodeBase64ToBytes(vinChar.value)
+            console.log(`CharacteristicManager: VIN raw bytes:`, bytes)
             data.vin = this.decodeBase64ToString(vinChar.value).trim()
+            console.log(`CharacteristicManager: VIN decoded value: "${data.vin}"`)
+          } else {
+            console.warn("CharacteristicManager: VIN characteristic returned null value")
           }
         } catch (error) {
           console.warn("Failed to read VIN:", error)
@@ -781,12 +838,21 @@ export class CharacteristicManager {
 
         // Read Scale Type (Asset type display)
         try {
+          console.log(`CharacteristicManager: Reading scale type from UUID: ${BleConstants.SCALE_TYPE_UUID}`)
           const scaleTypeChar = await device.readCharacteristicForService(
             BleConstants.IWEIGH_SERVICE_UUID,
             BleConstants.SCALE_TYPE_UUID,
           )
+          console.log(`CharacteristicManager: Scale type characteristic read result:`, {
+            hasValue: !!scaleTypeChar.value,
+            rawValue: scaleTypeChar.value,
+            base64Length: scaleTypeChar.value?.length || 0
+          })
           if (scaleTypeChar.value) {
+            const bytes = this.decodeBase64ToBytes(scaleTypeChar.value)
+            console.log(`CharacteristicManager: Scale type raw bytes:`, bytes)
             const typeValue = this.decodeBase64ToUint8(scaleTypeChar.value)
+            console.log(`CharacteristicManager: Scale type raw value: ${typeValue}`)
             switch (typeValue) {
               case 0:
                 data.scaleType = "truck"
@@ -800,6 +866,9 @@ export class CharacteristicManager {
               default:
                 data.scaleType = "iWeigh"
             }
+            console.log(`CharacteristicManager: Scale type decoded value: "${data.scaleType}"`)
+          } else {
+            console.warn("CharacteristicManager: Scale type characteristic returned null value")
           }
         } catch (error) {
           console.warn("Failed to read scale type:", error)
@@ -807,13 +876,25 @@ export class CharacteristicManager {
 
         // Read Scale Status (controls weight display logic)
         try {
+          console.log(`CharacteristicManager: Reading scale status from UUID: ${BleConstants.SCALE_STATUS_UUID}`)
           const statusChar = await device.readCharacteristicForService(
             BleConstants.IWEIGH_SERVICE_UUID,
             BleConstants.SCALE_STATUS_UUID,
           )
+          console.log(`CharacteristicManager: Scale status characteristic read result:`, {
+            hasValue: !!statusChar.value,
+            rawValue: statusChar.value,
+            base64Length: statusChar.value?.length || 0
+          })
           if (statusChar.value) {
+            const bytes = this.decodeBase64ToBytes(statusChar.value)
+            console.log(`CharacteristicManager: Scale status raw bytes:`, bytes)
             data.scaleStatus = this.decodeBase64ToUint8(statusChar.value)
             data.weightBroadcast = (data.scaleStatus & 0x08) !== 0
+            console.log(`CharacteristicManager: Scale status decoded value: ${data.scaleStatus} (0x${data.scaleStatus.toString(16).padStart(2, '0')})`)
+            console.log(`CharacteristicManager: Weight broadcast flag: ${data.weightBroadcast}`)
+          } else {
+            console.warn("CharacteristicManager: Scale status characteristic returned null value")
           }
         } catch (error) {
           console.warn("Failed to read scale status:", error)
@@ -821,12 +902,23 @@ export class CharacteristicManager {
 
         // Read Sequence Number (data freshness indicator)
         try {
+          console.log(`CharacteristicManager: Reading sequence number from UUID: ${BleConstants.SEQUENCE_NUMBER_UUID}`)
           const seqChar = await device.readCharacteristicForService(
             BleConstants.IWEIGH_SERVICE_UUID,
             BleConstants.SEQUENCE_NUMBER_UUID,
           )
+          console.log(`CharacteristicManager: Sequence number characteristic read result:`, {
+            hasValue: !!seqChar.value,
+            rawValue: seqChar.value,
+            base64Length: seqChar.value?.length || 0
+          })
           if (seqChar.value) {
+            const bytes = this.decodeBase64ToBytes(seqChar.value)
+            console.log(`CharacteristicManager: Sequence number raw bytes:`, bytes)
             data.sequenceNumber = this.decodeBase64ToUint8(seqChar.value)
+            console.log(`CharacteristicManager: Sequence number decoded value: ${data.sequenceNumber}`)
+          } else {
+            console.warn("CharacteristicManager: Sequence number characteristic returned null value")
           }
         } catch (error) {
           console.warn("Failed to read sequence number:", error)
@@ -1035,42 +1127,79 @@ export class CharacteristicManager {
    */
   private async readAxleGroupsForDeviceDetails(device: Device): Promise<AxleGroup[]> {
     const axleGroups: AxleGroup[] = []
+    console.log("CharacteristicManager: Starting to read axle groups for device details screen")
 
     for (let i = 1; i <= 7; i++) {
+      console.log(`CharacteristicManager: Processing axle group ${i}/7`)
       try {
         // Check if this axle group is configured
         const configUuid = BleConstants.getAxleGroupConfigUuid(i)
+        console.log(`CharacteristicManager: Reading axle group ${i} config from UUID: ${configUuid}`)
         const configChar = await device.readCharacteristicForService(BleConstants.IWEIGH_SERVICE_UUID, configUuid)
+        console.log(`CharacteristicManager: Axle group ${i} config characteristic read result:`, {
+          hasValue: !!configChar.value,
+          rawValue: configChar.value,
+          base64Length: configChar.value?.length || 0
+        })
 
         let sensorBitfield = 0
         if (configChar.value) {
+          const bytes = this.decodeBase64ToBytes(configChar.value)
+          console.log(`CharacteristicManager: Axle group ${i} config raw bytes:`, bytes)
           sensorBitfield = this.decodeBase64ToUint8(configChar.value)
+          console.log(`CharacteristicManager: Axle group ${i} sensor bitfield: ${sensorBitfield} (0x${sensorBitfield.toString(16).padStart(2, '0')})`)
+        } else {
+          console.warn(`CharacteristicManager: Axle group ${i} config characteristic returned null value`)
         }
 
         // Skip unconfigured axle groups
         if (sensorBitfield === 0) {
+          console.log(`CharacteristicManager: Skipping axle group ${i} - not configured (bitfield = 0)`)
           continue
         }
 
         // Read axle group name
         const nameUuid = BleConstants.getAxleGroupNameUuid(i)
+        console.log(`CharacteristicManager: Reading axle group ${i} name from UUID: ${nameUuid}`)
         const nameChar = await device.readCharacteristicForService(BleConstants.IWEIGH_SERVICE_UUID, nameUuid)
+        console.log(`CharacteristicManager: Axle group ${i} name characteristic read result:`, {
+          hasValue: !!nameChar.value,
+          rawValue: nameChar.value,
+          base64Length: nameChar.value?.length || 0
+        })
 
         let axleName = `Axle ${i}`
         if (nameChar.value) {
+          const bytes = this.decodeBase64ToBytes(nameChar.value)
+          console.log(`CharacteristicManager: Axle group ${i} name raw bytes:`, bytes)
           const rawName = this.decodeBase64ToString(nameChar.value).trim()
+          console.log(`CharacteristicManager: Axle group ${i} raw name: "${rawName}" (length: ${rawName.length})`)
           if (rawName && rawName !== "" && !rawName.match(/^(Axle \d+|axle #\d*)$/i)) {
             axleName = rawName
           }
+          console.log(`CharacteristicManager: Axle group ${i} final name: "${axleName}"`)
+        } else {
+          console.warn(`CharacteristicManager: Axle group ${i} name characteristic returned null value`)
         }
 
         // Read axle group weight
         let weight = 0
         try {
           const weightUuid = BleConstants.getAxleGroupWeightUuid(i)
+          console.log(`CharacteristicManager: Reading axle group ${i} weight from UUID: ${weightUuid}`)
           const weightChar = await device.readCharacteristicForService(BleConstants.IWEIGH_SERVICE_UUID, weightUuid)
+          console.log(`CharacteristicManager: Axle group ${i} weight characteristic read result:`, {
+            hasValue: !!weightChar.value,
+            rawValue: weightChar.value,
+            base64Length: weightChar.value?.length || 0
+          })
           if (weightChar.value) {
+            const bytes = this.decodeBase64ToBytes(weightChar.value)
+            console.log(`CharacteristicManager: Axle group ${i} weight raw bytes:`, bytes)
             weight = this.decode3ByteWeight(weightChar.value)
+            console.log(`CharacteristicManager: Axle group ${i} weight decoded value: ${weight}`)
+          } else {
+            console.warn(`CharacteristicManager: Axle group ${i} weight characteristic returned null value`)
           }
         } catch (error) {
           console.warn(`Failed to read weight for axle group ${i}:`, error)
@@ -1080,9 +1209,20 @@ export class CharacteristicManager {
         let weightQuality = 0
         try {
           const qualityUuid = BleConstants.getAxleGroupQualityUuid(i)
+          console.log(`CharacteristicManager: Reading axle group ${i} quality from UUID: ${qualityUuid}`)
           const qualityChar = await device.readCharacteristicForService(BleConstants.IWEIGH_SERVICE_UUID, qualityUuid)
+          console.log(`CharacteristicManager: Axle group ${i} quality characteristic read result:`, {
+            hasValue: !!qualityChar.value,
+            rawValue: qualityChar.value,
+            base64Length: qualityChar.value?.length || 0
+          })
           if (qualityChar.value) {
+            const bytes = this.decodeBase64ToBytes(qualityChar.value)
+            console.log(`CharacteristicManager: Axle group ${i} quality raw bytes:`, bytes)
             weightQuality = this.decodeBase64ToUint8(qualityChar.value)
+            console.log(`CharacteristicManager: Axle group ${i} quality decoded value: ${weightQuality}`)
+          } else {
+            console.warn(`CharacteristicManager: Axle group ${i} quality characteristic returned null value`)
           }
         } catch (error) {
           console.warn(`Failed to read quality for axle group ${i}:`, error)
@@ -1093,25 +1233,43 @@ export class CharacteristicManager {
           weight: weight,
           weightQuality: weightQuality,
         }
+        console.log(`CharacteristicManager: Created axle group object for axle ${i}:`, {
+          name: axleGroup.name,
+          weight: axleGroup.weight,
+          weightQuality: axleGroup.weightQuality
+        })
 
         // Try to read FSK rank if available
         try {
           const rankUuid = BleConstants.getFskRankUuid(i)
+          console.log(`CharacteristicManager: Reading FSK rank for axle group ${i} from UUID: ${rankUuid}`)
           const rankChar = await device.readCharacteristicForService(BleConstants.IWEIGH_SERVICE_UUID, rankUuid)
+          console.log(`CharacteristicManager: Axle group ${i} FSK rank characteristic read result:`, {
+            hasValue: !!rankChar.value,
+            rawValue: rankChar.value,
+            base64Length: rankChar.value?.length || 0
+          })
           if (rankChar.value) {
+            const bytes = this.decodeBase64ToBytes(rankChar.value)
+            console.log(`CharacteristicManager: Axle group ${i} FSK rank raw bytes:`, bytes)
             const rank = this.decodeBase64ToUint8(rankChar.value)
             axleGroup.fskRank = rank & 0x1f // Lower 5 bits for rank
+            console.log(`CharacteristicManager: Axle group ${i} FSK rank decoded: ${rank} -> final rank: ${axleGroup.fskRank}`)
+          } else {
+            console.log(`CharacteristicManager: Axle group ${i} FSK rank characteristic returned null value`)
           }
         } catch (error) {
-          // FSK rank not available for this axle group, which is fine
+          console.log(`CharacteristicManager: FSK rank not available for axle group ${i} (this is normal):`, error instanceof Error ? error.message : String(error))
         }
 
+        console.log(`CharacteristicManager: Adding axle group ${i} to results: "${axleName}" with weight ${weight}`)
         axleGroups.push(axleGroup)
       } catch (error) {
         console.warn(`Failed to read axle group ${i}:`, error)
       }
     }
 
+    console.log(`CharacteristicManager: Finished reading axle groups for device details. Found ${axleGroups.length} configured axle groups`)
     return axleGroups
   }
 
