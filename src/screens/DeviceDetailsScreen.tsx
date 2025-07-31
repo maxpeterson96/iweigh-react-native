@@ -382,8 +382,8 @@ const DeviceDetailsScreen = () => {
   }
   
   // Use polled weight data if available, otherwise fall back to deviceDetails or initial device
-  const displayGvw = currentWeights?.gvw ?? deviceDetails?.gvw ?? displayDevice.gvw
   const displayGcw = currentWeights?.gcw ?? deviceDetails?.gcw ?? displayDevice.gcw
+  const displayGvw = currentWeights?.gvw ?? deviceDetails?.gvw ?? displayDevice.gvw
   
   const displayAxleGroups = deviceDetails?.axleGroups?.length ? deviceDetails.axleGroups : displayDevice.axleGroups
 
@@ -575,17 +575,17 @@ const DeviceDetailsScreen = () => {
                 </View>
               ) : (
                 <>
-                  {isOnline && displayGvw !== undefined && (
+                  {isOnline && displayGcw !== undefined && displayGcw !== null && (
                     <Text style={styles.gvwLabel}>
-                      GVW: <Text style={styles.gvwValue}>{formatWeight(displayGvw, { showUnit: true })}</Text>
+                      GCW: <Text style={styles.gvwValue}>{formatWeight(displayGcw, { showUnit: true })}</Text>
                       {isPollingWeights && (
                         <Text style={{ fontSize: 10, color: "#41851d", marginLeft: 4 }}>●</Text>
                       )}
                     </Text>
                   )}
-                  {isOnline && displayGcw !== undefined && displayGcw !== null && (
+                  {isOnline && displayGvw !== undefined && (
                     <Text style={styles.gvwLabel}>
-                      GCW: <Text style={styles.gvwValue}>{formatWeight(displayGcw, { showUnit: true })}</Text>
+                      GVW: <Text style={styles.gvwValue}>{formatWeight(displayGvw, { showUnit: true })}</Text>
                       {isPollingWeights && (
                         <Text style={{ fontSize: 10, color: "#41851d", marginLeft: 4 }}>●</Text>
                       )}
