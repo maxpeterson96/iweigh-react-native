@@ -21,6 +21,7 @@ import SensorCard from "../components/SensorCard"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useConnection } from "../context/ConnectionContext"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
+import AxleGroupsService from "../services/AxleGroupsService"
 
 type SystemInfoScreenRouteProp = RouteProp<RootStackParamList, "SystemInfo">
 type SystemInfoNavigationProp = StackNavigationProp<RootStackParamList, "SystemInfo">
@@ -228,9 +229,16 @@ const SystemInfoScreen = () => {
             const rawName = String.fromCharCode(...bytes.filter((b) => b > 0 && b < 127)).trim()
 
             if (rawName && rawName.length > 0) {
-              const cleanName = rawName.replace(/\d+$/, "").trim()
-              if (cleanName && cleanName !== "axle" && !cleanName.match(/^axle #\d*$/i)) {
-                axleName = cleanName.charAt(0).toUpperCase() + cleanName.slice(1).toLowerCase()
+              // First try to get display name from AxleGroupsService using the raw name
+              const displayName = AxleGroupsService.getDisplayForValue(rawName)
+              if (displayName) {
+                axleName = displayName
+              } else {
+                // Fall back to the existing logic for backward compatibility
+                const cleanName = rawName.replace(/\d+$/, "").trim()
+                if (cleanName && cleanName !== "axle" && !cleanName.match(/^axle #\d*$/i)) {
+                  axleName = cleanName.charAt(0).toUpperCase() + cleanName.slice(1).toLowerCase()
+                }
               }
             }
           }

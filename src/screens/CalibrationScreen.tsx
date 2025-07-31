@@ -28,6 +28,7 @@ import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissio
 import { useConnection } from "../context/ConnectionContext"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
 import { useWeightFormatter } from "../hooks/useWeightFormatter"
+import AxleGroupsService from "../services/AxleGroupsService"
 
 // CalibrationScreen: Handles calibration of axle groups for a device
 // NOTE: This screen relies on the shared device connection from DeviceDetailsScreen
@@ -97,6 +98,15 @@ const CalibrationScreen = () => {
 
   // Use the connected device or fallback to initial device
   const activeDevice = device || initialDevice
+
+  // Helper function to get display name for axle group using shared AxleGroupsService
+  const getAxleGroupDisplayName = (axleGroup: AxleGroupCalibration): string => {
+    if (!axleGroup.name?.trim()) return `Axle ${axleGroup.groupNumber}`
+    
+    // Use the shared AxleGroupsService method
+    const displayName = AxleGroupsService.getDisplayForValue(axleGroup.name.trim())
+    return displayName || axleGroup.name // Fall back to stored name if service doesn't have mapping
+  }
 
   useEffect(() => {
     // Load axle group and calibration data when device is available and connected
@@ -257,9 +267,16 @@ const CalibrationScreen = () => {
             const bytes = BleManager.decodeBase64ToBytes(nameValue)
             const rawName = String.fromCharCode(...bytes.filter((b) => b > 0 && b < 127)).trim()
             if (rawName && rawName.length > 0) {
-              const cleanName = rawName.replace(/\d+$/, "").trim()
-              if (cleanName && cleanName !== "axle" && !cleanName.match(/^axle #\d*$/i)) {
-                axleName = cleanName.charAt(0).toUpperCase() + cleanName.slice(1).toLowerCase()
+              // First try to get display name from AxleGroupsService using the raw name
+              const displayName = AxleGroupsService.getDisplayForValue(rawName)
+              if (displayName) {
+                axleName = displayName
+              } else {
+                // Fall back to the existing logic for backward compatibility
+                const cleanName = rawName.replace(/\d+$/, "").trim()
+                if (cleanName && cleanName !== "axle" && !cleanName.match(/^axle #\d*$/i)) {
+                  axleName = cleanName.charAt(0).toUpperCase() + cleanName.slice(1).toLowerCase()
+                }
               }
             }
           }
@@ -599,7 +616,7 @@ const CalibrationScreen = () => {
                       <View style={styles.dropdownButtonLeft}>
                         <Text style={styles.dropdownButtonText}>
                           {selectedAxleGroup
-                            ? `Group ${selectedAxleGroup.groupNumber}: ${selectedAxleGroup.name}`
+                            ? `Group ${selectedAxleGroup.groupNumber}: ${getAxleGroupDisplayName(selectedAxleGroup)}`
                             : "Select an axle group"}
                         </Text>
                         {selectedAxleGroup && (
@@ -651,7 +668,7 @@ const CalibrationScreen = () => {
                     {/* Calibration header and status */}
                     <View style={styles.calibrationHeader}>
                       <Text style={styles.calibrationTitle}>
-                        Group {selectedAxleGroup.groupNumber}: {selectedAxleGroup.name}
+                        Group {selectedAxleGroup.groupNumber}: {getAxleGroupDisplayName(selectedAxleGroup)}
                       </Text>
                       <View style={styles.calibrationStatus}>
                         <View
@@ -738,7 +755,7 @@ const CalibrationScreen = () => {
                     <View style={styles.calibrationPanel}>
                       <View style={styles.calibrationHeader}>
                         <Text style={styles.calibrationTitle}>
-                          Group {selectedAxleGroup.groupNumber}: {selectedAxleGroup.name}
+                          Group {selectedAxleGroup.groupNumber}: {getAxleGroupDisplayName(selectedAxleGroup)}
                         </Text>
                         <View style={styles.calibrationStatus}>
                           <View
@@ -823,7 +840,7 @@ const CalibrationScreen = () => {
 
             <View style={styles.modalBody}>
               <Text style={styles.modalDescription}>
-                Enter the {activeCalibrationType} weight for {selectedAxleGroup?.name} in {getUnitSymbol()}:
+                Enter the {activeCalibrationType} weight for {selectedAxleGroup ? getAxleGroupDisplayName(selectedAxleGroup) : ''} in {getUnitSymbol()}:
               </Text>
 
               <View style={styles.inputContainer}>

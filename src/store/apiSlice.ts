@@ -19,6 +19,17 @@ interface ApiPortsResponse {
   updated_at: string
 }
 
+interface AxleGroupOption {
+  display: string
+  value: string
+  available: boolean
+}
+
+interface AxleGroupsResponse {
+  truck: AxleGroupOption[]
+  trailer: AxleGroupOption[]
+}
+
 interface LoginRequest {
   username: string
   password: string
@@ -137,6 +148,9 @@ export const apiSlice = createApi({
         method: 'GET',
       }),
     }),
+    getAxleGroups: builder.query<AxleGroupsResponse, void>({
+      query: () => 'iweigh/axlegroups',
+    }),
   }),
 })
 
@@ -148,4 +162,6 @@ export const {
   useLazyGetDevicePortsQuery,
   useGetDeviceLatestConfigurationQuery,
   useLazyGetDeviceLatestConfigurationQuery,
+  useGetAxleGroupsQuery,
+  useLazyGetAxleGroupsQuery,
 } = apiSlice

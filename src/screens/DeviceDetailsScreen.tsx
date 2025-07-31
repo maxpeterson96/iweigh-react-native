@@ -48,6 +48,7 @@ import { styles } from "./styles/DeviceDetailsStyle"
 import DropdownMenu from "../components/DropdownMenu"
 import { View as RNView } from "react-native"
 import AxleWeightItem from "../components/AxleWeightItem"
+import AxleGroupsService from "../services/AxleGroupsService"
 import { useWeightFormatter } from "../hooks/useWeightFormatter"
 
 type DeviceDetailsScreenRouteProp = RouteProp<RootStackParamList, "DeviceDetails">
@@ -374,6 +375,12 @@ const DeviceDetailsScreen = () => {
   const displayDevice = device || initialDevice
   const displayName = displayDevice.name || "Unknown"
   
+  // Ensure supportsFsk is preserved from initialDevice if not present in device
+  const deviceWithFskSupport = {
+    ...displayDevice,
+    supportsFsk: displayDevice.supportsFsk ?? initialDevice.supportsFsk
+  }
+  
   // Use polled weight data if available, otherwise fall back to deviceDetails or initial device
   const displayGvw = currentWeights?.gvw ?? deviceDetails?.gvw ?? displayDevice.gvw
   const displayGcw = currentWeights?.gcw ?? deviceDetails?.gcw ?? displayDevice.gcw
@@ -544,13 +551,13 @@ const DeviceDetailsScreen = () => {
         <View style={[styles.deviceHeader, !isOnline && styles.deviceHeaderOffline]}>
           <View style={styles.deviceHeaderContent}>
             <View style={styles.deviceHeaderLeft}>
-              {/* Asset ID: Always show serial number (S/N) */}
+              {/* Asset ID: Show friendly name if available, otherwise serial number */}
               <Text style={styles.assetIdLabel}>
-                Asset ID: <Text style={styles.assetIdValue}>{displayDevice.serialNumber || "S/N: Unknown"}</Text>
+                Asset ID: <Text style={styles.assetIdValue}>{displayDevice.friendlyName || displayDevice.serialNumber || "Unknown"}</Text>
               </Text>
-              {/* Device: Show friendly name if available, otherwise device name */}
+              {/* Device: Show device type based on FSK support */}
               <Text style={styles.deviceLabel}>
-                Device: <Text style={styles.deviceValue}>{displayDevice.friendlyName || displayName}</Text>
+                Device: <Text style={styles.deviceValue}>{deviceWithFskSupport.supportsFsk ? "iWeigh FSK" : "iWeigh"}</Text>
               </Text>
               <Text style={styles.assetTypeLabel}>
                 Asset Type: <Text style={styles.assetTypeValue}>
@@ -631,10 +638,20 @@ const DeviceDetailsScreen = () => {
                   )
                 }
                 return configuredAxleGroups.map((axleGroup: any, index: number) => {
-                  const axleName =
-                    axleGroup.name?.trim()
-                      ? axleGroup.name.charAt(0).toUpperCase() + axleGroup.name.slice(1)
-                      : `Axle ${index + 1}`
+                  // Try to convert device value to display name using AxleGroupsService
+                  let axleName = `Axle ${index + 1}` // fallback
+                  
+                  if (axleGroup.name?.trim()) {
+                    // First try to get display name from AxleGroupsService
+                    const displayName = AxleGroupsService.getDisplayForValue(axleGroup.name.trim())
+                    if (displayName) {
+                      axleName = displayName
+                    } else {
+                      // Fall back to capitalizing the existing name
+                      axleName = axleGroup.name.charAt(0).toUpperCase() + axleGroup.name.slice(1)
+                    }
+                  }
+                  
                   return (
                     <AxleWeightItem
                       key={`${displayDevice.id}-axle-${index}`}

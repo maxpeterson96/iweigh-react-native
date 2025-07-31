@@ -18,6 +18,7 @@ import SettingSwitch from "../components/SettingSwitch"
 import VinScanner from "../components/VinScanner"
 import LoadingScreen from "../components/LoadingScreen"
 import { useLazyGetDevicePortsQuery } from "../store/apiSlice"
+import AxleGroupsService from "../services/AxleGroupsService"
 // DEPRECATED: useLazyGetDeviceLatestConfigurationQuery - commenting out existing configuration API
 // import { useLazyGetDevicePortsQuery, useLazyGetDeviceLatestConfigurationQuery } from "../store/apiSlice"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
@@ -188,7 +189,14 @@ const getVINValidationMessage = (vin: string): string => {
 }
 
 // Converts display axle group name to device format
-const formatAxleGroupNameForDevice = (name: string, groupNumber: number): string => {
+const formatAxleGroupNameForDevice = (name: string, groupNumber: number, deviceType: 'truck' | 'trailer' | 'tractor' = 'truck'): string => {
+  // First try to get the value from the AxleGroupsService
+  const serviceValue = AxleGroupsService.getValueForDisplay(name, deviceType)
+  if (serviceValue) {
+    return serviceValue
+  }
+  
+  // Fall back to legacy mapping for backward compatibility
   const nameMap: { [key: string]: string } = {
     Steer: "steer",
     Lift: "lift",
@@ -204,6 +212,14 @@ const formatAxleGroupNameForDevice = (name: string, groupNumber: number): string
 // Converts API axle group name format to display format
 const formatApiAxleGroupNameForDisplay = (apiName: string): string => {
   if (!apiName) return ""
+  
+  // First try to get the display name from the AxleGroupsService
+  const serviceDisplay = AxleGroupsService.getDisplayForValue(apiName)
+  if (serviceDisplay) {
+    return serviceDisplay
+  }
+  
+  // Fall back to legacy conversion for backward compatibility
   // Remove numbers from the end (e.g., "steer01" -> "steer", "lift02" -> "lift")
   const baseName = apiName.replace(/\d+$/, "").trim()
   // Convert to proper case
@@ -282,6 +298,7 @@ const SensorSetupScreen = () => {
   const [showVinScanner, setShowVinScanner] = useState(false)
   const [isPreconfigLoading, setIsPreconfigLoading] = useState(false)
   const [getDevicePorts] = useLazyGetDevicePortsQuery()
+
   // DEPRECATED: Commenting out existing configuration API hook
   // const [getDeviceLatestConfig] = useLazyGetDeviceLatestConfigurationQuery()
 
@@ -716,6 +733,7 @@ const SensorSetupScreen = () => {
       }
       // Write current axle group configurations
       for (const axleGroup of data.axleGroups) {
+        // Convert display name to device name for writing to device
         const deviceName = formatAxleGroupNameForDevice(axleGroup.name, axleGroup.groupNumber)
         console.log(
           `Writing axle group ${axleGroup.groupNumber}: display name "${axleGroup.name}" -> device name "${deviceName}"`,
@@ -790,6 +808,7 @@ const SensorSetupScreen = () => {
 
   const editAxleGroup = (axleGroup: AxleGroupConfig) => {
     setSelectedAxleNumber(axleGroup.groupNumber)
+    // Use the display name from the axle group for editing
     setSelectedAxleName(axleGroup.name)
     setSelectedSensors(axleGroup.sensors)
     setEditingAxleGroup(axleGroup)
@@ -883,14 +902,22 @@ const SensorSetupScreen = () => {
   }
 
   const getAvailableAxleNames = (): string[] => {
+    // Get axle groups from the service based on device type
+    const deviceType = setupData.deviceType || 'truck'
+    const availableAxleGroups = AxleGroupsService.getDisplayNamesForDeviceType(deviceType)
+    
+    // If no data from service, fall back to hardcoded names for backward compatibility
+    const allAvailableNames = availableAxleGroups.length > 0 ? availableAxleGroups : AXLE_GROUP_NAMES
+    
     const usedNames = setupData.axleGroups
       .filter((ag) => (editingAxleGroup ? ag.groupNumber !== editingAxleGroup.groupNumber : true))
       .map((ag) => ag.name)
-    const available = AXLE_GROUP_NAMES.filter((name) => !usedNames.includes(name))
+    const available = allAvailableNames.filter((name) => !usedNames.includes(name))
+    // If editing, ensure the current name is available for selection
     if (editingAxleGroup && !available.includes(editingAxleGroup.name)) {
       available.push(editingAxleGroup.name)
     }
-    return available.length > 0 ? available : AXLE_GROUP_NAMES
+    return available.length > 0 ? available : allAvailableNames
   }
 
   const renderProgressBar = () => {
@@ -1349,7 +1376,7 @@ const SensorSetupScreen = () => {
                 .map((axleGroup: AxleGroupConfig) => (
                   <View key={axleGroup.groupNumber} style={styles.summaryAxleGroup}>
                     <Text style={styles.summaryAxleTitle}>
-                      Group {axleGroup.groupNumber}: {axleGroup.name}
+                      Group {axleGroup.groupNumber}: {AxleGroupsService.getDisplayForValue(axleGroup.name) || axleGroup.name}
                     </Text>
                     <Text style={styles.summaryAxleSensors}>
                       {getSensorDisplayText(axleGroup.sensors)} (0x
