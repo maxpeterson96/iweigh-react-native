@@ -497,4 +497,38 @@ export const styles = StyleSheet.create({
     textAlign: "center",
     lineHeight: 20,
   },
+  // Loading overlay styles for device card
+  deviceCardLoading: {
+    opacity: 0.6,
+  },
+  loadingOverlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "rgba(255, 255, 255)",
+    justifyContent: "center",
+    alignItems: "center",
+    borderRadius: 12,
+    zIndex: 1000,
+  },
+  loadingOverlayContent: {
+    alignItems: "center",
+    padding: 20,
+  },
+  loadingOverlayText: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#1D4185",
+    marginTop: 12,
+    textAlign: "center",
+  },
+  loadingOverlaySubtext: {
+    fontSize: 14,
+    color: "#6A7283",
+    marginTop: 6,
+    textAlign: "center",
+    lineHeight: 18,
+  },
 })

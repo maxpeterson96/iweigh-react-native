@@ -27,7 +27,7 @@
 
 "use client"
 import { useState, useEffect, useCallback, useRef } from "react"
-import { View, Text, ScrollView, Alert, RefreshControl, TouchableOpacity, Modal, findNodeHandle, Dimensions } from "react-native"
+import { View, Text, ScrollView, Alert, RefreshControl, TouchableOpacity, Modal, findNodeHandle, Dimensions, ActivityIndicator } from "react-native"
 import { useRoute, useFocusEffect, useNavigation } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
@@ -485,19 +485,7 @@ const DeviceDetailsScreen = () => {
   }
 
   // Show loading screen while establishing initial connection and loading data
-  if (isInitialLoading) {
-    return (
-      <View style={styles.container}>
-        <LoadingScreen
-          loadingText="Loading Device Data"
-          subtext={connectionMessage || `Connecting and reading device information...`}
-          containerStyle={styles.loadingContainer}
-          textStyle={styles.loadingText}
-          subtextStyle={styles.loadingSubtext}
-        />
-      </View>
-    )
-  }
+  // REMOVED: Full screen loading - now shows device card with loading overlay
 
   return (
     <View style={styles.container}>
@@ -534,7 +522,24 @@ const DeviceDetailsScreen = () => {
       */}
 
       {/* Main device card with header and axle weights */}
-      <View style={[styles.deviceCard, !isOnline && styles.deviceCardOffline]}>
+      <View style={[
+        styles.deviceCard, 
+        !isOnline && styles.deviceCardOffline,
+        isInitialLoading && styles.deviceCardLoading
+      ]}>
+        {/* Loading overlay - shown during initial connection and data loading */}
+        {isInitialLoading && (
+          <View style={styles.loadingOverlay}>
+            <View style={styles.loadingOverlayContent}>
+              <ActivityIndicator size="large" color="#1D4185" />
+              <Text style={styles.loadingOverlayText}>Loading Device Data</Text>
+              <Text style={styles.loadingOverlaySubtext}>
+                {connectionMessage || `Connecting and reading device information...`}
+              </Text>
+            </View>
+          </View>
+        )}
+
         {/* Device header with asset info and hamburger menu */}
         <View style={[styles.deviceHeader, !isOnline && styles.deviceHeaderOffline]}>
           <View style={styles.deviceHeaderContent}>
@@ -586,7 +591,8 @@ const DeviceDetailsScreen = () => {
               <TouchableOpacity
                 ref={menuButtonRef}
                 style={styles.menuButton}
-                onPress={openDropdownMenu}
+                onPress={isInitialLoading ? undefined : openDropdownMenu}
+                disabled={isInitialLoading}
               >
                 <View style={styles.menuButtonContainer}>
                   <Text style={styles.menuIcon}>☰</Text>
@@ -691,9 +697,9 @@ const DeviceDetailsScreen = () => {
           </>
         )}
 
-        {/* Dropdown menu for device actions */}
+        {/* Dropdown menu for device actions - disabled during loading */}
         <DropdownMenu
-          visible={showDropdownMenu}
+          visible={showDropdownMenu && !isInitialLoading}
           onRequestClose={() => setShowDropdownMenu(false)}
           overlayStyle={styles.modalOverlay}
           menuStyle={[
@@ -705,21 +711,41 @@ const DeviceDetailsScreen = () => {
             },
           ]}
         >
-          <TouchableOpacity style={styles.dropdownItem} onPress={handleConfigureSensors}>
+          <TouchableOpacity 
+            style={styles.dropdownItem} 
+            onPress={isInitialLoading ? undefined : handleConfigureSensors}
+            disabled={isInitialLoading}
+          >
             <Text style={styles.dropdownItemText}>Configure Sensors</Text>
           </TouchableOpacity>
           {displayDevice.scaleType === "truck" && (
-            <TouchableOpacity style={styles.dropdownItem} onPress={handleLinkedVehicles}>
+            <TouchableOpacity 
+              style={styles.dropdownItem} 
+              onPress={isInitialLoading ? undefined : handleLinkedVehicles}
+              disabled={isInitialLoading}
+            >
               <Text style={styles.dropdownItemText}>Linked Vehicles</Text>
             </TouchableOpacity>
           )}
-          <TouchableOpacity style={styles.dropdownItem} onPress={handleCalibrate}>
+          <TouchableOpacity 
+            style={styles.dropdownItem} 
+            onPress={isInitialLoading ? undefined : handleCalibrate}
+            disabled={isInitialLoading}
+          >
             <Text style={styles.dropdownItemText}>Calibrate Weights</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.dropdownItem} onPress={handleDeviceSettings}>
+          <TouchableOpacity 
+            style={styles.dropdownItem} 
+            onPress={isInitialLoading ? undefined : handleDeviceSettings}
+            disabled={isInitialLoading}
+          >
             <Text style={styles.dropdownItemText}>Device Settings</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.dropdownItem} onPress={handleSystemInfo}>
+          <TouchableOpacity 
+            style={styles.dropdownItem} 
+            onPress={isInitialLoading ? undefined : handleSystemInfo}
+            disabled={isInitialLoading}
+          >
             <Text style={styles.dropdownItemText}>System Information</Text>
           </TouchableOpacity>
         </DropdownMenu>
