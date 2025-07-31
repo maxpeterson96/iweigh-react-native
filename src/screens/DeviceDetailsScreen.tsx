@@ -30,8 +30,6 @@ import { useRoute, useNavigation } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
-import { useConnection } from "../context/ConnectionContext"
-import LoadingScreen from "../components/LoadingScreen"
 import ReconnectionIndicator from "../components/ReconnectionIndicator"
 import type { DeviceDetails, IWeighDevice } from "../types/Device"
 import type { RootStackParamList } from "../../App"
@@ -42,6 +40,7 @@ import DropdownMenu from "../components/DropdownMenu"
 import { View as RNView } from "react-native"
 import AxleWeightItem from "../components/AxleWeightItem"
 import LinkedAssetItem from "../components/LinkedAssetItem"
+import { useWeightFormatter } from "../hooks/useWeightFormatter"
 
 type DeviceDetailsScreenRouteProp = RouteProp<RootStackParamList, "DeviceDetails">
 type DeviceDetailsNavigationProp = StackNavigationProp<RootStackParamList, "DeviceDetails">
@@ -68,18 +67,10 @@ const DeviceDetailsScreen = () => {
   const [showDropdownMenu, setShowDropdownMenu] = useState(false)
   const menuButtonRef = useRef<RNView | null>(null)
   const [dropdownPosition, setDropdownPosition] = useState<{ top: number; left?: number } | null>(null)
-  const connectionMonitorCleanupRef = useRef<(() => void) | null>(null)
-  const gattPollingCleanupRef = useRef<(() => void) | null>(null)
-
   // Permission state using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
 
-  // Connection context for coordinating reconnection across screens
-  const {
-    setReconnecting,
-    clearReconnecting,
-    isDeviceReconnecting
-  } = useConnection()
+  const { formatWeight } = useWeightFormatter()
 
   const pollingIntervalRef = useRef<NodeJS.Timeout | null>(null)
   const isMountedRef = useRef(true)
@@ -237,6 +228,8 @@ const DeviceDetailsScreen = () => {
         pollingIntervalRef.current = null
       }
 
+      BleManager.cancelDeviceOperations(initialDevice.id)
+
       BleManager.disconnect(initialDevice.id).catch((err) => {
         console.warn("DEVICE_FETCH", "Error disconnecting during cleanup", err)
       })
@@ -317,6 +310,11 @@ const DeviceDetailsScreen = () => {
     navigation.navigate("LinkedVehicles", { device })
   }
 
+  const handleAppSettings = () => {
+    setShowDropdownMenu(false)
+    navigation.navigate("AppSettings")
+  }
+
   const openDropdownMenu = () => {
     setShowDropdownMenu(true)
 
@@ -391,13 +389,13 @@ const DeviceDetailsScreen = () => {
                   {displayGcw !== undefined && (
                     <View style={styles.infoRow}>
                       <Text style={styles.infoLabel}>GCW:</Text>
-                      <Text style={styles.infoValueLarge}>{displayGcw?.toLocaleString()} kg</Text>
+                      <Text style={styles.infoValueLarge}>{formatWeight(displayGcw)}</Text>
                     </View>
                   )}
                   {displayGvw !== undefined && (
                     <View style={styles.infoRow}>
                       <Text style={styles.infoLabel}>GVW:</Text>
-                      <Text style={styles.infoValueLarge}>{displayGvw.toLocaleString()} kg</Text>
+                      <Text style={styles.infoValueLarge}>{formatWeight(displayGvw)}</Text>
                     </View>
                   )}
                 </>
@@ -468,7 +466,7 @@ const DeviceDetailsScreen = () => {
                   return (
                     <AxleWeightItem
                       name="No configured axles"
-                      value="0 kg"
+                      value={formatWeight(0)}
                       styles={styles}
                     />
                   )
@@ -482,7 +480,7 @@ const DeviceDetailsScreen = () => {
                     <AxleWeightItem
                       key={`${device.id}-axle-${index}`}
                       name={axleName}
-                      value={`${axleGroup.weight.toLocaleString()} kg`}
+                      value={formatWeight(axleGroup.weight)}
                       valueColor={getWeightStatusColor(axleGroup.weight)}
                       styles={styles}
                     />
@@ -550,6 +548,9 @@ const DeviceDetailsScreen = () => {
           </TouchableOpacity>
           <TouchableOpacity style={styles.dropdownItem} onPress={handleSystemInfo}>
             <Text style={styles.dropdownItemText}>System Information</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.dropdownItem} onPress={handleAppSettings}>
+            <Text style={styles.dropdownItemText}>App Settings</Text>
           </TouchableOpacity>
         </DropdownMenu>
       </View>

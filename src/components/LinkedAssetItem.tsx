@@ -1,12 +1,15 @@
 import React from "react"
 import { View, Text, StyleSheet } from "react-native"
 import type { LinkedAsset } from "../types/Device"
+import { useWeightFormatter } from "../hooks/useWeightFormatter"
 
 interface Props {
   asset: LinkedAsset
 }
 
 const LinkedAssetItem: React.FC<Props> = ({ asset }) => {
+  const { formatWeight } = useWeightFormatter()
+
   const getAssetName = () => {
     if (asset.friendlyName && asset.friendlyName.trim()) {
       return asset.friendlyName
@@ -25,7 +28,7 @@ const LinkedAssetItem: React.FC<Props> = ({ asset }) => {
   }
 
   const assetName = getAssetName()
-  const title = `${assetName} - GVW: ${asset.gvw.toLocaleString()} kg`
+  const title = `${assetName} - GVW: ${formatWeight(asset.gvw)}`
 
   return (
     <View style={styles.container}>
@@ -37,7 +40,7 @@ const LinkedAssetItem: React.FC<Props> = ({ asset }) => {
         {asset.axleGroups.map((ag, idx) => (
           <View key={idx} style={styles.axleRow}>
             <Text style={styles.axleName}>{ag.name}</Text>
-            <Text style={styles.axleWeight}>{ag.weight.toLocaleString()} kg</Text>
+            <Text style={styles.axleWeight}>{formatWeight(ag.weight)}</Text>
           </View>
         ))}
       </View>

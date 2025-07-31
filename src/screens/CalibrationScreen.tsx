@@ -18,6 +18,7 @@ import type { RootStackParamList } from "../../App"
 import { BleManager } from "../services/BleManager"
 import { BleConstants } from "../constants/BleConstants"
 import { styles } from "./styles/CalibrationStyle"
+import { useWeightFormatter } from "../hooks/useWeightFormatter"
 import { CalibrationType, AxleGroupCalibration } from "../types/ScreenInterfaces"
 import { IWeighDevice } from "../types/Device"
 import LoadingScreen from "../components/LoadingScreen"
@@ -46,6 +47,8 @@ const CalibrationScreen = () => {
   const route = useRoute<CalibrationScreenRouteProp>()
   const { device } = route.params || {}
 
+  const { formatWeight } = useWeightFormatter()
+
   // State for axle groups, calibration, and UI
   const [axleGroups, setAxleGroups] = useState<AxleGroupCalibration[]>([])
   const [selectedAxleGroup, setSelectedAxleGroup] = useState<AxleGroupCalibration | null>(null)
@@ -58,12 +61,12 @@ const CalibrationScreen = () => {
   const [showCalibrationModal, setShowCalibrationModal] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [showGroupDropdown, setShowGroupDropdown] = useState(false)
-  
+
   // Permissions using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
 
   // Connection context to check for ongoing reconnections
-  const { 
+  const {
     isDeviceReconnecting
   } = useConnection()
 
@@ -275,7 +278,7 @@ const CalibrationScreen = () => {
   // Helper function for graceful connection attempts
   const ensureConnection = async (): Promise<boolean> => {
     if (!device?.id) return false
-    
+
     try {
       const isConnected = await BleManager.isDeviceConnected(device.id)
       if (!isConnected) {
@@ -552,7 +555,7 @@ const CalibrationScreen = () => {
                     <View style={styles.calibrationControls}>
                       <CalibrationCard
                         title="Heavy Weight"
-                        value={selectedAxleGroup.heavyWeight > 0 ? `${selectedAxleGroup.heavyWeight.toLocaleString()} kg` : "Not Set"}
+                        value={selectedAxleGroup.heavyWeight > 0 ? formatWeight(selectedAxleGroup.heavyWeight) : "Not Set"}
                         onPress={() => startCalibration("heavy")}
                         disabled={activeCalibrationType === "empty" || selectedAxleGroup.isCalibrating}
                         buttonText={selectedAxleGroup.heavyWeight > 0 ? "Recalibrate" : "Calibrate"}
@@ -564,9 +567,9 @@ const CalibrationScreen = () => {
                         isCalibrating={selectedAxleGroup.isCalibrating && activeCalibrationType === "heavy"}
                         styles={styles}
                       />
-                      <CalibrationCard
-                        title="Empty Weight"
-                        value={selectedAxleGroup.emptyWeight > 0 ? `${selectedAxleGroup.emptyWeight.toLocaleString()} kg` : "Not Set"}
+                                              <CalibrationCard
+                          title="Empty Weight"
+                          value={selectedAxleGroup.emptyWeight > 0 ? formatWeight(selectedAxleGroup.emptyWeight) : "Not Set"}
                         onPress={() => startCalibration("empty")}
                         disabled={activeCalibrationType === "heavy" || selectedAxleGroup.isCalibrating}
                         buttonText={selectedAxleGroup.emptyWeight > 0 ? "Recalibrate" : "Calibrate"}
@@ -638,7 +641,7 @@ const CalibrationScreen = () => {
                       <View style={styles.calibrationControls}>
                         <CalibrationCard
                           title="Heavy Weight"
-                          value={selectedAxleGroup.heavyWeight > 0 ? `${selectedAxleGroup.heavyWeight.toLocaleString()} kg` : "Not Set"}
+                          value={selectedAxleGroup.heavyWeight > 0 ? formatWeight(selectedAxleGroup.heavyWeight) : "Not Set"}
                           onPress={() => startCalibration("heavy")}
                           disabled={activeCalibrationType === "empty" || selectedAxleGroup.isCalibrating}
                           buttonText={selectedAxleGroup.heavyWeight > 0 ? "Recalibrate" : "Calibrate"}
@@ -650,9 +653,9 @@ const CalibrationScreen = () => {
                           isCalibrating={selectedAxleGroup.isCalibrating && activeCalibrationType === "heavy"}
                           styles={styles}
                         />
-                        <CalibrationCard
-                          title="Empty Weight"
-                          value={selectedAxleGroup.emptyWeight > 0 ? `${selectedAxleGroup.emptyWeight.toLocaleString()} kg` : "Not Set"}
+                                              <CalibrationCard
+                        title="Empty Weight"
+                        value={selectedAxleGroup.emptyWeight > 0 ? formatWeight(selectedAxleGroup.emptyWeight) : "Not Set"}
                           onPress={() => startCalibration("empty")}
                           disabled={activeCalibrationType === "heavy" || selectedAxleGroup.isCalibrating}
                           buttonText={selectedAxleGroup.emptyWeight > 0 ? "Recalibrate" : "Calibrate"}
