@@ -28,9 +28,12 @@ import FilterOption from "../components/FilterOption"
 import SignalBars from "../components/SignalBars"
 import DeviceCard from "../components/DeviceCard"
 import AuthenticationService from "../services/AuthenticationService"
+import SideModal from "../components/SideModal"
+import { SideMenuItem, SideMenuSeparator, SideMenuGroup } from "../components/SideMenuItems"
+import { useWeightFormatter } from "../hooks/useWeightFormatter"
 
 // ScanScreen: Device Discovery and Advertisement Data Display
-// 
+//
 // Data Source Usage:
 // - USES: Advertisement data for device discovery, real-time weight display, and device cards
 // - PASSES: Only minimal connection data (id, name) to DeviceDetailsScreen
@@ -84,6 +87,7 @@ const BottomSheet = ({ visible, onClose, children }: any) => {
 const ScanScreen = (props: any) => {
   const navigation = useNavigation<ScanScreenNavigationProp>()
   const insets = useSafeAreaInsets()
+  const { formatWeight } = useWeightFormatter()
   const [devices, setDevices] = useState<IWeighDevice[]>([])
   const [refreshing, setRefreshing] = useState(false)
   const [searchQuery, setSearchQuery] = useState("")
@@ -105,6 +109,7 @@ const ScanScreen = (props: any) => {
   const [showFilterModal, setShowFilterModal] = useState(false)
   const [isRestarting, setIsRestarting] = useState(false)
   const [signedIn, setSignedIn] = useState<boolean>(false)
+  const [showHeaderMenu, setShowHeaderMenu] = useState(false)
 
   // Refs for stable sorting with sticky positioning
   const lastSortOrderRef = useRef<string[]>([])
@@ -187,7 +192,7 @@ const ScanScreen = (props: any) => {
           }
           return validDevices;
         });
-        
+
         setLastUpdateTime(new Date());
 
         // Update status occasionally to avoid UI noise
@@ -217,7 +222,7 @@ const ScanScreen = (props: any) => {
     useCallback(() => {
       // Don't clear devices on focus - preserve existing data to prevent re-rendering
       // Only clear on explicit refresh
-      
+
       // Register for continuous real-time updates
       BleManager.registerGlobalUpdateCallback(handleRealTimeUpdates)
 
@@ -449,7 +454,7 @@ const ScanScreen = (props: any) => {
 
       // Don't fetch cached devices - wait for real-time updates
       setLastUpdateTime(new Date())
-      
+
     } catch (error) {
       setScanStatus("Fresh scan failed - attempting to restart monitoring...")
 
@@ -476,22 +481,25 @@ const ScanScreen = (props: any) => {
     (device: IWeighDevice) => {
       // Only navigate if device is online
       if (device.isOnline !== false) {
-        console.log(`ScanScreen: Navigating to DeviceDetailsScreen with minimal data (id, name) - all device details will be read from GATT`)
-        // Pass only essential connection data - DeviceDetailsScreen reads everything else from GATT
-        const minimalDeviceData: IWeighDevice = {
-          id: device.id,
-          name: device.name || "Unknown Device", 
-          rssi: device.rssi || -100,
+        console.log("DEVICE_FETCH", "Device clicked - navigating to details", {
+          deviceId: device.id,
+          deviceName: device.name,
+          serialNumber: device.serialNumber,
+          scaleType: device.scaleType,
           isOnline: device.isOnline,
-          lastSeen: device.lastSeen || Date.now(),
-          // Placeholder values - DeviceDetailsScreen will replace these with GATT data
-          serialNumber: "Will be read from GATT",
-          scaleType: "Will be read from GATT", 
-          isConfigured: false,
-          gvw: 0,
-          axleGroups: [],
-        }
-        navigation.navigate("DeviceDetails", { device: minimalDeviceData })
+          isConfigured: device.isConfigured,
+          weightBroadcastEnabled: device.weightBroadcastEnabled,
+          currentGvw: device.gvw,
+          currentGcw: device.gcw,
+          axleGroupsCount: device.axleGroups?.length || 0,
+        })
+        navigation.navigate("DeviceDetails", { device })
+      } else {
+        console.log("DEVICE_FETCH", "Device click ignored - device offline", {
+          deviceId: device.id,
+          deviceName: device.name,
+          isOnline: device.isOnline,
+        })
       }
     },
     [navigation],
@@ -525,7 +533,7 @@ const ScanScreen = (props: any) => {
       } else {
         // Check if RSSI change is significant enough to warrant reordering
         const rssiDifference = Math.abs(currentRssi - existing.rssi)
-        
+
         if (rssiDifference >= RSSI_CHANGE_THRESHOLD) {
           // Significant RSSI change - update the tracking but only if enough time has passed
           const timeSinceLastChange = now - existing.timestamp
@@ -594,7 +602,7 @@ const ScanScreen = (props: any) => {
       if (previousOrder.length > 0) {
         const aIndex = previousOrder.indexOf(a.id || '')
         const bIndex = previousOrder.indexOf(b.id || '')
-        
+
         if (aIndex !== -1 && bIndex !== -1) {
           return aIndex - bIndex
         }
@@ -963,7 +971,7 @@ const ScanScreen = (props: any) => {
           {/* Weight Information */}
           {normalizedDevice.weightBroadcastEnabled === false ? (
             <View style={styles.deviceFooter}>
-              <View style={[styles.statusBadge, styles.unconfiguredBadge, { marginTop: 8, marginBottom: 12 }]}> 
+              <View style={[styles.statusBadge, styles.unconfiguredBadge, { marginTop: 8, marginBottom: 12 }]}>
                 <Text style={styles.statusBadgeText}>WEIGHT BROADCAST DISABLED</Text>
               </View>
             </View>
@@ -973,8 +981,8 @@ const ScanScreen = (props: any) => {
               {gvw !== undefined && gvw !== null && (
                 <View style={styles.gvwSection}>
                   <Text style={styles.gvwLabel}>GVW: </Text>
-                  <Text style={[styles.gvwValue, { color: getWeightStatusColor(gvw) }]}> 
-                    {gvw.toLocaleString()} kg
+                  <Text style={[styles.gvwValue, { color: getWeightStatusColor(gvw) }]}>
+                    {formatWeight(gvw)}
                   </Text>
                 </View>
               )}
@@ -983,8 +991,8 @@ const ScanScreen = (props: any) => {
               {gcw !== undefined && gcw !== null && (
                 <View style={styles.gcwSection}>
                   <Text style={styles.gcwLabel}>GCW: </Text>
-                  <Text style={[styles.gcwValue, { color: getWeightStatusColor(gcw) }]}> 
-                    {gcw.toLocaleString()} kg
+                  <Text style={[styles.gcwValue, { color: getWeightStatusColor(gcw) }]}>
+                    {formatWeight(gcw)}
                   </Text>
                 </View>
               )}
@@ -1008,7 +1016,7 @@ const ScanScreen = (props: any) => {
                       <View key={`${normalizedDevice.id}-axle-${index}`} style={styles.axleWeightItem}>
                         <Text style={styles.axleWeightLabel}>{axleName}: </Text>
                         <Text style={styles.axleWeightValue}>
-                          {axleWeight > 0 ? `${axleWeight.toLocaleString()} kg` : "0 kg"}
+                          {axleWeight > 0 ? formatWeight(axleWeight) : formatWeight(0)}
                         </Text>
                         <View style={[styles.qualityIndicator, { backgroundColor: getQualityColor(axleQuality) }]} />
                       </View>
@@ -1054,6 +1062,7 @@ const ScanScreen = (props: any) => {
       getSignalColor,
       getTimeSinceLastSeen,
       getQualityColor,
+      formatWeight,
     ],
   )
 
@@ -1076,41 +1085,54 @@ const ScanScreen = (props: any) => {
     return unsubscribe;
   }, [navigation]);
 
+  // Header menu handlers
+  const handleAppSettings = () => {
+    setShowHeaderMenu(false)
+    navigation.navigate('AppSettings')
+  }
+
+  const handleSignOut = async () => {
+    setShowHeaderMenu(false)
+    if (signedIn) {
+      Alert.alert(
+        "Sign Out",
+        "Are you sure you want to sign out?",
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Sign Out",
+            style: "destructive",
+            onPress: async () => {
+              await AuthenticationService.signOut()
+              setSignedIn(false)
+              navigation.replace('SignIn')
+            },
+          },
+        ]
+      )
+    } else {
+      navigation.replace('SignIn')
+    }
+  }
+
+  const openHeaderMenu = () => {
+    setShowHeaderMenu(true)
+  }
+
   React.useLayoutEffect(() => {
     navigation.setOptions({
       headerRight: () => (
         <TouchableOpacity
-          onPress={async () => {
-            if (signedIn) {
-              Alert.alert(
-                "Sign Out",
-                "Are you sure you want to sign out?",
-                [
-                  { text: "Cancel", style: "cancel" },
-                  {
-                    text: "Sign Out",
-                    style: "destructive",
-                    onPress: async () => {
-                      await AuthenticationService.signOut();
-                      setSignedIn(false);
-                      navigation.replace('SignIn');
-                    },
-                  },
-                ]
-              );
-            } else {
-              navigation.replace('SignIn');
-            }
-          }}
-          style={{ marginRight: 16 }}
+          onPress={openHeaderMenu}
+          style={{ marginRight: 16, padding: 4 }}
         >
-          <Text style={{ color: '#FFFFFF', fontWeight: '600', fontSize: 16 }}>
-            {signedIn ? 'Sign Out' : 'Sign In'}
+          <Text style={{ color: '#FFFFFF', fontWeight: '600', fontSize: 18 }}>
+            ☰
           </Text>
         </TouchableOpacity>
       ),
     });
-  }, [navigation, signedIn]);
+  }, [navigation]);
 
   return (
     <View style={styles.container}>
@@ -1271,6 +1293,56 @@ const ScanScreen = (props: any) => {
           <Text style={styles.floatingButtonText}>Scan</Text>
         )}
       </TouchableOpacity>
+
+      <SideModal
+        visible={showHeaderMenu}
+        onRequestClose={() => setShowHeaderMenu(false)}
+      >
+        <SideMenuGroup title="Account">
+          <SideMenuItem
+            title={signedIn ? "Account" : "Sign In"}
+            icon="👤"
+            onPress={() => {
+              setShowHeaderMenu(false)
+              if (signedIn) {
+                console.log("Navigate to account")
+              } else {
+                navigation.replace('SignIn')
+              }
+            }}
+          />
+        </SideMenuGroup>
+
+        <SideMenuGroup title="Settings">
+          <SideMenuItem
+            title="App Settings"
+            icon="⚙️"
+            onPress={handleAppSettings}
+          />
+        </SideMenuGroup>
+
+        <SideMenuGroup title="Support">
+          <SideMenuItem
+            title="Help & Support"
+            icon="❓"
+            onPress={() => {
+              setShowHeaderMenu(false)
+              console.log("Navigate to help")
+            }}
+          />
+        </SideMenuGroup>
+
+        <SideMenuSeparator />
+
+        {signedIn && (
+          <SideMenuItem
+            title="Sign Out"
+            icon="🚪"
+            destructive={true}
+            onPress={handleSignOut}
+          />
+        )}
+      </SideModal>
     </View>
   )
 }

@@ -13,12 +13,14 @@ import type { IWeighDevice } from "./src/types/Device"
 import LinkedVehiclesScreen from "./src/screens/LinkedVehiclesScreen"
 import SignInScreen from "./src/screens/SignInScreen"
 import SignUpScreen from "./src/screens/SignUpScreen"
+import AppSettingsScreen from "./src/screens/AppSettingsScreen"
 import AuthenticationService from "./src/services/AuthenticationService"
 import LoadingScreen from "./src/components/LoadingScreen"
 import { ConnectionProvider } from "./src/context/ConnectionContext"
 
 import { Provider } from "react-redux"
 import { store } from "./src/store/store"
+import { loadSettings } from "./src/store/settingsSlice"
 
 export type RootStackParamList = {
   SignIn: undefined
@@ -30,6 +32,7 @@ export type RootStackParamList = {
   Settings: { device: IWeighDevice }
   SystemInfo: { device: IWeighDevice }
   LinkedVehicles: { device: IWeighDevice }
+  AppSettings: undefined
 }
 
 const Stack = createStackNavigator<RootStackParamList>()
@@ -43,19 +46,24 @@ const App = () => {
     const initializeApp = async () => {
       try {
         console.log('[App] Initializing app...')
-        
+
         // First clean any invalid permissions from the cache
         await AuthenticationService.cleanPermissionsCache()
-        
+
         // Then initialize the permissions cache
         await AuthenticationService.initializePermissionsCache()
         console.log('[App] Permissions cache initialized')
+
+        // Initialize app settings
+        console.log('[App] Loading app settings...')
+        await store.dispatch(loadSettings())
+        console.log('[App] App settings loaded')
 
         // Check authentication status and attempt token refresh
         console.log('[App] Checking authentication status...')
         const authState = await AuthenticationService.tryAutoLogin()
         console.log('[App] Authentication state:', authState)
-        
+
         if (authState === 'authenticated') {
           setInitialRoute("Home")
           console.log('[App] User is authenticated, navigating to Home')
@@ -72,11 +80,10 @@ const App = () => {
         console.log('[App] App initialization complete')
       }
     }
-    
+
     initializeApp()
   }, [])
 
-  // Show loading screen while initializing
   if (!isAppReady) {
     return (
       <Provider store={store}>
@@ -97,7 +104,7 @@ const App = () => {
             initialRouteName={initialRoute}
             screenOptions={{
               headerStyle: {
-                backgroundColor: "#1D4185", // primary blue
+                backgroundColor: "#1D4185",
                 elevation: 0,
                 shadowOpacity: 0,
                 borderBottomWidth: 1,
@@ -215,6 +222,18 @@ const App = () => {
               component={LinkedVehiclesScreen}
               options={{
                 title: "Linked Vehicles",
+                headerTitleStyle: {
+                  fontWeight: "600",
+                  fontSize: 18,
+                  color: "#FFFFFF",
+                },
+              }}
+            />
+            <Stack.Screen
+              name="AppSettings"
+              component={AppSettingsScreen}
+              options={{
+                title: "App Settings",
                 headerTitleStyle: {
                   fontWeight: "600",
                   fontSize: 18,
