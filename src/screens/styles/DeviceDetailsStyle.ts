@@ -499,7 +499,7 @@ export const styles = StyleSheet.create({
   },
   // Loading overlay styles for device card
   deviceCardLoading: {
-    opacity: 0.6,
+    opacity: 0.9,
   },
   loadingOverlay: {
     position: "absolute",
