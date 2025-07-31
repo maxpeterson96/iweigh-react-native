@@ -26,6 +26,7 @@ import LinkedVehicleCard from "../components/LinkedVehicleCard"
 import NearbyTrailerCard from "../components/NearbyTrailerCard"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
+import { useWeightFormatter } from "../hooks/useWeightFormatter"
 
 type LinkedVehiclesScreenRouteProp = RouteProp<RootStackParamList, "LinkedVehicles">
 type LinkedVehiclesNavigationProp = StackNavigationProp<RootStackParamList, "LinkedVehicles">
@@ -67,6 +68,9 @@ const LinkedVehiclesScreen = () => {
   
   // Permissions using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
+
+  // Weight formatting hook
+  const { formatWeight } = useWeightFormatter()
 
   // LinkedVehiclesScreen: Manage and display linked trailers for a device
   // Imports and setup
@@ -542,6 +546,7 @@ const LinkedVehiclesScreen = () => {
                     linkedVehicle={linkedVehicle}
                     isUnlinking={isUnlinking}
                     onUnlink={() => handleUnlinkTrailer(linkedVehicle)}
+                    formatWeight={formatWeight}
                     styles={styles}
                   />
                 ))}
@@ -574,6 +579,7 @@ const LinkedVehiclesScreen = () => {
                     onLink={() => handleLinkTrailer(trailer)}
                     getSignalBars={getSignalBars}
                     getSignalColor={getSignalColor}
+                    formatWeight={formatWeight}
                     styles={styles}
                   />
                 ))}

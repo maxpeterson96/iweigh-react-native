@@ -929,6 +929,7 @@ export class CharacteristicManager {
 
         // Read linked assets information
         try {
+          // COMMENTED FOR TESTING: Uncomment to enable polling
           // data.linkedAssets = await this.readLinkedAssets(device)
         } catch (error) {
           console.warn("Failed to read linked assets:", error)

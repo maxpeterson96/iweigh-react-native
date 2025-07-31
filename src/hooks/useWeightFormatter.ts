@@ -24,9 +24,19 @@ export const useWeightFormatter = () => {
     return weightUnit
   }
 
+  const convertFromKg = (weightInKg: number): number => {
+    return WeightConverter.convertFromKg(weightInKg, weightUnit)
+  }
+
+  const convertToKg = (weight: number): number => {
+    return WeightConverter.convertToKg(weight, weightUnit)
+  }
+
   return {
     formatWeight,
     getUnitSymbol,
     getCurrentUnit,
+    convertFromKg,
+    convertToKg,
   }
 }

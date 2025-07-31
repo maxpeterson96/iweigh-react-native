@@ -7,6 +7,7 @@ interface NearbyTrailerCardProps {
   onLink: () => void
   getSignalBars: (rssi: number) => boolean[]
   getSignalColor: (rssi: number) => string
+  formatWeight: (weightInKg: number, options?: { showUnit?: boolean; decimals?: number }) => string
   styles: any
 }
 
@@ -16,6 +17,7 @@ const NearbyTrailerCard: React.FC<NearbyTrailerCardProps> = ({
   onLink,
   getSignalBars,
   getSignalColor,
+  formatWeight,
   styles,
 }) => (
   <TouchableOpacity
@@ -54,7 +56,7 @@ const NearbyTrailerCard: React.FC<NearbyTrailerCardProps> = ({
     {trailer.gvw > 0 && (
       <View style={styles.nearbyTrailerDetails}>
         <Text style={styles.nearbyTrailerWeight}>
-          Current Weight: {trailer.gvw.toLocaleString()} kg
+          Current Weight: {formatWeight(trailer.gvw, { showUnit: true })}
         </Text>
       </View>
     )}

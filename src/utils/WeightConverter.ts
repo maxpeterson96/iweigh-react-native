@@ -3,9 +3,18 @@ import { WeightUnit } from "../store/settingsSlice"
 const KG_TO_LB_RATIO = 2.20462
 
 export class WeightConverter {
-  static getUnitSymbol(weightUnit: string): string {
-    throw new Error('Method not implemented.')
+  static getUnitSymbol(weightUnit: WeightUnit): string {
+    return weightUnit === "lbs" ? "lbs" : "kgs"
   }
+  
+  static convertFromKg(weightInKg: number, targetUnit: WeightUnit): number {
+    return targetUnit === "lbs" ? weightInKg * KG_TO_LB_RATIO : weightInKg
+  }
+  
+  static convertToKg(weight: number, sourceUnit: WeightUnit): number {
+    return sourceUnit === "lbs" ? weight / KG_TO_LB_RATIO : weight
+  }
+  
   static formatWeight(weightInKg: number, options?: {
     unit?: WeightUnit
     showUnit?: boolean

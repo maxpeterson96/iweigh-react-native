@@ -27,6 +27,7 @@ import AxleGroupListItem from "../components/AxleGroupListItem"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useConnection } from "../context/ConnectionContext"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
+import { useWeightFormatter } from "../hooks/useWeightFormatter"
 
 // CalibrationScreen: Handles calibration of axle groups for a device
 // NOTE: This screen relies on the shared device connection from DeviceDetailsScreen
@@ -82,6 +83,9 @@ const CalibrationScreen = () => {
   
   // Permissions using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
+
+  // Weight formatting hook
+  const { formatWeight, getUnitSymbol, convertFromKg, convertToKg } = useWeightFormatter()
 
   // Connection context to check for ongoing reconnections
   const { 
@@ -392,9 +396,12 @@ const CalibrationScreen = () => {
 
     setActiveCalibrationType(type)
     setCalibratingGroupNumber(selectedAxleGroup.groupNumber)
-    setCalibrationWeight(
-      type === "heavy" ? selectedAxleGroup.heavyWeight.toString() : selectedAxleGroup.emptyWeight.toString(),
-    )
+    
+    // Convert the current weight from kg to user's preferred unit for display
+    const currentWeightInKg = type === "heavy" ? selectedAxleGroup.heavyWeight : selectedAxleGroup.emptyWeight
+    const currentWeightInUserUnit = convertFromKg(currentWeightInKg)
+    setCalibrationWeight(currentWeightInUserUnit.toString())
+    
     setShowCalibrationModal(true)
 
     setAxleGroups((prev) =>
@@ -424,18 +431,26 @@ const CalibrationScreen = () => {
       return
     }
 
-    const weight = Number.parseInt(calibrationWeight, 10)
-    if (isNaN(weight) || weight < 0 || weight > 16777215) {
-      Alert.alert("Invalid Weight", "Please enter a valid weight between 0 and 16,777,215 kg.")
+    // Parse user input and convert to kg for device storage
+    const weightInUserUnit = Number.parseFloat(calibrationWeight)
+    if (isNaN(weightInUserUnit) || weightInUserUnit < 0) {
+      Alert.alert("Invalid Weight", `Please enter a valid weight greater than or equal to 0 ${getUnitSymbol()}.`)
+      return
+    }
+    
+    // Convert from user's preferred unit to kg for device storage
+    const weightInKg = Math.round(convertToKg(weightInUserUnit))
+    if (weightInKg > 16777215) {
+      Alert.alert("Invalid Weight", `Weight is too large. Please enter a weight less than ${formatWeight(16777215, { showUnit: true })}.`)
       return
     }
 
     setIsSaving(true)
     try {
       const weightBytes = new Uint8Array(3)
-      weightBytes[0] = (weight >> 16) & 0xff
-      weightBytes[1] = (weight >> 8) & 0xff
-      weightBytes[2] = weight & 0xff
+      weightBytes[0] = (weightInKg >> 16) & 0xff
+      weightBytes[1] = (weightInKg >> 8) & 0xff
+      weightBytes[2] = weightInKg & 0xff
 
       const uuid =
         activeCalibrationType === "heavy"
@@ -456,7 +471,7 @@ const CalibrationScreen = () => {
         g.groupNumber === calibratingGroupNumber
           ? {
               ...g,
-              [activeCalibrationType === "heavy" ? "heavyWeight" : "emptyWeight"]: weight,
+              [activeCalibrationType === "heavy" ? "heavyWeight" : "emptyWeight"]: weightInKg,
               isCalibrating: false,
             }
           : g,
@@ -469,7 +484,7 @@ const CalibrationScreen = () => {
         setSelectedAxleGroup(updatedSelected)
       }
 
-      console.log(`Saved ${activeCalibrationType} calibration for group ${calibratingGroupNumber}: ${weight}kg`)
+      console.log(`Saved ${activeCalibrationType} calibration for group ${calibratingGroupNumber}: ${weightInKg}kg`)
 
       setShowCalibrationModal(false)
       setActiveCalibrationType(null)
@@ -653,7 +668,7 @@ const CalibrationScreen = () => {
                     <View style={styles.calibrationControls}>
                       <CalibrationCard
                         title="Heavy Weight"
-                        value={selectedAxleGroup.heavyWeight > 0 ? `${selectedAxleGroup.heavyWeight.toLocaleString()} kg` : "Not Set"}
+                        value={selectedAxleGroup.heavyWeight > 0 ? formatWeight(selectedAxleGroup.heavyWeight, { showUnit: true }) : "Not Set"}
                         onPress={() => startCalibration("heavy")}
                         disabled={activeCalibrationType === "empty" || selectedAxleGroup.isCalibrating}
                         buttonText={selectedAxleGroup.heavyWeight > 0 ? "Recalibrate" : "Calibrate"}
@@ -667,7 +682,7 @@ const CalibrationScreen = () => {
                       />
                       <CalibrationCard
                         title="Empty Weight"
-                        value={selectedAxleGroup.emptyWeight > 0 ? `${selectedAxleGroup.emptyWeight.toLocaleString()} kg` : "Not Set"}
+                        value={selectedAxleGroup.emptyWeight > 0 ? formatWeight(selectedAxleGroup.emptyWeight, { showUnit: true }) : "Not Set"}
                         onPress={() => startCalibration("empty")}
                         disabled={activeCalibrationType === "heavy" || selectedAxleGroup.isCalibrating}
                         buttonText={selectedAxleGroup.emptyWeight > 0 ? "Recalibrate" : "Calibrate"}
@@ -739,7 +754,7 @@ const CalibrationScreen = () => {
                       <View style={styles.calibrationControls}>
                         <CalibrationCard
                           title="Heavy Weight"
-                          value={selectedAxleGroup.heavyWeight > 0 ? `${selectedAxleGroup.heavyWeight.toLocaleString()} kg` : "Not Set"}
+                          value={selectedAxleGroup.heavyWeight > 0 ? formatWeight(selectedAxleGroup.heavyWeight, { showUnit: true }) : "Not Set"}
                           onPress={() => startCalibration("heavy")}
                           disabled={activeCalibrationType === "empty" || selectedAxleGroup.isCalibrating}
                           buttonText={selectedAxleGroup.heavyWeight > 0 ? "Recalibrate" : "Calibrate"}
@@ -753,7 +768,7 @@ const CalibrationScreen = () => {
                         />
                         <CalibrationCard
                           title="Empty Weight"
-                          value={selectedAxleGroup.emptyWeight > 0 ? `${selectedAxleGroup.emptyWeight.toLocaleString()} kg` : "Not Set"}
+                          value={selectedAxleGroup.emptyWeight > 0 ? formatWeight(selectedAxleGroup.emptyWeight, { showUnit: true }) : "Not Set"}
                           onPress={() => startCalibration("empty")}
                           disabled={activeCalibrationType === "heavy" || selectedAxleGroup.isCalibrating}
                           buttonText={selectedAxleGroup.emptyWeight > 0 ? "Recalibrate" : "Calibrate"}
@@ -808,7 +823,7 @@ const CalibrationScreen = () => {
 
             <View style={styles.modalBody}>
               <Text style={styles.modalDescription}>
-                Enter the {activeCalibrationType} weight for {selectedAxleGroup?.name}:
+                Enter the {activeCalibrationType} weight for {selectedAxleGroup?.name} in {getUnitSymbol()}:
               </Text>
 
               <View style={styles.inputContainer}>
@@ -816,12 +831,12 @@ const CalibrationScreen = () => {
                   style={styles.weightInput}
                   value={calibrationWeight}
                   onChangeText={setCalibrationWeight}
-                  placeholder="Enter weight in kg"
+                  placeholder={`Enter weight in ${getUnitSymbol()}`}
                   placeholderTextColor="#6A7283"
                   keyboardType="numeric"
                   selectTextOnFocus
                 />
-                <Text style={styles.inputUnit}>kg</Text>
+                <Text style={styles.inputUnit}>{getUnitSymbol()}</Text>
               </View>
             </View>
 

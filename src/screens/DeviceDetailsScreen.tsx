@@ -48,6 +48,7 @@ import { styles } from "./styles/DeviceDetailsStyle"
 import DropdownMenu from "../components/DropdownMenu"
 import { View as RNView } from "react-native"
 import AxleWeightItem from "../components/AxleWeightItem"
+import { useWeightFormatter } from "../hooks/useWeightFormatter"
 
 type DeviceDetailsScreenRouteProp = RouteProp<RootStackParamList, "DeviceDetails">
 type DeviceDetailsNavigationProp = StackNavigationProp<RootStackParamList, "DeviceDetails">
@@ -61,6 +62,7 @@ const DeviceDetailsScreen = () => {
   const insets = useSafeAreaInsets()
   const { device: initialDevice } = route.params
   const dispatch = useDispatch<AppDispatch>()
+  const { formatWeight } = useWeightFormatter()
 
   // Initialize device connection as owner with auto-connect and auto-disconnect
   const {
@@ -321,6 +323,7 @@ const DeviceDetailsScreen = () => {
     }
 
     if (isConnected) {
+      // COMMENTED FOR TESTING: Uncomment to enable polling
       // startLinkedAssetsPolling()
       // startWeightPolling()
     }
@@ -481,9 +484,6 @@ const DeviceDetailsScreen = () => {
     }
   }
 
-  // Utility: convert kg to lbs
-  const kgToLbs = (kg: number) => Math.round(kg * 2.20462)
-
   // Show loading screen while establishing initial connection and loading data
   if (isInitialLoading) {
     return (
@@ -565,7 +565,7 @@ const DeviceDetailsScreen = () => {
                 <>
                   {isOnline && displayGvw !== undefined && (
                     <Text style={styles.gvwLabel}>
-                      GVW: <Text style={styles.gvwValue}>{displayGvw.toLocaleString()} kg</Text>
+                      GVW: <Text style={styles.gvwValue}>{formatWeight(displayGvw, { showUnit: true })}</Text>
                       {isPollingWeights && (
                         <Text style={{ fontSize: 10, color: "#41851d", marginLeft: 4 }}>●</Text>
                       )}
@@ -573,7 +573,7 @@ const DeviceDetailsScreen = () => {
                   )}
                   {isOnline && displayGcw !== undefined && displayGcw !== null && (
                     <Text style={styles.gvwLabel}>
-                      GCW: <Text style={styles.gvwValue}>{displayGcw.toLocaleString()} kg</Text>
+                      GCW: <Text style={styles.gvwValue}>{formatWeight(displayGcw, { showUnit: true })}</Text>
                       {isPollingWeights && (
                         <Text style={{ fontSize: 10, color: "#41851d", marginLeft: 4 }}>●</Text>
                       )}
@@ -619,7 +619,7 @@ const DeviceDetailsScreen = () => {
                   return (
                     <AxleWeightItem
                       name="No configured axles"
-                      value="0 kg"
+                      value={formatWeight(0, { showUnit: true })}
                       styles={styles}
                     />
                   )
@@ -633,7 +633,7 @@ const DeviceDetailsScreen = () => {
                     <AxleWeightItem
                       key={`${displayDevice.id}-axle-${index}`}
                       name={axleName}
-                      value={`${axleGroup.weight.toLocaleString()} kg`}
+                      value={formatWeight(axleGroup.weight, { showUnit: true })}
                       valueColor={getWeightStatusColor(axleGroup.weight)}
                       styles={styles}
                     />
@@ -653,7 +653,7 @@ const DeviceDetailsScreen = () => {
             <View style={styles.axleWeightsList}>
               <AxleWeightItem
                 name="No axle data available"
-                value="0 kg"
+                value={formatWeight(0, { showUnit: true })}
                 styles={styles}
               />
             </View>

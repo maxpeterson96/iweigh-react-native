@@ -5,10 +5,11 @@ interface LinkedVehicleCardProps {
   linkedVehicle: any
   isUnlinking: boolean
   onUnlink: () => void
+  formatWeight: (weightInKg: number, options?: { showUnit?: boolean; decimals?: number }) => string
   styles: any
 }
 
-const LinkedVehicleCard: React.FC<LinkedVehicleCardProps> = ({ linkedVehicle, isUnlinking, onUnlink, styles }) => (
+const LinkedVehicleCard: React.FC<LinkedVehicleCardProps> = ({ linkedVehicle, isUnlinking, onUnlink, formatWeight, styles }) => (
   <View style={styles.linkedVehicleCard}>
     <View style={styles.linkedVehicleHeader}>
       <View style={styles.linkedVehicleInfo}>
@@ -48,7 +49,7 @@ const LinkedVehicleCard: React.FC<LinkedVehicleCardProps> = ({ linkedVehicle, is
         <Text style={styles.linkedVehicleType}>{linkedVehicle.device.scaleType.toUpperCase()}</Text>
         {linkedVehicle.device.gvw > 0 && (
           <Text style={styles.linkedVehicleWeight}>
-            Weight: {linkedVehicle.device.gvw.toLocaleString()} kg
+            Weight: {formatWeight(linkedVehicle.device.gvw, { showUnit: true })}
           </Text>
         )}
       </View>
