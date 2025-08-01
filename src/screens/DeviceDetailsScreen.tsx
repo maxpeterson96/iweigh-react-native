@@ -30,6 +30,7 @@ import { useState, useEffect, useCallback, useRef } from "react"
 import { View, Text, ScrollView, Alert, RefreshControl, TouchableOpacity, Modal, findNodeHandle, Dimensions, ActivityIndicator } from "react-native"
 import { useRoute, useFocusEffect, useNavigation } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
+import * as Progress from 'react-native-progress'
 import { BleManager } from "../services/BleManager"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useConnection } from "../context/ConnectionContext"
@@ -100,6 +101,11 @@ const DeviceDetailsScreen = () => {
   const [currentWeights, setCurrentWeights] = useState<{ gvw: number; gcw?: number } | null>(null)
   const [isPollingWeights, setIsPollingWeights] = useState(false)
   const weightPollingIntervalRef = useRef<NodeJS.Timeout | null>(null)
+
+  // Lazy loading state for progressive data loading - start with loading states true
+  const [isLoadingWeightData, setIsLoadingWeightData] = useState(true)
+  const [isLoadingLinkedAssets, setIsLoadingLinkedAssets] = useState(true)
+  const [hasLoadedInitialData, setHasLoadedInitialData] = useState(false)
 
   const POLLING_INTERVAL = 50 // 50ms for linked assets
   const WEIGHT_POLLING_INTERVAL = 50 // 50ms for GVW/GCW
@@ -323,10 +329,84 @@ const DeviceDetailsScreen = () => {
       }, WEIGHT_POLLING_INTERVAL)
     }
 
+    // Lazy loading function for additional device data
+    const lazyLoadDeviceData = async () => {
+      if (!isConnected || !device?.id) {
+        // If not connected yet, keep loading states true
+        return
+      }
+      
+      // If we've already loaded initial data, don't reload
+      if (hasLoadedInitialData) {
+        return
+      }
+
+      console.log("LAZY_LOAD", "Starting lazy load of additional device data", {
+        deviceId: device.id,
+        deviceName: device.name,
+      })
+
+      try {
+        // Loading states are already true from initialization
+        
+        // Load linked assets from integrator service
+        try {
+          console.log("LAZY_LOAD", "Loading linked assets from integrator service")
+          const linkedAssetsData = await BleManager.readLinkedAssetsOnly(device.id)
+          
+          if (isMountedRef.current) {
+            setLinkedAssets(linkedAssetsData || [])
+            setIsLoadingLinkedAssets(false)
+            console.log("LAZY_LOAD", "Linked assets loaded successfully", {
+              count: linkedAssetsData?.length || 0
+            })
+          }
+        } catch (error) {
+          console.warn("LAZY_LOAD", "Failed to load linked assets", error)
+          if (isMountedRef.current) {
+            setIsLoadingLinkedAssets(false)
+          }
+        }
+
+        // Load additional weight data (this will be used for polling later)
+        try {
+          console.log("LAZY_LOAD", "Loading additional weight data")
+          const weightData = await BleManager.readWeightDataOnly(device.id)
+          
+          if (isMountedRef.current) {
+            setCurrentWeights(weightData)
+            setIsLoadingWeightData(false)
+            console.log("LAZY_LOAD", "Weight data loaded successfully")
+          }
+        } catch (error) {
+          console.warn("LAZY_LOAD", "Failed to load weight data", error)
+          if (isMountedRef.current) {
+            setIsLoadingWeightData(false)
+          }
+        }
+
+        // Mark initial data as loaded and start polling
+        if (isMountedRef.current) {
+          setHasLoadedInitialData(true)
+          
+          // Now start polling for real-time updates
+          console.log("LAZY_LOAD", "Starting polling for real-time updates")
+          // startLinkedAssetsPolling()
+          // startWeightPolling()
+        }
+
+      } catch (error) {
+        console.error("LAZY_LOAD", "Error during lazy loading", error)
+        if (isMountedRef.current) {
+          setIsLoadingWeightData(false)
+          setIsLoadingLinkedAssets(false)
+        }
+      }
+    }
+
     if (isConnected) {
-      // COMMENTED FOR TESTING: Uncomment to enable polling
-      // startLinkedAssetsPolling()
-      // startWeightPolling()
+      // Start lazy loading of additional data after connection is established
+      lazyLoadDeviceData()
     }
 
     return () => {
@@ -349,7 +429,7 @@ const DeviceDetailsScreen = () => {
         weightPollingIntervalRef.current = null
       }
     }
-  }, [isConnected, device?.id, device?.name])
+  }, [isConnected, device?.id, device?.name, hasLoadedInitialData])
 
   // DEPRECATED: Focus effect and manual connection handling removed
   // Connection is now managed by Redux and the useDeviceConnection hook
@@ -531,29 +611,15 @@ const DeviceDetailsScreen = () => {
       {/* Main device card with header and axle weights */}
       <View style={[
         styles.deviceCard, 
-        !isOnline && styles.deviceCardOffline,
-        isInitialLoading && styles.deviceCardLoading
+        !isOnline && styles.deviceCardOffline
       ]}>
-        {/* Loading overlay - shown during initial connection and data loading */}
-        {isInitialLoading && (
-          <View style={styles.loadingOverlay}>
-            <View style={styles.loadingOverlayContent}>
-              <ActivityIndicator size="large" color="#1D4185" />
-              <Text style={styles.loadingOverlayText}>Loading Device Data</Text>
-              <Text style={styles.loadingOverlaySubtext}>
-                {connectionMessage || `Connecting and reading device information...`}
-              </Text>
-            </View>
-          </View>
-        )}
-
         {/* Device header with asset info and hamburger menu */}
         <View style={[styles.deviceHeader, !isOnline && styles.deviceHeaderOffline]}>
           <View style={styles.deviceHeaderContent}>
             <View style={styles.deviceHeaderLeft}>
-              {/* Asset ID: Show friendly name if available, otherwise serial number */}
+              {/* Asset ID: Show friendly name if available */}
               <Text style={styles.assetIdLabel}>
-                Asset ID: <Text style={styles.assetIdValue}>{displayDevice.friendlyName || displayDevice.serialNumber || "Unknown"}</Text>
+                Asset ID: <Text style={styles.assetIdValue}>{displayDevice.friendlyName || "Loading..."}</Text>
               </Text>
               {/* Device: Show device type based on FSK support */}
               <Text style={styles.deviceLabel}>
@@ -577,18 +643,34 @@ const DeviceDetailsScreen = () => {
                 <>
                   {isOnline && displayGcw !== undefined && displayGcw !== null && (
                     <Text style={styles.gvwLabel}>
-                      GCW: <Text style={styles.gvwValue}>{formatWeight(displayGcw, { showUnit: true })}</Text>
-                      {isPollingWeights && (
-                        <Text style={{ fontSize: 10, color: "#41851d", marginLeft: 4 }}>●</Text>
-                      )}
+                      GCW: <Text style={styles.gvwValue}>
+                        {isLoadingWeightData ? (
+                          <Text style={[styles.gvwValue, { fontStyle: 'italic', opacity: 0.7 }]}>Loading...</Text>
+                        ) : (
+                          <>
+                            {formatWeight(displayGcw, { showUnit: true })}
+                            {isPollingWeights && (
+                              <Text style={{ fontSize: 10, color: "#41851d", marginLeft: 4 }}>●</Text>
+                            )}
+                          </>
+                        )}
+                      </Text>
                     </Text>
                   )}
                   {isOnline && displayGvw !== undefined && (
                     <Text style={styles.gvwLabel}>
-                      GVW: <Text style={styles.gvwValue}>{formatWeight(displayGvw, { showUnit: true })}</Text>
-                      {isPollingWeights && (
-                        <Text style={{ fontSize: 10, color: "#41851d", marginLeft: 4 }}>●</Text>
-                      )}
+                      GVW: <Text style={styles.gvwValue}>
+                        {isLoadingWeightData ? (
+                          <Text style={[styles.gvwValue, { fontStyle: 'italic', opacity: 0.7 }]}>Loading...</Text>
+                        ) : (
+                          <>
+                            {formatWeight(displayGvw, { showUnit: true })}
+                            {isPollingWeights && (
+                              <Text style={{ fontSize: 10, color: "#41851d", marginLeft: 4 }}>●</Text>
+                            )}
+                          </>
+                        )}
+                      </Text>
                     </Text>
                   )}
                 </>
@@ -598,8 +680,8 @@ const DeviceDetailsScreen = () => {
               <TouchableOpacity
                 ref={menuButtonRef}
                 style={styles.menuButton}
-                onPress={isInitialLoading ? undefined : openDropdownMenu}
-                disabled={isInitialLoading}
+                onPress={(isInitialLoading || !hasLoadedInitialData) ? undefined : openDropdownMenu}
+                disabled={isInitialLoading || !hasLoadedInitialData}
               >
                 <View style={styles.menuButtonContainer}>
                   <Text style={styles.menuIcon}>☰</Text>
@@ -612,6 +694,23 @@ const DeviceDetailsScreen = () => {
         {/* Axle weights section, only if online and data available and weight broadcast is enabled */}
         {displayDevice.weightBroadcastEnabled !== false && isOnline && displayAxleGroups && displayAxleGroups.length > 0 && (
           <>
+            {/* Animated progress bar for axle weights loading */}
+            {isLoadingWeightData && (
+              <View style={{ marginHorizontal: 0, marginTop: 0 }}>
+                <Progress.Bar 
+                  progress={1} 
+                  width={null} 
+                  height={2}
+                  color="#1D4185"
+                  unfilledColor="#E2E8F0"
+                  borderWidth={0}
+                  animated={true}
+                  indeterminate={true}
+                  indeterminateAnimationDuration={1500}
+                />
+              </View>
+            )}
+            
             {/* Axle Weights Header - Gray Section */}
             <View style={styles.axleWeightsHeader}>
               <Text style={styles.axleWeightsTitle}>Axle Weights</Text>
@@ -619,7 +718,9 @@ const DeviceDetailsScreen = () => {
 
             {/* Axle Weights List - White Section */}
             <View style={styles.axleWeightsList}>
-              {(() => {
+              {isLoadingWeightData ? (
+                <Text style={[styles.loadingOverlaySubtext, { textAlign: 'center', padding: 16 }]}>Loading axle weights...</Text>
+              ) : (() => {
                 // Filter to only show configured axle groups (not default "Axle X" or "axle #X" names)
                 const configuredAxleGroups = displayAxleGroups.filter(
                   (axleGroup: any) =>
@@ -670,15 +771,36 @@ const DeviceDetailsScreen = () => {
         {/* Show message if no axle data available and weight broadcast is enabled */}
         {displayDevice.weightBroadcastEnabled !== false && isOnline && (!displayAxleGroups || displayAxleGroups.length === 0) && (
           <>
+            {/* Animated progress bar for axle weights loading */}
+            {isLoadingWeightData && (
+              <View style={{ marginHorizontal: 0, marginTop: 0 }}>
+                <Progress.Bar 
+                  progress={1} 
+                  width={null} 
+                  height={2}
+                  color="#1D4185"
+                  unfilledColor="#E2E8F0"
+                  borderWidth={0}
+                  animated={true}
+                  indeterminate={true}
+                  indeterminateAnimationDuration={1500}
+                />
+              </View>
+            )}
+            
             <View style={styles.axleWeightsHeader}>
               <Text style={styles.axleWeightsTitle}>Axle Weights</Text>
             </View>
             <View style={styles.axleWeightsList}>
-              <AxleWeightItem
-                name="No axle data available"
-                value={formatWeight(0, { showUnit: true })}
-                styles={styles}
-              />
+              {isLoadingWeightData ? (
+                <Text style={[styles.loadingOverlaySubtext, { textAlign: 'center', padding: 16 }]}>Loading axle weights...</Text>
+              ) : (
+                <AxleWeightItem
+                  name="No axle data available"
+                  value={formatWeight(0, { showUnit: true })}
+                  styles={styles}
+                />
+              )}
             </View>
           </>
         )}
@@ -698,25 +820,46 @@ const DeviceDetailsScreen = () => {
           </>
         )}
 
-        {/* Linked Assets section */}
-        {linkedAssets && linkedAssets.length > 0 && (
+        {/* Linked Assets section - show if we have assets OR if we're loading */}
+        {((linkedAssets && linkedAssets.length > 0) || isLoadingLinkedAssets) && (
           <>
+            {/* Animated progress bar for linked assets loading */}
+            {isLoadingLinkedAssets && (
+              <View style={{ marginHorizontal: 16, marginTop: 8 }}>
+                <Progress.Bar 
+                  progress={1} 
+                  width={null} 
+                  height={2}
+                  color="#1D4185"
+                  unfilledColor="#E2E8F0"
+                  borderWidth={0}
+                  animated={true}
+                  indeterminate={true}
+                  indeterminateAnimationDuration={1500}
+                />
+              </View>
+            )}
+            
             <View style={styles.axleWeightsHeader}>
               <Text style={styles.axleWeightsTitle}>
                 Linked Assets
               </Text>
             </View>
             <View style={styles.linkedAssetsContainer}>
-              {linkedAssets.map((asset: any, index: number) => (
-                <LinkedAssetItem key={`${asset.vehicleIndex}-${index}`} asset={asset} />
-              ))}
+              {linkedAssets && linkedAssets.length > 0 ? (
+                linkedAssets.map((asset: any, index: number) => (
+                  <LinkedAssetItem key={`${asset.vehicleIndex}-${index}`} asset={asset} />
+                ))
+              ) : isLoadingLinkedAssets ? (
+                <Text style={[styles.loadingOverlaySubtext, { textAlign: 'center', padding: 16 }]}>Loading linked assets...</Text>
+              ) : null}
             </View>
           </>
         )}
 
         {/* Dropdown menu for device actions - disabled during loading */}
         <DropdownMenu
-          visible={showDropdownMenu && !isInitialLoading}
+          visible={showDropdownMenu && hasLoadedInitialData}
           onRequestClose={() => setShowDropdownMenu(false)}
           overlayStyle={styles.modalOverlay}
           menuStyle={[
@@ -730,38 +873,38 @@ const DeviceDetailsScreen = () => {
         >
           <TouchableOpacity 
             style={styles.dropdownItem} 
-            onPress={isInitialLoading ? undefined : handleConfigureSensors}
-            disabled={isInitialLoading}
+            onPress={hasLoadedInitialData ? handleConfigureSensors : undefined}
+            disabled={!hasLoadedInitialData}
           >
             <Text style={styles.dropdownItemText}>Configure Sensors</Text>
           </TouchableOpacity>
           {displayDevice.scaleType === "truck" && (
             <TouchableOpacity 
               style={styles.dropdownItem} 
-              onPress={isInitialLoading ? undefined : handleLinkedVehicles}
-              disabled={isInitialLoading}
+              onPress={hasLoadedInitialData ? handleLinkedVehicles : undefined}
+              disabled={!hasLoadedInitialData}
             >
               <Text style={styles.dropdownItemText}>Linked Vehicles</Text>
             </TouchableOpacity>
           )}
           <TouchableOpacity 
             style={styles.dropdownItem} 
-            onPress={isInitialLoading ? undefined : handleCalibrate}
-            disabled={isInitialLoading}
+            onPress={hasLoadedInitialData ? handleCalibrate : undefined}
+            disabled={!hasLoadedInitialData}
           >
             <Text style={styles.dropdownItemText}>Calibrate Weights</Text>
           </TouchableOpacity>
           <TouchableOpacity 
             style={styles.dropdownItem} 
-            onPress={isInitialLoading ? undefined : handleDeviceSettings}
-            disabled={isInitialLoading}
+            onPress={hasLoadedInitialData ? handleDeviceSettings : undefined}
+            disabled={!hasLoadedInitialData}
           >
             <Text style={styles.dropdownItemText}>Device Settings</Text>
           </TouchableOpacity>
           <TouchableOpacity 
             style={styles.dropdownItem} 
-            onPress={isInitialLoading ? undefined : handleSystemInfo}
-            disabled={isInitialLoading}
+            onPress={hasLoadedInitialData ? handleSystemInfo : undefined}
+            disabled={!hasLoadedInitialData}
           >
             <Text style={styles.dropdownItemText}>System Information</Text>
           </TouchableOpacity>
