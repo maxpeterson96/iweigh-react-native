@@ -825,7 +825,7 @@ const DeviceDetailsScreen = () => {
           <>
             {/* Animated progress bar for linked assets loading */}
             {isLoadingLinkedAssets && (
-              <View style={{ marginHorizontal: 16, marginTop: 8 }}>
+              <View style={{ marginHorizontal: 0, marginTop: 0 }}>
                 <Progress.Bar 
                   progress={1} 
                   width={null} 
