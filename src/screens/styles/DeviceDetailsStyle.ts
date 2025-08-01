@@ -89,7 +89,34 @@ export const styles = StyleSheet.create({
   deviceHeaderRight: {
     alignItems: "flex-end",
   },
-  // Asset ID and device info styles
+  infoRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 4,
+    minHeight: 20,
+  },
+  infoLabel: {
+    fontSize: 16,
+    color: "#FFFFFF",
+    fontWeight: "400",
+    width: 110,
+    flexShrink: 0,
+    textAlign: "right",
+  },
+  infoValue: {
+    fontSize: 16,
+    color: "#FFFFFF",
+    fontWeight: "600",
+    flex: 1,
+    marginLeft: 6,
+  },
+  infoValueLarge: {
+    fontSize: 20,
+    color: "#FFFFFF",
+    fontWeight: "700",
+    flex: 1,
+    marginLeft: 6,
+  },
   assetIdLabel: {
     fontSize: 16,
     color: "#FFFFFF",

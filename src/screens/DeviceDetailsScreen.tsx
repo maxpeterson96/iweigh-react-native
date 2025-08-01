@@ -391,8 +391,8 @@ const DeviceDetailsScreen = () => {
           
           // Now start polling for real-time updates
           console.log("LAZY_LOAD", "Starting polling for real-time updates")
-          // startLinkedAssetsPolling()
-          // startWeightPolling()
+          startLinkedAssetsPolling()
+          startWeightPolling()
         }
 
       } catch (error) {
@@ -617,62 +617,81 @@ const DeviceDetailsScreen = () => {
         <View style={[styles.deviceHeader, !isOnline && styles.deviceHeaderOffline]}>
           <View style={styles.deviceHeaderContent}>
             <View style={styles.deviceHeaderLeft}>
-              {/* Asset ID: Show friendly name if available */}
-              <Text style={styles.assetIdLabel}>
-                Asset ID: <Text style={styles.assetIdValue}>{displayDevice.friendlyName || "Loading..."}</Text>
-              </Text>
-              {/* Device: Show device type based on FSK support */}
-              <Text style={styles.deviceLabel}>
-                Device: <Text style={styles.deviceValue}>{deviceWithFskSupport.supportsFsk ? "iWeigh FSK" : "iWeigh"}</Text>
-              </Text>
-              <Text style={styles.assetTypeLabel}>
-                Asset Type: <Text style={styles.assetTypeValue}>
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Asset ID:</Text>
+                <Text style={styles.infoValue}>{displayDevice.friendlyName || displayDevice.name || "Loading..."}</Text>
+              </View>
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Device:</Text>
+                <Text style={styles.infoValue}>{deviceWithFskSupport.supportsFsk ? "iWeigh FSK" : "iWeigh"}</Text>
+              </View>
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Asset Type:</Text>
+                <Text style={styles.infoValue}>
                   {displayDevice.isConfigured ? displayDevice.scaleType.toUpperCase() : "UNCONFIGURED"}
                 </Text>
-              </Text>
-              <Text style={styles.registrationLabel}>
-                Registration:{" "}
-                <Text style={styles.registrationValue}>{displayDevice.isConfigured ? "REGISTERED" : "UNREGISTERED"}</Text>
-              </Text>
-              {/* Only show weights if weight broadcast is enabled */}
-              {displayDevice.weightBroadcastEnabled === false ? (
-                <View style={[styles.statusBadge, styles.unconfiguredBadge, { marginTop: 8 }]}> 
-                  <Text style={styles.statusBadgeText}>Weight broadcast disabled</Text>
-                </View>
+              </View>
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Registration:</Text>
+                <Text style={styles.infoValue}>{displayDevice.isConfigured ? "REGISTERED" : "UNREGISTERED"}</Text>
+              </View>
+              {deviceDetails ? (
+                <>
+                  {displayDevice.weightBroadcastEnabled === false ? (
+                    <View style={[styles.infoRow, { alignItems: 'flex-start' }]}>
+                      <View style={[styles.statusBadge, styles.unconfiguredBadge, { marginTop: 8 }]}>
+                        <Text style={styles.statusBadgeText}>WEIGHT BROADCAST DISABLED</Text>
+                      </View>
+                    </View>
+                  ) : (
+                    <>
+                      {displayGcw !== undefined && displayGcw !== null && (
+                        <View style={styles.infoRow}>
+                          <Text style={styles.infoLabel}>GCW:</Text>
+                          <Text style={styles.infoValueLarge}>
+                            {isLoadingWeightData ? (
+                              <Text style={styles.infoValueLarge}>Loading...</Text>
+                            ) : (
+                              <>
+                                {formatWeight(displayGcw, { showUnit: true })}
+                                {isPollingWeights && (
+                                  <Text style={{ fontSize: 10, color: "#41851d", marginLeft: 4 }}>●</Text>
+                                )}
+                              </>
+                            )}
+                          </Text>
+                        </View>
+                      )}
+                      {displayGvw !== undefined && (
+                        <View style={styles.infoRow}>
+                          <Text style={styles.infoLabel}>GVW:</Text>
+                          <Text style={styles.infoValueLarge}>
+                            {isLoadingWeightData ? (
+                              <Text style={styles.infoValueLarge}>Loading...</Text>
+                            ) : (
+                              <>
+                                {formatWeight(displayGvw, { showUnit: true })}
+                                {isPollingWeights && (
+                                  <Text style={{ fontSize: 10, color: "#41851d", marginLeft: 4 }}>●</Text>
+                                )}
+                              </>
+                            )}
+                          </Text>
+                        </View>
+                      )}
+                    </>
+                  )}
+                </>
               ) : (
                 <>
-                  {isOnline && displayGcw !== undefined && displayGcw !== null && (
-                    <Text style={styles.gvwLabel}>
-                      GCW: <Text style={styles.gvwValue}>
-                        {isLoadingWeightData ? (
-                          <Text style={[styles.gvwValue, { fontStyle: 'italic', opacity: 0.7 }]}>Loading...</Text>
-                        ) : (
-                          <>
-                            {formatWeight(displayGcw, { showUnit: true })}
-                            {isPollingWeights && (
-                              <Text style={{ fontSize: 10, color: "#41851d", marginLeft: 4 }}>●</Text>
-                            )}
-                          </>
-                        )}
-                      </Text>
-                    </Text>
-                  )}
-                  {isOnline && displayGvw !== undefined && (
-                    <Text style={styles.gvwLabel}>
-                      GVW: <Text style={styles.gvwValue}>
-                        {isLoadingWeightData ? (
-                          <Text style={[styles.gvwValue, { fontStyle: 'italic', opacity: 0.7 }]}>Loading...</Text>
-                        ) : (
-                          <>
-                            {formatWeight(displayGvw, { showUnit: true })}
-                            {isPollingWeights && (
-                              <Text style={{ fontSize: 10, color: "#41851d", marginLeft: 4 }}>●</Text>
-                            )}
-                          </>
-                        )}
-                      </Text>
-                    </Text>
-                  )}
+                  <View style={styles.infoRow}>
+                    <Text style={styles.infoLabel}>GCW:</Text>
+                    <Text style={styles.infoValueLarge}>Loading...</Text>
+                  </View>
+                  <View style={styles.infoRow}>
+                    <Text style={styles.infoLabel}>GVW:</Text>
+                    <Text style={styles.infoValueLarge}>Loading...</Text>
+                  </View>
                 </>
               )}
             </View>
@@ -691,37 +710,51 @@ const DeviceDetailsScreen = () => {
           </View>
         </View>
 
-        {/* Axle weights section, only if online and data available and weight broadcast is enabled */}
-        {displayDevice.weightBroadcastEnabled !== false && isOnline && displayAxleGroups && displayAxleGroups.length > 0 && (
+        {(isInitialLoading || (connectionState === "connected" && !hasLoadedInitialData)) && (
+          <View style={{
+            width: '100%',
+            paddingHorizontal: 0,
+            paddingVertical: 0,
+            backgroundColor: 'transparent'
+          }}>
+            <Progress.Bar
+              indeterminate={true}
+              width={null}
+              style={{ width: '100%' }}
+              color="#1D4185"
+              unfilledColor="#E5E7EB"
+              height={3}
+              borderWidth={0}
+              borderRadius={0}
+              animationConfig={{ duration: 1000 }}
+            />
+          </View>
+        )}
+
+        {/* Axle weights section - show during connecting, hide during data reading, show when data is available */}
+        {connectionState !== "connected" && (
           <>
-            {/* Animated progress bar for axle weights loading */}
-            {isLoadingWeightData && (
-              <View style={{ marginHorizontal: 0, marginTop: 0 }}>
-                <Progress.Bar 
-                  progress={1} 
-                  width={null} 
-                  height={2}
-                  color="#1D4185"
-                  unfilledColor="#E2E8F0"
-                  borderWidth={0}
-                  animated={true}
-                  indeterminate={true}
-                  indeterminateAnimationDuration={1500}
-                />
-              </View>
-            )}
-            
-            {/* Axle Weights Header - Gray Section */}
+            <View style={styles.axleWeightsHeader}>
+              <Text style={styles.axleWeightsTitle}>Axle Weights</Text>
+            </View>
+            <View style={styles.axleWeightsList}>
+              <AxleWeightItem
+                name={connectionState === "connecting" ? "Connecting..." : "Not connected"}
+                value="-"
+                styles={styles}
+              />
+            </View>
+          </>
+        )}
+
+        {connectionState === "connected" && hasLoadedInitialData && deviceDetails && deviceDetails.weightBroadcast !== false && displayAxleGroups && displayAxleGroups.length > 0 && (
+          <>
             <View style={styles.axleWeightsHeader}>
               <Text style={styles.axleWeightsTitle}>Axle Weights</Text>
             </View>
 
-            {/* Axle Weights List - White Section */}
             <View style={styles.axleWeightsList}>
-              {isLoadingWeightData ? (
-                <Text style={[styles.loadingOverlaySubtext, { textAlign: 'center', padding: 16 }]}>Loading axle weights...</Text>
-              ) : (() => {
-                // Filter to only show configured axle groups (not default "Axle X" or "axle #X" names)
+              {(() => {
                 const configuredAxleGroups = displayAxleGroups.filter(
                   (axleGroup: any) =>
                     axleGroup.name &&
@@ -768,91 +801,15 @@ const DeviceDetailsScreen = () => {
           </>
         )}
 
-        {/* Show message if no axle data available and weight broadcast is enabled */}
-        {displayDevice.weightBroadcastEnabled !== false && isOnline && (!displayAxleGroups || displayAxleGroups.length === 0) && (
+        {connectionState === "connected" && hasLoadedInitialData && deviceDetails?.linkedAssets && deviceDetails.linkedAssets.length > 0 && (
           <>
-            {/* Animated progress bar for axle weights loading */}
-            {isLoadingWeightData && (
-              <View style={{ marginHorizontal: 0, marginTop: 0 }}>
-                <Progress.Bar 
-                  progress={1} 
-                  width={null} 
-                  height={2}
-                  color="#1D4185"
-                  unfilledColor="#E2E8F0"
-                  borderWidth={0}
-                  animated={true}
-                  indeterminate={true}
-                  indeterminateAnimationDuration={1500}
-                />
-              </View>
-            )}
-            
             <View style={styles.axleWeightsHeader}>
-              <Text style={styles.axleWeightsTitle}>Axle Weights</Text>
+              <Text style={styles.axleWeightsTitle}>Linked Assets</Text>
             </View>
             <View style={styles.axleWeightsList}>
-              {isLoadingWeightData ? (
-                <Text style={[styles.loadingOverlaySubtext, { textAlign: 'center', padding: 16 }]}>Loading axle weights...</Text>
-              ) : (
-                <AxleWeightItem
-                  name="No axle data available"
-                  value={formatWeight(0, { showUnit: true })}
-                  styles={styles}
-                />
-              )}
-            </View>
-          </>
-        )}
-        {/* If weight broadcast is disabled, show a message instead of axle weights */}
-        {displayDevice.weightBroadcastEnabled === false && (
-          <>
-            <View style={styles.axleWeightsHeader}>
-              <Text style={styles.axleWeightsTitle}>Axle Weights</Text>
-            </View>
-            <View style={styles.axleWeightsList}>
-              <AxleWeightItem
-                name="Weight broadcast disabled"
-                value={"-"}
-                styles={styles}
-              />
-            </View>
-          </>
-        )}
-
-        {/* Linked Assets section - show if we have assets OR if we're loading */}
-        {((linkedAssets && linkedAssets.length > 0) || isLoadingLinkedAssets) && (
-          <>
-            {/* Animated progress bar for linked assets loading */}
-            {isLoadingLinkedAssets && (
-              <View style={{ marginHorizontal: 0, marginTop: 0 }}>
-                <Progress.Bar 
-                  progress={1} 
-                  width={null} 
-                  height={2}
-                  color="#1D4185"
-                  unfilledColor="#E2E8F0"
-                  borderWidth={0}
-                  animated={true}
-                  indeterminate={true}
-                  indeterminateAnimationDuration={1500}
-                />
-              </View>
-            )}
-            
-            <View style={styles.axleWeightsHeader}>
-              <Text style={styles.axleWeightsTitle}>
-                Linked Assets
-              </Text>
-            </View>
-            <View style={styles.linkedAssetsContainer}>
-              {linkedAssets && linkedAssets.length > 0 ? (
-                linkedAssets.map((asset: any, index: number) => (
-                  <LinkedAssetItem key={`${asset.vehicleIndex}-${index}`} asset={asset} />
-                ))
-              ) : isLoadingLinkedAssets ? (
-                <Text style={[styles.loadingOverlaySubtext, { textAlign: 'center', padding: 16 }]}>Loading linked assets...</Text>
-              ) : null}
+              {deviceDetails.linkedAssets.map((asset: any) => (
+                <LinkedAssetItem key={`linked-${asset.vehicleIndex}`} asset={asset} />
+              ))}
             </View>
           </>
         )}
