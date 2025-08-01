@@ -433,17 +433,6 @@ const DeviceDetailsScreen = () => {
 
   // DEPRECATED: Focus effect and manual connection handling removed
   // Connection is now managed by Redux and the useDeviceConnection hook
-  useFocusEffect(
-    useCallback(() => {
-      console.log(`DeviceDetailsScreen focused for device ${device?.name || initialDevice.name}`)
-      // Note: Connection is automatically managed by Redux
-
-      return () => {
-        console.log(`DeviceDetailsScreen unfocused for device ${device?.name || initialDevice.name}`)
-        // Note: Cleanup is handled by the hook automatically
-      }
-    }, [device?.id, device?.name, initialDevice.name]),
-  )
 
   // DEPRECATED: All connection handling functions removed - now managed by Redux
   // Connection logic is handled by the useDeviceConnection hook
@@ -588,7 +577,7 @@ const DeviceDetailsScreen = () => {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       showsVerticalScrollIndicator={false}
     >
-      {/* DEPRECATED: Unconfigured warning card - configuration warnings now handled elsewhere */}
+      {/* DEPRECATED: Unconfigured warning card */}
       {/* 
       {!displayDevice.isConfigured && (
         <TouchableOpacity style={styles.warningCard} onPress={handleSetupDevice}>
