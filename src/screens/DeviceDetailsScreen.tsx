@@ -3,11 +3,7 @@
  * 
  * This screen reads device data from GATT characteristics on initial connection only.
  * Advertisement data is used ONLY in ScanScreen for device discovery and basic listing.
- * 
- * DEPRECATED FEATURES:
- * - Continuous GATT polling (removed for performance)
- * - Real-time weight updates (now handled by ScanScreen advertisement data)
- * 
+ *
  * Data Source Separation:
  * - ScanScreen: Uses advertisement data for discovery, device cards, and real-time weight display
  * - DeviceDetailsScreen: Uses GATT characteristics for device information on connection only
@@ -107,8 +103,8 @@ const DeviceDetailsScreen = () => {
   const [isLoadingLinkedAssets, setIsLoadingLinkedAssets] = useState(true)
   const [hasLoadedInitialData, setHasLoadedInitialData] = useState(false)
 
-  const POLLING_INTERVAL = 50 // 50ms for linked assets
-  const WEIGHT_POLLING_INTERVAL = 50 // 50ms for GVW/GCW
+  const POLLING_INTERVAL = 10000 // 10 seconds for linked assets (less aggressive)
+  const WEIGHT_POLLING_INTERVAL = 5000 // 5 seconds for GVW/GCW (less aggressive)
 
   // Permission state using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
@@ -244,7 +240,18 @@ const DeviceDetailsScreen = () => {
       setIsPollingLinkedAssets(true)
 
       pollingIntervalRef.current = setInterval(async () => {
+        console.log("LINKED_ASSETS_POLLING", "Interval callback fired", {
+          deviceId: device.id,
+          isMounted: isMountedRef.current,
+          isConnected: isConnected,
+        })
+
         if (!isMountedRef.current || !isConnected) {
+          console.log("LINKED_ASSETS_POLLING", "Skipping polling - component unmounted or disconnected", {
+            deviceId: device.id,
+            isMounted: isMountedRef.current,
+            isConnected: isConnected,
+          })
           return
         }
 
@@ -255,8 +262,13 @@ const DeviceDetailsScreen = () => {
         })
 
         try {
-          // Read only linked assets data (more efficient than full device details)
-          const updatedLinkedAssets = await BleManager.readLinkedAssetsOnly(device.id)
+          // Read only linked assets data with timeout to prevent hanging
+          const timeoutPromise = new Promise((_, reject) => {
+            setTimeout(() => reject(new Error('BLE read timeout')), 5000) // 5 second timeout
+          })
+          
+          const readPromise = BleManager.readLinkedAssetsOnly(device.id)
+          const updatedLinkedAssets = await Promise.race([readPromise, timeoutPromise]) as import("../types/Device").LinkedAsset[] | null
 
           if (!isMountedRef.current) return
 
@@ -278,18 +290,41 @@ const DeviceDetailsScreen = () => {
             timestamp: pollingEndTime,
           })
           
-          // Stop polling on persistent errors
-          if (pollingIntervalRef.current) {
-            clearInterval(pollingIntervalRef.current)
-            pollingIntervalRef.current = null
-            setIsPollingLinkedAssets(false)
+          // Only stop polling on connection errors, not on timeouts
+          const isConnectionError = error instanceof Error && 
+            (error.message.includes('not connected') || 
+             error.message.includes('disconnected') ||
+             error.message.includes('device not found'))
+          
+          if (isConnectionError) {
+            console.log("LINKED_ASSETS_POLLING", "Stopping polling due to connection error")
+            if (pollingIntervalRef.current) {
+              clearInterval(pollingIntervalRef.current)
+              pollingIntervalRef.current = null
+              setIsPollingLinkedAssets(false)
+            }
+          } else {
+            console.log("LINKED_ASSETS_POLLING", "Continuing polling despite timeout/error")
           }
         }
       }, POLLING_INTERVAL)
+      
+      console.log("LINKED_ASSETS_POLLING", "Interval created successfully", {
+        deviceId: device.id,
+        intervalId: pollingIntervalRef.current,
+        pollingInterval: POLLING_INTERVAL,
+      })
     }
 
     const startWeightPolling = async () => {
+      console.log("WEIGHT_POLLING", "Attempting to start weight polling", {
+        isConnected: isConnected,
+        deviceId: device?.id,
+        deviceName: device?.name,
+      })
+
       if (!isConnected || !device?.id) {
+        console.log("WEIGHT_POLLING", "Cannot start weight polling - not connected or no device ID")
         return
       }
 
@@ -306,27 +341,59 @@ const DeviceDetailsScreen = () => {
           return
         }
 
+        console.log("WEIGHT_POLLING", "Starting weight update", {
+          deviceId: device.id,
+          timestamp: Date.now(),
+        })
+
         try {
-          // Read only GVW and GCW data (optimized for high frequency)
-          const weightData = await BleManager.readWeightDataOnly(device.id)
+          // Read only GVW and GCW data with timeout to prevent hanging
+          const timeoutPromise = new Promise((_, reject) => {
+            setTimeout(() => reject(new Error('Weight read timeout')), 3000) // 3 second timeout for weight data
+          })
+          
+          const readPromise = BleManager.readWeightDataOnly(device.id)
+          const weightData = await Promise.race([readPromise, timeoutPromise])
 
           if (!isMountedRef.current) return
 
-          setCurrentWeights(weightData)
+          console.log("WEIGHT_POLLING", "Weight update completed", {
+            deviceId: device.id,
+            gvw: (weightData as any)?.gvw,
+            gcw: (weightData as any)?.gcw,
+          })
+
+          setCurrentWeights(weightData as { gvw: number; gcw?: number } | null)
         } catch (error) {
           console.warn("WEIGHT_POLLING", "Weight polling failed", {
             deviceId: device.id,
             error: error instanceof Error ? error.message : String(error),
           })
           
-          // Stop weight polling on persistent errors
-          if (weightPollingIntervalRef.current) {
-            clearInterval(weightPollingIntervalRef.current)
-            weightPollingIntervalRef.current = null
-            setIsPollingWeights(false)
+          // Only stop polling on connection errors, not on timeouts
+          const isConnectionError = error instanceof Error && 
+            (error.message.includes('not connected') || 
+             error.message.includes('disconnected') ||
+             error.message.includes('device not found'))
+          
+          if (isConnectionError) {
+            console.log("WEIGHT_POLLING", "Stopping weight polling due to connection error")
+            if (weightPollingIntervalRef.current) {
+              clearInterval(weightPollingIntervalRef.current)
+              weightPollingIntervalRef.current = null
+              setIsPollingWeights(false)
+            }
+          } else {
+            console.log("WEIGHT_POLLING", "Continuing weight polling despite timeout/error")
           }
         }
       }, WEIGHT_POLLING_INTERVAL)
+      
+      console.log("WEIGHT_POLLING", "Weight polling interval created successfully", {
+        deviceId: device.id,
+        intervalId: weightPollingIntervalRef.current,
+        pollingInterval: WEIGHT_POLLING_INTERVAL,
+      })
     }
 
     // Lazy loading function for additional device data
@@ -389,10 +456,27 @@ const DeviceDetailsScreen = () => {
         if (isMountedRef.current) {
           setHasLoadedInitialData(true)
           
-          // Now start polling for real-time updates
-          console.log("LAZY_LOAD", "Starting polling for real-time updates")
-          startLinkedAssetsPolling()
-          startWeightPolling()
+          // Now start polling for real-time updates with a slight delay between them
+          console.log("LAZY_LOAD", "Starting polling for real-time updates", {
+            deviceId: device.id,
+            isMounted: isMountedRef.current,
+            isConnected: isConnected,
+          })
+          
+          await startLinkedAssetsPolling()
+          
+          // Add a small delay before starting weight polling to avoid overwhelming BLE
+          setTimeout(async () => {
+            if (isMountedRef.current && isConnected) {
+              await startWeightPolling()
+            }
+          }, 2000) // 2 second delay
+          
+          console.log("LAZY_LOAD", "Polling started successfully", {
+            deviceId: device.id,
+            isPollingLinkedAssets: true,
+            isPollingWeights: true,
+          })
         }
 
       } catch (error) {
@@ -406,7 +490,19 @@ const DeviceDetailsScreen = () => {
 
     if (isConnected) {
       // Start lazy loading of additional data after connection is established
+      console.log("USEEFFECT", "Device connected - starting lazy load", {
+        deviceId: device?.id,
+        deviceName: device?.name,
+        hasLoadedInitialData: hasLoadedInitialData,
+        isConnected: isConnected,
+      })
       lazyLoadDeviceData()
+    } else {
+      console.log("USEEFFECT", "Device not connected - skipping lazy load", {
+        deviceId: device?.id,
+        deviceName: device?.name,
+        isConnected: isConnected,
+      })
     }
 
     return () => {
@@ -429,7 +525,7 @@ const DeviceDetailsScreen = () => {
         weightPollingIntervalRef.current = null
       }
     }
-  }, [isConnected, device?.id, device?.name, hasLoadedInitialData])
+  }, [isConnected, device?.id, device?.name])
 
   // DEPRECATED: Focus effect and manual connection handling removed
   // Connection is now managed by Redux and the useDeviceConnection hook
@@ -790,13 +886,13 @@ const DeviceDetailsScreen = () => {
           </>
         )}
 
-        {connectionState === "connected" && hasLoadedInitialData && deviceDetails?.linkedAssets && deviceDetails.linkedAssets.length > 0 && (
+        {connectionState === "connected" && hasLoadedInitialData && linkedAssets && linkedAssets.length > 0 && (
           <>
             <View style={styles.axleWeightsHeader}>
               <Text style={styles.axleWeightsTitle}>Linked Assets</Text>
             </View>
             <View style={styles.axleWeightsList}>
-              {deviceDetails.linkedAssets.map((asset: any) => (
+              {linkedAssets.map((asset: any) => (
                 <LinkedAssetItem key={`linked-${asset.vehicleIndex}`} asset={asset} />
               ))}
             </View>

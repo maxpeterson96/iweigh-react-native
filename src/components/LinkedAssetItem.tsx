@@ -7,6 +7,15 @@ interface Props {
 }
 
 const LinkedAssetItem: React.FC<Props> = ({ asset }) => {
+  // Debug logging to see if weights are updating
+  console.log("LinkedAssetItem rendering asset:", {
+    vehicleIndex: asset.vehicleIndex,
+    vin: asset.vin,
+    gvw: asset.gvw,
+    axleGroupCount: asset.axleGroups.length,
+    axleGroups: asset.axleGroups.map(ag => ({ name: ag.name, weight: ag.weight }))
+  });
+
   const getAssetName = () => {
     if (asset.friendlyName && asset.friendlyName.trim()) {
       return asset.friendlyName
