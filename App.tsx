@@ -15,6 +15,7 @@ import SignInScreen from "./src/screens/SignInScreen"
 import SignUpScreen from "./src/screens/SignUpScreen"
 import AppSettingsScreen from "./src/screens/AppSettingsScreen"
 import AuthenticationService from "./src/services/AuthenticationService"
+import AxleGroupsService from "./src/services/AxleGroupsService"
 import LoadingScreen from "./src/components/LoadingScreen"
 import { ConnectionProvider } from "./src/context/ConnectionContext"
 
@@ -58,6 +59,16 @@ const App = () => {
         console.log('[App] Loading app settings...')
         await store.dispatch(loadSettings())
         console.log('[App] App settings loaded')
+
+        // Initialize axle groups cache
+        console.log('[App] Initializing axle groups cache...')
+        try {
+          await AxleGroupsService.initialize()
+          console.log('[App] Axle groups cache initialized')
+        } catch (error) {
+          console.warn('[App] Failed to initialize axle groups cache:', error)
+          // Don't fail app startup if axle groups fail to load
+        }
 
         // Check authentication status and attempt token refresh
         console.log('[App] Checking authentication status...')

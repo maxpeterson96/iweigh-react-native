@@ -1,15 +1,13 @@
 import React from "react"
 import { View, Text, StyleSheet } from "react-native"
 import type { LinkedAsset } from "../types/Device"
-import { useWeightFormatter } from "../hooks/useWeightFormatter"
 
 interface Props {
   asset: LinkedAsset
+  formatWeight: (weightInKg: number, options?: { showUnit?: boolean; decimals?: number }) => string
 }
 
-const LinkedAssetItem: React.FC<Props> = ({ asset }) => {
-  const { formatWeight } = useWeightFormatter()
-
+const LinkedAssetItem: React.FC<Props> = ({ asset, formatWeight }) => {
   const getAssetName = () => {
     if (asset.friendlyName && asset.friendlyName.trim()) {
       return asset.friendlyName
@@ -28,7 +26,7 @@ const LinkedAssetItem: React.FC<Props> = ({ asset }) => {
   }
 
   const assetName = getAssetName()
-  const title = `${assetName} - GVW: ${formatWeight(asset.gvw)}`
+  const title = `${assetName} - GVW: ${formatWeight(asset.gvw, { showUnit: true })}`
 
   return (
     <View style={styles.container}>
@@ -40,7 +38,7 @@ const LinkedAssetItem: React.FC<Props> = ({ asset }) => {
         {asset.axleGroups.map((ag, idx) => (
           <View key={idx} style={styles.axleRow}>
             <Text style={styles.axleName}>{ag.name}</Text>
-            <Text style={styles.axleWeight}>{formatWeight(ag.weight)}</Text>
+            <Text style={styles.axleWeight}>{formatWeight(ag.weight, { showUnit: true })}</Text>
           </View>
         ))}
       </View>

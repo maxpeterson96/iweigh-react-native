@@ -70,8 +70,9 @@ export const styles = StyleSheet.create({
     borderColor: "#E5E5E5",
     opacity: 0.7,
   },
+  // New header styles matching the design
   deviceHeader: {
-    backgroundColor: "#1D4185",
+    backgroundColor: "#1D4185", // Dark blue background
     padding: 20,
   },
   deviceHeaderOffline: {
@@ -98,7 +99,7 @@ export const styles = StyleSheet.create({
     fontSize: 16,
     color: "#FFFFFF",
     fontWeight: "400",
-    width: 100,
+    width: 110,
     flexShrink: 0,
     textAlign: "right",
   },
@@ -220,6 +221,7 @@ export const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontWeight: "400",
   },
+  // Axle Weights Header - Gray section
   axleWeightsHeader: {
     backgroundColor: "#E5E7EB",
     paddingVertical: 12,
@@ -233,7 +235,14 @@ export const styles = StyleSheet.create({
     color: "#6B7280",
     textAlign: "center",
   },
+  // Axle Weights List - White section
   axleWeightsList: {
+    backgroundColor: "#FFFFFF",
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+  },
+  // Linked Assets Container
+  linkedAssetsContainer: {
     backgroundColor: "#FFFFFF",
     paddingHorizontal: 20,
     paddingVertical: 16,
@@ -256,6 +265,7 @@ export const styles = StyleSheet.create({
     fontWeight: "600",
     color: "#1F2937",
   },
+  // Modal styles
   modalOverlay: {
     flex: 1,
     backgroundColor: "rgba(0, 0, 0, 0.3)",
@@ -284,6 +294,7 @@ export const styles = StyleSheet.create({
     color: "#1D4185",
     fontWeight: "500",
   },
+  // Legacy styles (keeping for compatibility)
   deviceName: {
     fontSize: 20,
     fontWeight: "600",
@@ -512,5 +523,39 @@ export const styles = StyleSheet.create({
     marginTop: 8,
     textAlign: "center",
     lineHeight: 20,
+  },
+  // Loading overlay styles for device card
+  deviceCardLoading: {
+    opacity: 0.9,
+  },
+  loadingOverlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "rgba(255, 255, 255)",
+    justifyContent: "center",
+    alignItems: "center",
+    borderRadius: 12,
+    zIndex: 1000,
+  },
+  loadingOverlayContent: {
+    alignItems: "center",
+    padding: 20,
+  },
+  loadingOverlayText: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#1D4185",
+    marginTop: 12,
+    textAlign: "center",
+  },
+  loadingOverlaySubtext: {
+    fontSize: 14,
+    color: "#6A7283",
+    marginTop: 6,
+    textAlign: "center",
+    lineHeight: 18,
   },
 })

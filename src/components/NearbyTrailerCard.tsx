@@ -1,6 +1,5 @@
 import React from "react"
 import { View, Text, TouchableOpacity, ActivityIndicator } from "react-native"
-import { useWeightFormatter } from "../hooks/useWeightFormatter"
 
 interface NearbyTrailerCardProps {
   trailer: any
@@ -8,6 +7,7 @@ interface NearbyTrailerCardProps {
   onLink: () => void
   getSignalBars: (rssi: number) => boolean[]
   getSignalColor: (rssi: number) => string
+  formatWeight: (weightInKg: number, options?: { showUnit?: boolean; decimals?: number }) => string
   styles: any
 }
 
@@ -17,11 +17,9 @@ const NearbyTrailerCard: React.FC<NearbyTrailerCardProps> = ({
   onLink,
   getSignalBars,
   getSignalColor,
+  formatWeight,
   styles,
-}) => {
-  const { formatWeight } = useWeightFormatter()
-
-  return (
+}) => (
   <TouchableOpacity
     style={[styles.nearbyTrailerCard, isLinking && styles.nearbyTrailerCardDisabled]}
     onPress={onLink}
@@ -58,12 +56,11 @@ const NearbyTrailerCard: React.FC<NearbyTrailerCardProps> = ({
     {trailer.gvw > 0 && (
       <View style={styles.nearbyTrailerDetails}>
         <Text style={styles.nearbyTrailerWeight}>
-          Current Weight: {formatWeight(trailer.gvw)}
+          Current Weight: {formatWeight(trailer.gvw, { showUnit: true })}
         </Text>
       </View>
     )}
   </TouchableOpacity>
-  )
-}
+)
 
 export default NearbyTrailerCard

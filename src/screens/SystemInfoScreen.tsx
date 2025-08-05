@@ -18,9 +18,10 @@ import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
 import InfoRow from "../components/InfoRow"
 import SensorCard from "../components/SensorCard"
-import RetryButton from "../components/RetryButton"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useConnection } from "../context/ConnectionContext"
+import { useDeviceConnection } from "../hooks/useDeviceConnection"
+import AxleGroupsService from "../services/AxleGroupsService"
 
 type SystemInfoScreenRouteProp = RouteProp<RootStackParamList, "SystemInfo">
 type SystemInfoNavigationProp = StackNavigationProp<RootStackParamList, "SystemInfo">
@@ -37,7 +38,23 @@ const SystemInfoScreen = () => {
   const { device: initialDevice } = route.params
   const isMountedRef = useRef(true)
 
-  const [device, setDevice] = useState<IWeighDevice>(initialDevice)
+  // Use shared device connection (not as owner - DeviceDetailsScreen owns it)
+  const {
+    device,
+    isConnected,
+    connect,
+    disconnect,
+    isConnecting,
+    error: connectionError,
+  } = useDeviceConnection(initialDevice, {
+    isOwner: false,
+    autoConnect: false,
+    autoDisconnect: false,
+  })
+
+  // Use the connected device or fallback to initial device
+  const activeDevice = device || initialDevice
+
   const [deviceDetails, setDeviceDetails] = useState<DeviceDetails | null>(null)
   const [connectionState, setConnectionState] = useState<ConnectionState>("disconnected")
   const [connectionProgress, setConnectionProgress] = useState<string>("")
@@ -54,24 +71,24 @@ const SystemInfoScreen = () => {
   // Focus/unfocus handling
   useFocusEffect(
     useCallback(() => {
-      console.log(`SystemInfoScreen focused for device ${device.name}`)
+      console.log(`SystemInfoScreen focused for device ${activeDevice.name}`)
       return () => {
-        console.log(`SystemInfoScreen unfocused for device ${device.name}`)
+        console.log(`SystemInfoScreen unfocused for device ${activeDevice.name}`)
       }
-    }, [device.id, device.name]),
+    }, [activeDevice.id, activeDevice.name]),
   )
 
   useEffect(() => {
-    connectAndLoadSystemInfo()
+    loadSystemInfoData()
 
     return () => {
       isMountedRef.current = false
-      if (device?.id) {
-        console.log(`SystemInfoScreen unmounting, cancelling operations for device: ${device.name}`)
-        BleManager.cancelDeviceOperations(device.id)
+      if (activeDevice?.id) {
+        console.log(`SystemInfoScreen unmounting, cancelling operations for device: ${activeDevice.name}`)
+        BleManager.cancelDeviceOperations(activeDevice.id)
       }
     }
-  }, [])
+  }, [activeDevice?.id])
 
   // Check permissions on component mount
   useEffect(() => {
@@ -100,30 +117,30 @@ const SystemInfoScreen = () => {
     }
   }, [permissions.configurationProfilesRead, permissionsLoading])
 
-  // Connect to device and load system information
-  const connectAndLoadSystemInfo = async () => {
+  // Load system information from shared device connection
+  const loadSystemInfoData = async () => {
     setConnectionState("connecting")
-    setConnectionProgress("Connecting to device...")
+    setConnectionProgress("Waiting for device connection...")
 
     try {
-      // Check if DeviceDetailsScreen is currently reconnecting to avoid redundant attempts
-      if (isDeviceReconnecting(device.id)) {
-        setConnectionProgress("Waiting for existing connection...")
-        // Wait a bit for the ongoing reconnection to complete
-        await new Promise(resolve => setTimeout(resolve, 2000))
+      // Wait for shared connection to be established (don't trigger new connection)
+      let retryCount = 0
+      const maxRetries = 10 // Wait up to 5 seconds (500ms * 10)
+      
+      while (!isConnected && retryCount < maxRetries) {
+        await new Promise(resolve => setTimeout(resolve, 500))
+        retryCount++
+        setConnectionProgress(`Waiting for connection... (${retryCount}/${maxRetries})`)
       }
 
-      const isConnected = await BleManager.isDeviceConnected(device.id)
       if (!isConnected) {
-        await BleManager.connect(device.id, (message, attempt) => {
-          setConnectionProgress(`${message}`)
-        })
-      } else {
-        console.log(`Device ${device.id} is already connected, skipping connection attempt`)
+        setConnectionState("failed")
+        setConnectionProgress("Connection failed")
+        throw new Error("Device connection not available. Please ensure device is connected from Device Details screen.")
       }
 
       setConnectionState("connected")
-      setConnectionProgress("Connected successfully")
+      setConnectionProgress("Connection ready")
 
       await loadSystemInformation()
     } catch (error) {
@@ -131,7 +148,25 @@ const SystemInfoScreen = () => {
       setConnectionState("failed")
       setConnectionProgress("Connection failed")
       if (isMountedRef.current) {
-        Alert.alert("Connection Error", "Failed to connect to device. Please try again.")
+        const errorMessage = error instanceof Error ? error.message : "Unknown error"
+        const isTimeoutError = errorMessage.includes("Device connection not available")
+        
+        Alert.alert(
+          "Connection Error", 
+          isTimeoutError 
+            ? "Unable to access device connection. Please return to the Device Details screen and ensure the device is connected, then try again."
+            : "Failed to access device connection. Please ensure the device is connected and try again.",
+          [
+            {
+              text: "Go Back",
+              onPress: () => navigation.goBack()
+            },
+            {
+              text: "Retry",
+              onPress: () => loadSystemInfoData()
+            }
+          ]
+        )
       }
     } finally {
       setIsLoading(false)
@@ -142,7 +177,7 @@ const SystemInfoScreen = () => {
     try {
       setConnectionProgress("Loading system information...")
 
-      const details = await BleManager.readDeviceDetails(device.id, (message, attempt) => {
+      const details = await BleManager.readDeviceDetails(activeDevice.id, (message, attempt) => {
         setConnectionProgress(`${message}`)
       })
 
@@ -168,7 +203,7 @@ const SystemInfoScreen = () => {
         try {
           const configUuid = BleConstants.getAxleGroupConfigUuid(groupNumber)
           const configValue = await BleManager.readCharacteristic(
-            device.id,
+            activeDevice.id,
             BleConstants.IWEIGH_SERVICE_UUID,
             configUuid,
           )
@@ -186,7 +221,7 @@ const SystemInfoScreen = () => {
           }
 
           const nameUuid = BleConstants.getAxleGroupNameUuid(groupNumber)
-          const nameValue = await BleManager.readCharacteristic(device.id, BleConstants.IWEIGH_SERVICE_UUID, nameUuid)
+          const nameValue = await BleManager.readCharacteristic(activeDevice.id, BleConstants.IWEIGH_SERVICE_UUID, nameUuid)
 
           let axleName = `Axle ${groupNumber}`
           if (nameValue) {
@@ -194,9 +229,16 @@ const SystemInfoScreen = () => {
             const rawName = String.fromCharCode(...bytes.filter((b) => b > 0 && b < 127)).trim()
 
             if (rawName && rawName.length > 0) {
-              const cleanName = rawName.replace(/\d+$/, "").trim()
-              if (cleanName && cleanName !== "axle" && !cleanName.match(/^axle #\d*$/i)) {
-                axleName = cleanName.charAt(0).toUpperCase() + cleanName.slice(1).toLowerCase()
+              // First try to get display name from AxleGroupsService using the raw name
+              const displayName = AxleGroupsService.getDisplayForValue(rawName)
+              if (displayName) {
+                axleName = displayName
+              } else {
+                // Fall back to the existing logic for backward compatibility
+                const cleanName = rawName.replace(/\d+$/, "").trim()
+                if (cleanName && cleanName !== "axle" && !cleanName.match(/^axle #\d*$/i)) {
+                  axleName = cleanName.charAt(0).toUpperCase() + cleanName.slice(1).toLowerCase()
+                }
               }
             }
           }
@@ -261,7 +303,7 @@ const SystemInfoScreen = () => {
       const factoryResetBytes = new Uint8Array([0xde, 0xad, 0xbe, 0xef])
 
       await BleManager.writeCharacteristic(
-        device.id,
+        activeDevice.id,
         BleConstants.IWEIGH_SERVICE_UUID,
         BleConstants.FACTORY_RESET_UUID,
         factoryResetBytes,
@@ -270,22 +312,22 @@ const SystemInfoScreen = () => {
         },
       )
 
-      console.log(`Starting factory reset for device: ${device.name} (${device.id})`)
+      console.log(`Starting factory reset for device: ${activeDevice.name} (${activeDevice.id})`)
 
       // Clear device-specific cache so changes are reflected immediately
       // This ensures any cached device data is removed since the device will be reset
-      BleManager.clearDeviceFromCache(device.id)
-      console.log(`Cleared cache for device: ${device.name}`)
+      BleManager.clearDeviceFromCache(activeDevice.id)
+      console.log(`Cleared cache for device: ${activeDevice.name}`)
 
       // Cancel any ongoing operations for this device
-      BleManager.cancelDeviceOperations(device.id)
-      console.log(`Cancelled ongoing operations for device: ${device.name}`)
+      BleManager.cancelDeviceOperations(activeDevice.id)
+      console.log(`Cancelled ongoing operations for device: ${activeDevice.name}`)
 
       // Remove this device from favorites since it will lose all configuration
       // After factory reset, the device returns to default state and cached settings are invalid
-      if (FavoriteManager.isFavorite(device.id)) {
-        await FavoriteManager.removeFavorite(device.id)
-        console.log(`Removed device ${device.name} from favorites after factory reset`)
+      if (FavoriteManager.isFavorite(activeDevice.id)) {
+        await FavoriteManager.removeFavorite(activeDevice.id)
+        console.log(`Removed device ${activeDevice.name} from favorites after factory reset`)
       }
 
       Alert.alert(
@@ -316,7 +358,7 @@ const SystemInfoScreen = () => {
   const handleFinalFactoryResetConfirmation = () => {
     Alert.alert(
       "Final Confirmation",
-      `You are about to perform a factory reset on:\n${device.name} (S/N: ${device.serialNumber})\n\nThis will permanently erase ALL data and cannot be undone.`,
+      `You are about to perform a factory reset on:\n${activeDevice.name} (S/N: ${activeDevice.serialNumber})\n\nThis will permanently erase ALL data and cannot be undone.`,
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -348,25 +390,20 @@ const SystemInfoScreen = () => {
     )
   }
 
-  // Helper function for graceful connection attempts
+  // Helper function to check if connection is available through shared connection
   const ensureConnection = async (): Promise<boolean> => {
-    if (!device?.id) return false
+    if (!activeDevice?.id) return false
     
-    try {
-      const isConnected = await BleManager.isDeviceConnected(device.id)
-      if (!isConnected) {
-        console.log(`Silent reconnection attempt for ${device.name}...`)
-        await BleManager.connect(device.id)
-        console.log(`Silent reconnection successful for ${device.name}`)
-      }
-      return true
-    } catch (error) {
-      console.warn(`Silent reconnection failed for ${device.name}:`, error)
+    // Only check if connected through shared connection - don't attempt independent connections
+    if (!isConnected) {
+      console.log(`Device ${activeDevice.name} not connected through shared connection`)
       return false
     }
+    
+    return true
   }
 
-  const isOnline = device.isOnline !== false
+  const isOnline = activeDevice.isOnline !== false
 
   if (isLoading) {
     return (
@@ -409,8 +446,8 @@ const SystemInfoScreen = () => {
       >
         <StatusCard
           connectionState={connectionState}
-          deviceName={device.name}
-          deviceSerial={device.serialNumber}
+          deviceName={activeDevice.name}
+          deviceSerial={activeDevice.serialNumber}
           connectionProgress={connectionProgress}
           styles={styles}
         />
@@ -420,17 +457,17 @@ const SystemInfoScreen = () => {
             <View style={styles.infoCard}>
               <Text style={styles.cardTitle}>Device Information</Text>
 
-              <InfoRow label="Device Name" value={device.name} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
-              <InfoRow label="Serial Number" value={device.serialNumber} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
-              <InfoRow label="Scale Type" value={device.scaleType.toUpperCase()} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
+              <InfoRow label="Device Name" value={activeDevice.name} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
+              <InfoRow label="Serial Number" value={activeDevice.serialNumber} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
+              <InfoRow label="Scale Type" value={activeDevice.scaleType.toUpperCase()} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               {deviceDetails?.firmwareVersion && (
                 <InfoRow label="Firmware Version" value={deviceDetails.firmwareVersion} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               )}
-              {(deviceDetails?.vin || device.vin) && (
-                <InfoRow label="VIN" value={deviceDetails?.vin || device.vin} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
+              {(deviceDetails?.vin || activeDevice.vin) && (
+                <InfoRow label="VIN" value={deviceDetails?.vin || activeDevice.vin} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               )}
-              {device.friendlyName && (
-                <InfoRow label="Asset ID" value={device.friendlyName} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
+              {activeDevice.friendlyName && (
+                <InfoRow label="Asset ID" value={activeDevice.friendlyName} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               )}
               <InfoRow
                 label="Configuration Status"
@@ -439,10 +476,10 @@ const SystemInfoScreen = () => {
                     <View
                       style={[
                         styles.statusBadge,
-                        device.isConfigured ? styles.configuredBadge : styles.unconfiguredBadge,
+                        activeDevice.isConfigured ? styles.configuredBadge : styles.unconfiguredBadge,
                       ]}
                     >
-                      <Text style={styles.statusBadgeText}>{device.isConfigured ? "CONFIGURED" : "SETUP REQUIRED"}</Text>
+                      <Text style={styles.statusBadgeText}>{activeDevice.isConfigured ? "CONFIGURED" : "SETUP REQUIRED"}</Text>
                     </View>
                   </View>
                 }
@@ -452,7 +489,7 @@ const SystemInfoScreen = () => {
               />
               <InfoRow
                 label="Weight Broadcast"
-                value={device.weightBroadcastEnabled === false ? "Disabled" : "Enabled"}
+                value={activeDevice.weightBroadcastEnabled === false ? "Disabled" : "Enabled"}
                 rowStyle={styles.infoRow}
                 labelStyle={styles.infoLabel}
                 valueStyle={styles.infoValue}
@@ -510,9 +547,6 @@ const SystemInfoScreen = () => {
           </>
         )}
 
-        {connectionState === "failed" && (
-          <RetryButton onPress={connectAndLoadSystemInfo} />
-        )}
       </ScrollView>
     </View>
   )

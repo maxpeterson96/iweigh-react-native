@@ -28,6 +28,7 @@ import FilterOption from "../components/FilterOption"
 import SignalBars from "../components/SignalBars"
 import DeviceCard from "../components/DeviceCard"
 import AuthenticationService from "../services/AuthenticationService"
+import AxleGroupsService from "../services/AxleGroupsService"
 import SideModal from "../components/SideModal"
 import { SideMenuItem, SideMenuSeparator, SideMenuGroup } from "../components/SideMenuItems"
 import { useWeightFormatter } from "../hooks/useWeightFormatter"
@@ -1001,10 +1002,20 @@ const ScanScreen = (props: any) => {
               {configuredAxleGroups.length > 0 && (
                 <View style={styles.axleWeights}>
                   {configuredAxleGroups.slice(0, 3).map((axleGroup: any, index: number) => {
-                    const axleName =
-                      axleGroup.name?.trim()
-                        ? axleGroup.name.charAt(0).toUpperCase() + axleGroup.name.slice(1)
-                        : `Axle ${index + 1}`
+                    // Try to convert device value to display name using AxleGroupsService
+                    let axleName = `Axle ${index + 1}` // fallback
+                    
+                    if (axleGroup.name?.trim()) {
+                      // First try to get display name from AxleGroupsService
+                      const displayName = AxleGroupsService.getDisplayForValue(axleGroup.name.trim())
+                      if (displayName) {
+                        axleName = displayName
+                      } else {
+                        // Fall back to capitalizing the existing name
+                        axleName = axleGroup.name.charAt(0).toUpperCase() + axleGroup.name.slice(1)
+                      }
+                    }
+                    
                     const axleWeight =
                       typeof axleGroup.weight === "number" && !isNaN(axleGroup.weight) ? axleGroup.weight : 0
                     const axleQuality =

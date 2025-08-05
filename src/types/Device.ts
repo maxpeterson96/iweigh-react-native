@@ -2,12 +2,12 @@
 
 /**
  * IWeighDevice - Unified device interface used across the app
- *
+ * 
  * Data Source Usage:
  * - ScanScreen: Populates this from advertisement data for device discovery and real-time display
  * - DeviceDetailsScreen: Populates this from GATT characteristics for accurate configuration data
  * - Other screens: Use GATT reads as needed, with this as the interface
- *
+ * 
  * Note: The same interface is used for both advertisement and GATT data sources,
  * but the data source varies by screen context.
  */
@@ -48,10 +48,18 @@ export interface LinkedAsset {
   serialNumber?: string;
   friendlyName?: string;
   gvw: number;
-  gcw?: number;
   axleGroups: AxleGroup[];
 }
 
+/**
+ * DeviceDetails - Detailed device information interface
+ * 
+ * Data Source: ALWAYS populated from GATT characteristics only
+ * Used by: DeviceDetailsScreen and other screens requiring detailed device configuration
+ * 
+ * This interface is specifically for GATT-sourced data and should never be populated
+ * from advertisement data.
+ */
 export interface DeviceDetails {
   firmwareVersion: string;
   vin: string;

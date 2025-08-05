@@ -18,18 +18,22 @@ import type { RootStackParamList } from "../../App"
 import { BleManager } from "../services/BleManager"
 import { BleConstants } from "../constants/BleConstants"
 import { styles } from "./styles/CalibrationStyle"
-import { useWeightFormatter } from "../hooks/useWeightFormatter"
 import { CalibrationType, AxleGroupCalibration } from "../types/ScreenInterfaces"
 import { IWeighDevice } from "../types/Device"
 import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
 import CalibrationCard from "../components/CalibrationCard"
 import AxleGroupListItem from "../components/AxleGroupListItem"
-import RetryButton from "../components/RetryButton"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useConnection } from "../context/ConnectionContext"
+import { useDeviceConnection } from "../hooks/useDeviceConnection"
+import { useWeightFormatter } from "../hooks/useWeightFormatter"
+import AxleGroupsService from "../services/AxleGroupsService"
 
 // CalibrationScreen: Handles calibration of axle groups for a device
+// NOTE: This screen relies on the shared device connection from DeviceDetailsScreen
+// and does not attempt independent connections. It uses useDeviceConnection with
+// isOwner: false to access the shared connection state.
 
 // Types for navigation and axle group calibration
 type CalibrationScreenRouteProp = RouteProp<RootStackParamList, "Calibration">
@@ -45,49 +49,135 @@ const CalibrationScreen = () => {
   // Navigation and route hooks
   const navigation = useNavigation<CalibrationScreenNavigationProp>()
   const route = useRoute<CalibrationScreenRouteProp>()
-  const { device } = route.params || {}
+  const { device: initialDevice } = route.params || {}
 
-  const { formatWeight } = useWeightFormatter()
+  // Use shared device connection (not as owner - DeviceDetailsScreen owns it)
+  const {
+    device,
+    deviceDetails,
+    connectionState,
+    connectionMessage,
+    error,
+    isInitialLoading,
+    connect,
+    refresh,
+    isConnected,
+    isConnecting,
+  } = useDeviceConnection(initialDevice, {
+    isOwner: false, // CalibrationScreen is not the owner
+    autoConnect: false, // Don't auto-connect, rely on DeviceDetailsScreen
+    autoDisconnect: false, // Don't disconnect when unmounting
+  })
 
   // State for axle groups, calibration, and UI
   const [axleGroups, setAxleGroups] = useState<AxleGroupCalibration[]>([])
   const [selectedAxleGroup, setSelectedAxleGroup] = useState<AxleGroupCalibration | null>(null)
   const [isLoading, setIsLoading] = useState(true)
-  const [connectionState, setConnectionState] = useState<ConnectionState>("disconnected")
   const [connectionProgress, setConnectionProgress] = useState<string>("")
+  const [localConnectionState, setLocalConnectionState] = useState<ConnectionState>("disconnected")
   const [activeCalibrationType, setActiveCalibrationType] = useState<CalibrationType>(null)
   const [calibratingGroupNumber, setCalibratingGroupNumber] = useState<number | null>(null)
   const [calibrationWeight, setCalibrationWeight] = useState("")
   const [showCalibrationModal, setShowCalibrationModal] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [showGroupDropdown, setShowGroupDropdown] = useState(false)
-
+  
   // Permissions using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
 
+  // Weight formatting hook
+  const { formatWeight, getUnitSymbol, convertFromKg, convertToKg } = useWeightFormatter()
+
   // Connection context to check for ongoing reconnections
-  const {
+  const { 
     isDeviceReconnecting
   } = useConnection()
 
   // Ref to track component mount status
   const isMountedRef = useRef(true)
 
+  // Use the connected device or fallback to initial device
+  const activeDevice = device || initialDevice
+
+  // Helper function to get display name for axle group using shared AxleGroupsService
+  const getAxleGroupDisplayName = (axleGroup: AxleGroupCalibration): string => {
+    if (!axleGroup.name?.trim()) return `Axle ${axleGroup.groupNumber}`
+    
+    // Use the shared AxleGroupsService method
+    const displayName = AxleGroupsService.getDisplayForValue(axleGroup.name.trim())
+    return displayName || axleGroup.name // Fall back to stored name if service doesn't have mapping
+  }
+
   useEffect(() => {
-    // Load axle group and calibration data on mount or device change
-    if (device) {
+    // Load axle group and calibration data when device is available and connected
+    if (activeDevice && isConnected) {
+      setLocalConnectionState("connected")
       loadAxleGroupsAndCalibration()
+    } else if (activeDevice && !isConnected) {
+      // If device is available but not connected (including reconnecting state), trigger loading
+      // This will show the proper "waiting for connection" message instead of Redux messages
+      console.log(`CalibrationScreen: Device not connected (state: ${connectionState}), starting connection wait for ${activeDevice.name}`)
+      setLocalConnectionState("connecting")
+      setIsLoading(true)
+      setConnectionProgress("Waiting for device connection...")
+      
+      // Automatically attempt to reload when connection becomes available
+      const checkConnection = async () => {
+        let retryCount = 0
+        const maxRetries = 10 // Wait up to 5 seconds (500ms * 10)
+        
+        console.log(`CalibrationScreen: Starting connection check for ${activeDevice.name}`)
+        
+        while (!isConnected && retryCount < maxRetries && isMountedRef.current) {
+          await new Promise(resolve => setTimeout(resolve, 500))
+          retryCount++
+          if (isMountedRef.current) {
+            const progressMsg = `Waiting for connection... (${retryCount}/${maxRetries})`
+            console.log(`CalibrationScreen: ${progressMsg}`)
+            setConnectionProgress(progressMsg)
+          }
+        }
+
+        if (!isConnected && isMountedRef.current) {
+          // Connection timeout - show alert like other screens
+          console.log(`CalibrationScreen: Connection timeout after ${maxRetries} attempts`)
+          setLocalConnectionState("failed")
+          setConnectionProgress("Connection failed")
+          setIsLoading(false) // Stop loading to show main screen behind alert
+          Alert.alert(
+            "Connection Error", 
+            "Unable to access device connection. Please return to the Device Details screen and ensure the device is connected, then try again.",
+            [
+              {
+                text: "Go Back",
+                onPress: () => navigation.goBack()
+              },
+              {
+                text: "Retry",
+                onPress: () => {
+                  // Restart the connection waiting process, don't call loadAxleGroupsAndCalibration directly
+                  setLocalConnectionState("connecting")
+                  setConnectionProgress("Waiting for device connection...")
+                  checkConnection()
+                }
+              }
+            ]
+          )
+        }
+      }
+      
+      checkConnection()
     }
 
     // Clean up BLE operations on unmount
     return () => {
       isMountedRef.current = false
-      if (device?.id) {
-        console.log(`CalibrationScreen unmounting, cancelling operations for device: ${device.name}`)
-        BleManager.cancelDeviceOperations(device.id)
+      if (activeDevice?.id) {
+        console.log(`CalibrationScreen unmounting, cancelling operations for device: ${activeDevice.name}`)
+        BleManager.cancelDeviceOperations(activeDevice.id)
       }
     }
-  }, [device])
+  }, [activeDevice, isConnected, connectionState])
 
   useEffect(() => {
     // Check permissions and redirect if no read access
@@ -108,49 +198,41 @@ const CalibrationScreen = () => {
 
   useFocusEffect(
     useCallback(() => {
-      console.log(`CalibrationScreen focused for device ${device?.name}`)
+      console.log(`CalibrationScreen focused for device ${activeDevice?.name}`)
       return () => {
-        console.log(`CalibrationScreen unfocused for device ${device?.name}`)
+        console.log(`CalibrationScreen unfocused for device ${activeDevice?.name}`)
       }
-    }, [device]),
+    }, [activeDevice]),
   )
 
   // Load axle group configuration and calibration data from device
   const loadAxleGroupsAndCalibration = async () => {
-    if (!device) return
+    if (!activeDevice) return
 
+    setLocalConnectionState("connecting")
     setIsLoading(true)
-    setConnectionState("connecting")
-    setConnectionProgress("Connecting to device...")
-
+    setConnectionProgress("Loading calibration data...")
+    
     try {
-      // Check if DeviceDetailsScreen is currently reconnecting to avoid redundant attempts
-      if (isDeviceReconnecting(device.id)) {
-        setConnectionProgress("Waiting for existing connection...")
-        // Wait a bit for the ongoing reconnection to complete
-        await new Promise(resolve => setTimeout(resolve, 2000))
-      }
-
-      const isConnected = await BleManager.isDeviceConnected(device.id)
+      // Check if we have a shared connection available
       if (!isConnected) {
-        await BleManager.connect(device.id, (message, attempt) => {
-          setConnectionProgress(`${message}`)
-        })
-      } else {
-        console.log(`Device ${device.id} is already connected, skipping connection attempt`)
+        throw new Error("Device connection not available. Please ensure device is connected from Device Details screen.")
       }
 
-      setConnectionState("connected")
-      setConnectionProgress("Connected successfully")
+      setLocalConnectionState("connected")
+      setConnectionProgress("Connection ready")
+      setConnectionProgress("Loading calibration data...")
 
       const configuredAxleGroups: AxleGroupCalibration[] = []
 
       for (let groupNumber = 1; groupNumber <= 7; groupNumber++) {
         try {
+          setConnectionProgress(`Reading axle group ${groupNumber} configuration...`)
+          
           // Read sensor bitfield to check if group is configured
           const configUuid = BleConstants.getAxleGroupConfigUuid(groupNumber)
           const configValue = await BleManager.readCharacteristic(
-            device.id,
+            activeDevice.id,
             BleConstants.IWEIGH_SERVICE_UUID,
             configUuid,
             (message, attempt) => {
@@ -172,7 +254,7 @@ const CalibrationScreen = () => {
           // Read axle group name
           const nameUuid = BleConstants.getAxleGroupNameUuid(groupNumber)
           const nameValue = await BleManager.readCharacteristic(
-            device.id,
+            activeDevice.id,
             BleConstants.IWEIGH_SERVICE_UUID,
             nameUuid,
             (message, attempt) => {
@@ -185,9 +267,16 @@ const CalibrationScreen = () => {
             const bytes = BleManager.decodeBase64ToBytes(nameValue)
             const rawName = String.fromCharCode(...bytes.filter((b) => b > 0 && b < 127)).trim()
             if (rawName && rawName.length > 0) {
-              const cleanName = rawName.replace(/\d+$/, "").trim()
-              if (cleanName && cleanName !== "axle" && !cleanName.match(/^axle #\d*$/i)) {
-                axleName = cleanName.charAt(0).toUpperCase() + cleanName.slice(1).toLowerCase()
+              // First try to get display name from AxleGroupsService using the raw name
+              const displayName = AxleGroupsService.getDisplayForValue(rawName)
+              if (displayName) {
+                axleName = displayName
+              } else {
+                // Fall back to the existing logic for backward compatibility
+                const cleanName = rawName.replace(/\d+$/, "").trim()
+                if (cleanName && cleanName !== "axle" && !cleanName.match(/^axle #\d*$/i)) {
+                  axleName = cleanName.charAt(0).toUpperCase() + cleanName.slice(1).toLowerCase()
+                }
               }
             }
           }
@@ -197,9 +286,11 @@ const CalibrationScreen = () => {
           let emptyWeight = 0
 
           try {
+            setConnectionProgress(`Reading calibration data for ${axleName}...`)
+            
             const heavyCalUuid = BleConstants.getAxleGroupHeavyCalUuid(groupNumber)
             const heavyCalValue = await BleManager.readCharacteristic(
-              device.id,
+              activeDevice.id,
               BleConstants.IWEIGH_SERVICE_UUID,
               heavyCalUuid,
               (message, attempt) => {
@@ -216,7 +307,7 @@ const CalibrationScreen = () => {
 
             const emptyCalUuid = BleConstants.getAxleGroupEmptyCalUuid(groupNumber)
             const emptyCalValue = await BleManager.readCharacteristic(
-              device.id,
+              activeDevice.id,
               BleConstants.IWEIGH_SERVICE_UUID,
               emptyCalUuid,
               (message, attempt) => {
@@ -250,6 +341,7 @@ const CalibrationScreen = () => {
       }
 
       if (configuredAxleGroups.length === 0) {
+        setConnectionProgress("No axle groups configured")
         if (isMountedRef.current) {
           Alert.alert(
             "No Axle Groups Configured",
@@ -262,35 +354,49 @@ const CalibrationScreen = () => {
 
       setAxleGroups(configuredAxleGroups)
       setSelectedAxleGroup(configuredAxleGroups[0])
-      setConnectionProgress("Calibration loaded successfully")
+      setConnectionProgress("Calibration data loaded successfully")
+      console.log(`Loaded ${configuredAxleGroups.length} configured axle groups for calibration`)
     } catch (error) {
       console.error("Failed to load axle groups and calibration:", error)
-      setConnectionState("failed")
+      setLocalConnectionState("failed")
       setConnectionProgress("Connection failed")
       if (isMountedRef.current) {
-        Alert.alert("Connection Error", "Failed to connect to device. Please try again.")
+        const errorMessage = error instanceof Error ? error.message : "Unknown error"
+        const isTimeoutError = errorMessage.includes("Device connection not available")
+        
+        Alert.alert(
+          "Connection Error", 
+          isTimeoutError 
+            ? "Unable to access device connection. Please return to the Device Details screen and ensure the device is connected, then try again."
+            : "Failed to load calibration data. Please ensure the device is connected and try again.",
+          [
+            {
+              text: "Go Back",
+              onPress: () => navigation.goBack()
+            },
+            {
+              text: "Retry",
+              onPress: () => loadAxleGroupsAndCalibration()
+            }
+          ]
+        )
       }
     } finally {
       setIsLoading(false)
     }
   }
 
-  // Helper function for graceful connection attempts
+  // Helper function to check if connection is available through shared connection
   const ensureConnection = async (): Promise<boolean> => {
-    if (!device?.id) return false
-
-    try {
-      const isConnected = await BleManager.isDeviceConnected(device.id)
-      if (!isConnected) {
-        console.log(`Silent reconnection attempt for ${device.name}...`)
-        await BleManager.connect(device.id)
-        console.log(`Silent reconnection successful for ${device.name}`)
-      }
-      return true
-    } catch (error) {
-      console.warn(`Silent reconnection failed for ${device.name}:`, error)
+    if (!activeDevice?.id) return false
+    
+    // Only check if connected through shared connection - don't attempt independent connections
+    if (!isConnected) {
+      console.log(`Device ${activeDevice.name} not connected through shared connection`)
       return false
     }
+    
+    return true
   }
 
   // Start calibration for selected axle group and type
@@ -307,9 +413,12 @@ const CalibrationScreen = () => {
 
     setActiveCalibrationType(type)
     setCalibratingGroupNumber(selectedAxleGroup.groupNumber)
-    setCalibrationWeight(
-      type === "heavy" ? selectedAxleGroup.heavyWeight.toString() : selectedAxleGroup.emptyWeight.toString(),
-    )
+    
+    // Convert the current weight from kg to user's preferred unit for display
+    const currentWeightInKg = type === "heavy" ? selectedAxleGroup.heavyWeight : selectedAxleGroup.emptyWeight
+    const currentWeightInUserUnit = convertFromKg(currentWeightInKg)
+    setCalibrationWeight(currentWeightInUserUnit.toString())
+    
     setShowCalibrationModal(true)
 
     setAxleGroups((prev) =>
@@ -331,20 +440,34 @@ const CalibrationScreen = () => {
 
   // Save calibration value to device
   const saveCalibration = async () => {
-    if (!device || !activeCalibrationType || calibratingGroupNumber === null) return
+    if (!activeDevice || !activeCalibrationType || calibratingGroupNumber === null) return
 
-    const weight = Number.parseInt(calibrationWeight, 10)
-    if (isNaN(weight) || weight < 0 || weight > 16777215) {
-      Alert.alert("Invalid Weight", "Please enter a valid weight between 0 and 16,777,215 kg.")
+    // Ensure we have a valid connection through shared connection
+    if (!isConnected) {
+      Alert.alert("Connection Error", "Device is not connected. Please ensure the device is connected and try again.")
+      return
+    }
+
+    // Parse user input and convert to kg for device storage
+    const weightInUserUnit = Number.parseFloat(calibrationWeight)
+    if (isNaN(weightInUserUnit) || weightInUserUnit < 0) {
+      Alert.alert("Invalid Weight", `Please enter a valid weight greater than or equal to 0 ${getUnitSymbol()}.`)
+      return
+    }
+    
+    // Convert from user's preferred unit to kg for device storage
+    const weightInKg = Math.round(convertToKg(weightInUserUnit))
+    if (weightInKg > 16777215) {
+      Alert.alert("Invalid Weight", `Weight is too large. Please enter a weight less than ${formatWeight(16777215, { showUnit: true })}.`)
       return
     }
 
     setIsSaving(true)
     try {
       const weightBytes = new Uint8Array(3)
-      weightBytes[0] = (weight >> 16) & 0xff
-      weightBytes[1] = (weight >> 8) & 0xff
-      weightBytes[2] = weight & 0xff
+      weightBytes[0] = (weightInKg >> 16) & 0xff
+      weightBytes[1] = (weightInKg >> 8) & 0xff
+      weightBytes[2] = weightInKg & 0xff
 
       const uuid =
         activeCalibrationType === "heavy"
@@ -352,7 +475,7 @@ const CalibrationScreen = () => {
           : BleConstants.getAxleGroupEmptyCalUuid(calibratingGroupNumber)
 
       await BleManager.writeCharacteristic(
-        device.id,
+        activeDevice.id,
         BleConstants.IWEIGH_SERVICE_UUID,
         uuid,
         weightBytes,
@@ -365,7 +488,7 @@ const CalibrationScreen = () => {
         g.groupNumber === calibratingGroupNumber
           ? {
               ...g,
-              [activeCalibrationType === "heavy" ? "heavyWeight" : "emptyWeight"]: weight,
+              [activeCalibrationType === "heavy" ? "heavyWeight" : "emptyWeight"]: weightInKg,
               isCalibrating: false,
             }
           : g,
@@ -378,7 +501,7 @@ const CalibrationScreen = () => {
         setSelectedAxleGroup(updatedSelected)
       }
 
-      console.log(`Saved ${activeCalibrationType} calibration for group ${calibratingGroupNumber}: ${weight}kg`)
+      console.log(`Saved ${activeCalibrationType} calibration for group ${calibratingGroupNumber}: ${weightInKg}kg`)
 
       setShowCalibrationModal(false)
       setActiveCalibrationType(null)
@@ -429,17 +552,14 @@ const CalibrationScreen = () => {
     setShowGroupDropdown(false)
   }
 
-  // Retry connection to device
-  const handleRetryConnection = () => {
-    loadAxleGroupsAndCalibration()
-  }
+
 
   // Show loading screen while fetching data
-  if (isLoading) {
+  if (isLoading || isInitialLoading) {
     return (
       <LoadingScreen
         loadingText="Loading calibration data..."
-        subtext={connectionProgress}
+        subtext={connectionProgress || "Connecting to device..."}
         containerStyle={styles.loadingContainer}
         textStyle={styles.loadingText}
         subtextStyle={styles.loadingSubtext}
@@ -452,6 +572,16 @@ const CalibrationScreen = () => {
     return null
   }
 
+  // Map Redux connection state to component expected state
+  const mapConnectionState = (state: typeof connectionState): "disconnected" | "connecting" | "connected" | "failed" => {
+    switch (state) {
+      case "reconnecting":
+        return "connecting"
+      default:
+        return state as "disconnected" | "connecting" | "connected" | "failed"
+    }
+  }
+
   return (
     <View style={styles.container}>
       <ScrollView
@@ -461,15 +591,15 @@ const CalibrationScreen = () => {
       >
         {/* Connection status card for device */}
         <StatusCard
-          connectionState={connectionState}
-          deviceName={device?.name || "Unknown Device"}
-          deviceSerial={device?.serialNumber}
-          connectionProgress={connectionProgress}
+          connectionState={localConnectionState}
+          deviceName={activeDevice?.name || "Unknown Device"}
+          deviceSerial={activeDevice?.serialNumber || "Unknown"}
+          connectionProgress={connectionProgress || "Ready"}
           styles={styles}
         />
 
         {/* Main content: axle group selection and calibration controls */}
-        {connectionState === "connected" && (
+        {isConnected && (
           <View style={[styles.mainContent, isSmallScreen && styles.mainContentSmall]}>
             {/* Small screen: dropdown for axle group selection */}
             {isSmallScreen ? (
@@ -486,7 +616,7 @@ const CalibrationScreen = () => {
                       <View style={styles.dropdownButtonLeft}>
                         <Text style={styles.dropdownButtonText}>
                           {selectedAxleGroup
-                            ? `Group ${selectedAxleGroup.groupNumber}: ${selectedAxleGroup.name}`
+                            ? `Group ${selectedAxleGroup.groupNumber}: ${getAxleGroupDisplayName(selectedAxleGroup)}`
                             : "Select an axle group"}
                         </Text>
                         {selectedAxleGroup && (
@@ -538,7 +668,7 @@ const CalibrationScreen = () => {
                     {/* Calibration header and status */}
                     <View style={styles.calibrationHeader}>
                       <Text style={styles.calibrationTitle}>
-                        Group {selectedAxleGroup.groupNumber}: {selectedAxleGroup.name}
+                        Group {selectedAxleGroup.groupNumber}: {getAxleGroupDisplayName(selectedAxleGroup)}
                       </Text>
                       <View style={styles.calibrationStatus}>
                         <View
@@ -555,7 +685,7 @@ const CalibrationScreen = () => {
                     <View style={styles.calibrationControls}>
                       <CalibrationCard
                         title="Heavy Weight"
-                        value={selectedAxleGroup.heavyWeight > 0 ? formatWeight(selectedAxleGroup.heavyWeight) : "Not Set"}
+                        value={selectedAxleGroup.heavyWeight > 0 ? formatWeight(selectedAxleGroup.heavyWeight, { showUnit: true }) : "Not Set"}
                         onPress={() => startCalibration("heavy")}
                         disabled={activeCalibrationType === "empty" || selectedAxleGroup.isCalibrating}
                         buttonText={selectedAxleGroup.heavyWeight > 0 ? "Recalibrate" : "Calibrate"}
@@ -567,9 +697,9 @@ const CalibrationScreen = () => {
                         isCalibrating={selectedAxleGroup.isCalibrating && activeCalibrationType === "heavy"}
                         styles={styles}
                       />
-                                              <CalibrationCard
-                          title="Empty Weight"
-                          value={selectedAxleGroup.emptyWeight > 0 ? formatWeight(selectedAxleGroup.emptyWeight) : "Not Set"}
+                      <CalibrationCard
+                        title="Empty Weight"
+                        value={selectedAxleGroup.emptyWeight > 0 ? formatWeight(selectedAxleGroup.emptyWeight, { showUnit: true }) : "Not Set"}
                         onPress={() => startCalibration("empty")}
                         disabled={activeCalibrationType === "heavy" || selectedAxleGroup.isCalibrating}
                         buttonText={selectedAxleGroup.emptyWeight > 0 ? "Recalibrate" : "Calibrate"}
@@ -625,7 +755,7 @@ const CalibrationScreen = () => {
                     <View style={styles.calibrationPanel}>
                       <View style={styles.calibrationHeader}>
                         <Text style={styles.calibrationTitle}>
-                          Group {selectedAxleGroup.groupNumber}: {selectedAxleGroup.name}
+                          Group {selectedAxleGroup.groupNumber}: {getAxleGroupDisplayName(selectedAxleGroup)}
                         </Text>
                         <View style={styles.calibrationStatus}>
                           <View
@@ -641,7 +771,7 @@ const CalibrationScreen = () => {
                       <View style={styles.calibrationControls}>
                         <CalibrationCard
                           title="Heavy Weight"
-                          value={selectedAxleGroup.heavyWeight > 0 ? formatWeight(selectedAxleGroup.heavyWeight) : "Not Set"}
+                          value={selectedAxleGroup.heavyWeight > 0 ? formatWeight(selectedAxleGroup.heavyWeight, { showUnit: true }) : "Not Set"}
                           onPress={() => startCalibration("heavy")}
                           disabled={activeCalibrationType === "empty" || selectedAxleGroup.isCalibrating}
                           buttonText={selectedAxleGroup.heavyWeight > 0 ? "Recalibrate" : "Calibrate"}
@@ -653,9 +783,9 @@ const CalibrationScreen = () => {
                           isCalibrating={selectedAxleGroup.isCalibrating && activeCalibrationType === "heavy"}
                           styles={styles}
                         />
-                                              <CalibrationCard
-                        title="Empty Weight"
-                        value={selectedAxleGroup.emptyWeight > 0 ? formatWeight(selectedAxleGroup.emptyWeight) : "Not Set"}
+                        <CalibrationCard
+                          title="Empty Weight"
+                          value={selectedAxleGroup.emptyWeight > 0 ? formatWeight(selectedAxleGroup.emptyWeight, { showUnit: true }) : "Not Set"}
                           onPress={() => startCalibration("empty")}
                           disabled={activeCalibrationType === "heavy" || selectedAxleGroup.isCalibrating}
                           buttonText={selectedAxleGroup.emptyWeight > 0 ? "Recalibrate" : "Calibrate"}
@@ -693,10 +823,6 @@ const CalibrationScreen = () => {
           </View>
         )}
 
-        {/* Show retry button if connection failed */}
-        {connectionState === "failed" && (
-          <RetryButton onPress={handleRetryConnection} />
-        )}
       </ScrollView>
 
       {/* Calibration modal for entering weight */}
@@ -714,7 +840,7 @@ const CalibrationScreen = () => {
 
             <View style={styles.modalBody}>
               <Text style={styles.modalDescription}>
-                Enter the {activeCalibrationType} weight for {selectedAxleGroup?.name}:
+                Enter the {activeCalibrationType} weight for {selectedAxleGroup ? getAxleGroupDisplayName(selectedAxleGroup) : ''} in {getUnitSymbol()}:
               </Text>
 
               <View style={styles.inputContainer}>
@@ -722,12 +848,12 @@ const CalibrationScreen = () => {
                   style={styles.weightInput}
                   value={calibrationWeight}
                   onChangeText={setCalibrationWeight}
-                  placeholder="Enter weight in kg"
+                  placeholder={`Enter weight in ${getUnitSymbol()}`}
                   placeholderTextColor="#6A7283"
                   keyboardType="numeric"
                   selectTextOnFocus
                 />
-                <Text style={styles.inputUnit}>kg</Text>
+                <Text style={styles.inputUnit}>{getUnitSymbol()}</Text>
               </View>
             </View>
 

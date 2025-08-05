@@ -24,9 +24,9 @@ import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
 import LinkedVehicleCard from "../components/LinkedVehicleCard"
 import NearbyTrailerCard from "../components/NearbyTrailerCard"
-import RetryButton from "../components/RetryButton"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
-import { useConnection } from "../context/ConnectionContext"
+import { useDeviceConnection } from "../hooks/useDeviceConnection"
+import { useWeightFormatter } from "../hooks/useWeightFormatter"
 
 type LinkedVehiclesScreenRouteProp = RouteProp<RootStackParamList, "LinkedVehicles">
 type LinkedVehiclesNavigationProp = StackNavigationProp<RootStackParamList, "LinkedVehicles">
@@ -40,7 +40,22 @@ const LinkedVehiclesScreen = () => {
   const isLoadingRef = useRef(false)
   const lastLinkedVehiclesCheckRef = useRef<string>("")
 
-  const [device, setDevice] = useState<IWeighDevice>(initialDevice)
+  // Use shared device connection (not as owner - DeviceDetailsScreen owns it)
+  const {
+    device,
+    isConnected,
+    connect,
+    disconnect,
+    isConnecting,
+    error: connectionError,
+  } = useDeviceConnection(initialDevice, {
+    isOwner: false,
+    autoConnect: false,
+    autoDisconnect: false,
+  })
+
+  // Use the connected device or fallback to initial device
+  const activeDevice = device || initialDevice
   const [linkedVehicles, setLinkedVehicles] = useState<LinkedVehicle[]>([])
   const [nearbyTrailers, setNearbyTrailers] = useState<IWeighDevice[]>([])
   const [autoLinkingEnabled, setAutoLinkingEnabled] = useState(false)
@@ -54,8 +69,8 @@ const LinkedVehiclesScreen = () => {
   // Permissions using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
 
-  // Connection context to check for ongoing reconnections
-  const { isDeviceReconnecting } = useConnection()
+  // Weight formatting hook
+  const { formatWeight } = useWeightFormatter()
 
   // LinkedVehiclesScreen: Manage and display linked trailers for a device
   // Imports and setup
@@ -120,19 +135,19 @@ const LinkedVehiclesScreen = () => {
       return () => {
         BleManager.unregisterGlobalUpdateCallback(handleGlobalDeviceUpdate)
       }
-    }, [device.id, device.name, handleGlobalDeviceUpdate]),
+    }, [activeDevice.id, activeDevice.name, handleGlobalDeviceUpdate]),
   )
 
   // Clean up on unmount
   useEffect(() => {
     return () => {
       isMountedRef.current = false
-      if (device?.id) {
-        console.log(`LinkedVehiclesScreen unmounting, cancelling operations for device: ${device.name}`)
-        BleManager.cancelDeviceOperations(device.id)
+      if (activeDevice?.id) {
+        console.log(`LinkedVehiclesScreen unmounting, cancelling operations for device: ${activeDevice.name}`)
+        BleManager.cancelDeviceOperations(activeDevice.id)
       }
     }
-  }, [device.id])
+  }, [activeDevice?.id])
 
   // Load linked vehicles and nearby trailers
   const loadLinkedVehiclesData = async () => {
@@ -142,29 +157,26 @@ const LinkedVehiclesScreen = () => {
     isLoadingRef.current = true
     setIsLoading(true)
     setConnectionState("connecting")
-    setConnectionProgress("Connecting to device...")
+    setConnectionProgress("Waiting for device connection...")
 
     try {
-      // Check if DeviceDetailsScreen is currently reconnecting to avoid redundant attempts
-      if (isDeviceReconnecting(device.id)) {
-        setConnectionProgress("Waiting for existing connection...")
-        // Wait a bit for the ongoing reconnection to complete
-        await new Promise(resolve => setTimeout(resolve, 2000))
+      // Wait for shared connection to be established (don't trigger new connection)
+      let retryCount = 0
+      const maxRetries = 10 // Wait up to 5 seconds (500ms * 10)
+      
+      while (!isConnected && retryCount < maxRetries) {
+        await new Promise(resolve => setTimeout(resolve, 500))
+        retryCount++
+        setConnectionProgress(`Waiting for connection... (${retryCount}/${maxRetries})`)
       }
 
-      const isConnected = await BleManager.isDeviceConnected(device.id)
       if (!isConnected) {
-        await BleManager.connect(device.id, (message, attempt) => {
-          if (isMountedRef.current) {
-            setConnectionProgress(`${message}`)
-          }
-        })
-      } else {
-        console.log(`Device ${device.id} is already connected, skipping connection attempt`)
+        throw new Error("Device connection not available. Please ensure device is connected from Device Details screen.")
       }
+      
       if (!isMountedRef.current) return
       setConnectionState("connected")
-      setConnectionProgress("Connected successfully")
+      setConnectionProgress("Connection ready")
       setConnectionProgress("Loading linked vehicles...")
       const linkedVehiclesData = await loadLinkedVehicles()
       if (!isMountedRef.current) return
@@ -178,7 +190,25 @@ const LinkedVehiclesScreen = () => {
       if (isMountedRef.current) {
         setConnectionState("failed")
         setConnectionProgress("Connection failed")
-        Alert.alert("Connection Error", "Failed to connect to device. Please try again.")
+        const errorMessage = error instanceof Error ? error.message : "Unknown error"
+        const isTimeoutError = errorMessage.includes("Device connection not available")
+        
+        Alert.alert(
+          "Connection Error", 
+          isTimeoutError 
+            ? "Unable to access device connection. Please return to the Device Details screen and ensure the device is connected, then try again."
+            : "Failed to access device connection. Please ensure the device is connected and try again.",
+          [
+            {
+              text: "Go Back",
+              onPress: () => navigation.goBack()
+            },
+            {
+              text: "Retry",
+              onPress: () => loadLinkedVehiclesData()
+            }
+          ]
+        )
       }
     } finally {
       isLoadingRef.current = false
@@ -193,7 +223,11 @@ const LinkedVehiclesScreen = () => {
       const linked: LinkedVehicle[] = []
       // Only check first slot for single trailer pairing (was up to 5, now limited to 1 for UI simplicity)
       for (let slot = 1; slot <= 1; slot++) {
-        const serialNumber = await BleManager.readLinkedVehicle(device.id, slot)
+        const serialNumber = await BleManager.readLinkedVehicle(activeDevice.id, slot, (message, attempt) => {
+          if (isMountedRef.current) {
+            setConnectionProgress(message)
+          }
+        })
         if (serialNumber && serialNumber !== "00000000") {
           const discoveredDevices = BleManager.getDiscoveredDevices()
           const linkedDevice = discoveredDevices.find((d) => d.serialNumber === serialNumber)
@@ -219,7 +253,7 @@ const LinkedVehiclesScreen = () => {
     try {
       const linked: LinkedVehicle[] = []
       for (let slot = 1; slot <= 1; slot++) {
-        const serialNumber = await BleManager.readLinkedVehicle(device.id, slot)
+        const serialNumber = await BleManager.readLinkedVehicle(activeDevice.id, slot)
         if (serialNumber && serialNumber !== "00000000") {
           const discoveredDevices = BleManager.getDiscoveredDevices()
           const linkedDevice = discoveredDevices.find((d) => d.serialNumber === serialNumber)
@@ -295,10 +329,18 @@ const LinkedVehiclesScreen = () => {
             try {
               // First, unlink any existing trailer (slot 1)
               if (linkedVehicles.length > 0) {
-                await BleManager.unlinkVehicle(device.id, 1, (message, attempt) => {})
+                await BleManager.unlinkVehicle(activeDevice.id, 1, (message, attempt) => {
+                  if (isMountedRef.current) {
+                    setConnectionProgress(message)
+                  }
+                })
               }
               // Link the new trailer to slot 1
-              await BleManager.linkVehicle(device.id, 1, trailer.serialNumber, (message, attempt) => {})
+              await BleManager.linkVehicle(activeDevice.id, 1, trailer.serialNumber, (message, attempt) => {
+                if (isMountedRef.current) {
+                  setConnectionProgress(message)
+                }
+              })
               const updatedLinkedVehicles = await loadLinkedVehicles()
               await loadNearbyTrailers(updatedLinkedVehicles)
               if (isMountedRef.current) {
@@ -342,7 +384,11 @@ const LinkedVehiclesScreen = () => {
         onPress: async () => {
           setIsUnlinking(true)
           try {
-            await BleManager.unlinkVehicle(device.id, linkedVehicle.slot, (message, attempt) => {})
+            await BleManager.unlinkVehicle(activeDevice.id, linkedVehicle.slot, (message, attempt) => {
+              if (isMountedRef.current) {
+                setConnectionProgress(message)
+              }
+            })
             const updatedLinkedVehicles = await loadLinkedVehicles()
             await loadNearbyTrailers(updatedLinkedVehicles)
             if (isMountedRef.current) {
@@ -371,29 +417,17 @@ const LinkedVehiclesScreen = () => {
     ])
   }
 
-  // Retry connection if failed
-  const handleRetryConnection = () => {
-    if (!isLoadingRef.current) {
-      loadLinkedVehiclesData()
-    }
-  }
-
-  // Helper function for graceful connection attempts
+  // Helper function to check if connection is available through shared connection
   const ensureConnection = async (): Promise<boolean> => {
-    if (!device?.id) return false
+    if (!activeDevice?.id) return false
     
-    try {
-      const isConnected = await BleManager.isDeviceConnected(device.id)
-      if (!isConnected) {
-        console.log(`Silent reconnection attempt for ${device.name}...`)
-        await BleManager.connect(device.id)
-        console.log(`Silent reconnection successful for ${device.name}`)
-      }
-      return true
-    } catch (error) {
-      console.warn(`Silent reconnection failed for ${device.name}:`, error)
+    // Only check if connected through shared connection - don't attempt independent connections
+    if (!isConnected) {
+      console.log(`Device ${activeDevice.name} not connected through shared connection`)
       return false
     }
+    
+    return true
   }
 
   // Get color and bars for signal strength
@@ -411,7 +445,7 @@ const LinkedVehiclesScreen = () => {
     return [false, false, false, false]
   }
 
-  const isOnline = device.isOnline !== false
+  const isOnline = activeDevice.isOnline !== false
 
   useEffect(() => {
     // Check permissions and redirect if no read access
@@ -459,8 +493,8 @@ const LinkedVehiclesScreen = () => {
       {/* Connection Status Card */}
       <StatusCard
         connectionState={connectionState}
-        deviceName={device.name}
-        deviceSerial={device.serialNumber}
+        deviceName={activeDevice.name}
+        deviceSerial={activeDevice.serialNumber}
         connectionProgress={connectionProgress}
         styles={styles}
       />
@@ -512,6 +546,7 @@ const LinkedVehiclesScreen = () => {
                     linkedVehicle={linkedVehicle}
                     isUnlinking={isUnlinking}
                     onUnlink={() => handleUnlinkTrailer(linkedVehicle)}
+                    formatWeight={formatWeight}
                     styles={styles}
                   />
                 ))}
@@ -544,6 +579,7 @@ const LinkedVehiclesScreen = () => {
                     onLink={() => handleLinkTrailer(trailer)}
                     getSignalBars={getSignalBars}
                     getSignalColor={getSignalColor}
+                    formatWeight={formatWeight}
                     styles={styles}
                   />
                 ))}
@@ -553,9 +589,6 @@ const LinkedVehiclesScreen = () => {
         </>
       )}
 
-      {connectionState === "failed" && (
-        <RetryButton onPress={handleRetryConnection} />
-      )}
     </ScrollView>
   )
 }
