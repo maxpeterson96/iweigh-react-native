@@ -912,7 +912,7 @@ const DeviceDetailsScreen = () => {
               <Text style={styles.axleWeightsTitle}>Linked Assets</Text>
             </View>
             <View style={styles.axleWeightsList}>
-              {deviceDetails.linkedAssets.map((asset: any) => (
+              {linkedAssets.map((asset: any) => (
                 <LinkedAssetItem key={`linked-${asset.vehicleIndex}`} asset={asset} formatWeight={formatWeight} />
               ))}
             </View>
