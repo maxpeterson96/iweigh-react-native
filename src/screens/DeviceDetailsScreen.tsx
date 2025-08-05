@@ -37,7 +37,7 @@ import type { AppDispatch } from "../store/store"
 import LoadingScreen from "../components/LoadingScreen"
 import ReconnectionIndicator from "../components/ReconnectionIndicator"
 import LinkedAssetItem from "../components/LinkedAssetItem"
-import type { DeviceDetails, IWeighDevice } from "../types/Device"
+import type { DeviceDetails, IWeighDevice, AxleGroup } from "../types/Device"
 import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
 import type { RouteProp } from "@react-navigation/native"
@@ -94,7 +94,7 @@ const DeviceDetailsScreen = () => {
   const isMountedRef = useRef(true)
 
   // State for high-frequency weight polling
-  const [currentWeights, setCurrentWeights] = useState<{ gvw: number; gcw?: number } | null>(null)
+  const [currentWeights, setCurrentWeights] = useState<{ gvw: number; gcw?: number; axleGroups: AxleGroup[] } | null>(null)
   const [isPollingWeights, setIsPollingWeights] = useState(false)
   const weightPollingIntervalRef = useRef<NodeJS.Timeout | null>(null)
 
@@ -360,9 +360,10 @@ const DeviceDetailsScreen = () => {
             deviceId: device.id,
             gvw: (weightData as any)?.gvw,
             gcw: (weightData as any)?.gcw,
+            axleGroupsCount: (weightData as any)?.axleGroups?.length || 0,
           })
 
-          setCurrentWeights(weightData as { gvw: number; gcw?: number } | null)
+          setCurrentWeights(weightData as { gvw: number; gcw?: number; axleGroups: AxleGroup[] } | null)
         } catch (error) {
           console.warn("WEIGHT_POLLING", "Weight polling failed", {
             deviceId: device.id,
@@ -549,7 +550,27 @@ const DeviceDetailsScreen = () => {
   const displayGcw = currentWeights?.gcw ?? deviceDetails?.gcw ?? displayDevice.gcw
   const displayGvw = currentWeights?.gvw ?? deviceDetails?.gvw ?? displayDevice.gvw
   
-  const displayAxleGroups = deviceDetails?.axleGroups?.length ? deviceDetails.axleGroups : displayDevice.axleGroups
+  // Merge axle groups with latest weight data from polling
+  const mergeAxleGroupWeights = (baseAxleGroups: AxleGroup[], weightAxleGroups?: AxleGroup[]) => {
+    if (!weightAxleGroups || weightAxleGroups.length === 0) {
+      return baseAxleGroups
+    }
+    
+    // Create a map of weight data by axle position (index + 1)
+    const weightMap = new Map<number, number>()
+    weightAxleGroups.forEach((axle, index) => {
+      weightMap.set(index + 1, axle.weight)
+    })
+    
+    // Update base axle groups with latest weight data
+    return baseAxleGroups.map((axle, index) => ({
+      ...axle,
+      weight: weightMap.get(index + 1) ?? axle.weight
+    }))
+  }
+  
+  const baseAxleGroups = deviceDetails?.axleGroups?.length ? deviceDetails.axleGroups : displayDevice.axleGroups
+  const displayAxleGroups = mergeAxleGroupWeights(baseAxleGroups, currentWeights?.axleGroups)
 
   // Utility: color for weight value
   const getWeightStatusColor = (weight: number) => {

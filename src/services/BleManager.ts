@@ -336,7 +336,7 @@ class BleManagerService {
     return this.characteristicManager.readLinkedAssetsOnly(deviceId, onProgress)
   }
 
-  async readWeightDataOnly(deviceId: string): Promise<{ gvw: number; gcw?: number }> {
+  async readWeightDataOnly(deviceId: string): Promise<{ gvw: number; gcw?: number; axleGroups: AxleGroup[] }> {
     return this.characteristicManager.readWeightDataOnly(deviceId)
   }
 

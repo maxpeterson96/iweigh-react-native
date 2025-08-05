@@ -1519,10 +1519,10 @@ export class CharacteristicManager {
   }
 
   /**
-   * Read only GVW and GCW for high-frequency polling
-   * This is optimized for fast polling every 50ms
+   * Read only GVW, GCW and axle weights for high-frequency polling
+   * This is optimized for fast polling every 1 second
    */
-  async readWeightDataOnly(deviceId: string): Promise<{ gvw: number; gcw?: number }> {
+  async readWeightDataOnly(deviceId: string): Promise<{ gvw: number; gcw?: number; axleGroups: AxleGroup[] }> {
     const connectedDevices = await this.connectionManager
       .getBleManager()
       .connectedDevices([BleConstants.IWEIGH_SERVICE_UUID])
@@ -1534,6 +1534,7 @@ export class CharacteristicManager {
     const weightData = {
       gvw: 0,
       gcw: undefined as number | undefined,
+      axleGroups: [] as AxleGroup[],
     }
 
     try {
@@ -1560,6 +1561,48 @@ export class CharacteristicManager {
       }
     } catch (error) {
       console.warn("Failed to read GCW during weight polling:", error)
+    }
+
+    // Read axle group weights (optimized for fast polling - only weights, not names or other data)
+    for (let i = 1; i <= 7; i++) {
+      try {
+        // Check if this axle group is configured
+        const configUuid = BleConstants.getAxleGroupConfigUuid(i)
+        const configChar = await device.readCharacteristicForService(BleConstants.IWEIGH_SERVICE_UUID, configUuid)
+        
+        let sensorBitfield = 0
+        if (configChar.value) {
+          sensorBitfield = this.decodeBase64ToUint8(configChar.value)
+        }
+
+        // Skip unconfigured axle groups
+        if (sensorBitfield === 0) {
+          continue
+        }
+
+        // Read axle group weight
+        let weight = 0
+        try {
+          const weightUuid = BleConstants.getAxleGroupWeightUuid(i)
+          const weightChar = await device.readCharacteristicForService(BleConstants.IWEIGH_SERVICE_UUID, weightUuid)
+          if (weightChar.value) {
+            weight = this.decode3ByteWeight(weightChar.value)
+          }
+        } catch (error) {
+          console.warn(`Failed to read weight for axle group ${i} during polling:`, error)
+        }
+
+        // Create minimal axle group object for polling (only essential data)
+        const axleGroup: AxleGroup = {
+          name: `Axle ${i}`, // Use default name for fast polling
+          weight: weight,
+          weightQuality: 0, // Skip quality reading for performance
+        }
+
+        weightData.axleGroups.push(axleGroup)
+      } catch (error) {
+        console.warn(`Failed to process axle group ${i} during weight polling:`, error)
+      }
     }
 
     return weightData
