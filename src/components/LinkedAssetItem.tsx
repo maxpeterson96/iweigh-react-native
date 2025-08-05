@@ -4,9 +4,10 @@ import type { LinkedAsset } from "../types/Device"
 
 interface Props {
   asset: LinkedAsset
+  formatWeight: (weightInKg: number, options?: { showUnit?: boolean; decimals?: number }) => string
 }
 
-const LinkedAssetItem: React.FC<Props> = ({ asset }) => {
+const LinkedAssetItem: React.FC<Props> = ({ asset, formatWeight }) => {
   const getAssetName = () => {
     if (asset.friendlyName && asset.friendlyName.trim()) {
       return asset.friendlyName
@@ -25,7 +26,7 @@ const LinkedAssetItem: React.FC<Props> = ({ asset }) => {
   }
 
   const assetName = getAssetName()
-  const title = `${assetName} - GVW: ${asset.gvw.toLocaleString()} kg`
+  const title = `${assetName} - GVW: ${formatWeight(asset.gvw, { showUnit: true })}`
 
   return (
     <View style={styles.container}>
@@ -37,7 +38,7 @@ const LinkedAssetItem: React.FC<Props> = ({ asset }) => {
         {asset.axleGroups.map((ag, idx) => (
           <View key={idx} style={styles.axleRow}>
             <Text style={styles.axleName}>{ag.name}</Text>
-            <Text style={styles.axleWeight}>{ag.weight.toLocaleString()} kg</Text>
+            <Text style={styles.axleWeight}>{formatWeight(ag.weight, { showUnit: true })}</Text>
           </View>
         ))}
       </View>
