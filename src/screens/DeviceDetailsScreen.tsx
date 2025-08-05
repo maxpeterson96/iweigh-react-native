@@ -22,9 +22,9 @@
  */
 
 "use client"
-import { useState, useEffect, useCallback, useRef } from "react"
+import { useState, useEffect, useRef } from "react"
 import { View, Text, ScrollView, Alert, RefreshControl, TouchableOpacity, Modal, findNodeHandle, Dimensions, ActivityIndicator } from "react-native"
-import { useRoute, useFocusEffect, useNavigation } from "@react-navigation/native"
+import { useRoute, useNavigation } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import * as Progress from 'react-native-progress'
 import { BleManager } from "../services/BleManager"
@@ -34,10 +34,9 @@ import { useDeviceConnection } from "../hooks/useDeviceConnection"
 import { useDispatch } from "react-redux"
 import { startAutoReconnect, handleUnexpectedDisconnection } from "../store/deviceConnectionSlice"
 import type { AppDispatch } from "../store/store"
-import LoadingScreen from "../components/LoadingScreen"
 import ReconnectionIndicator from "../components/ReconnectionIndicator"
 import LinkedAssetItem from "../components/LinkedAssetItem"
-import type { DeviceDetails, IWeighDevice, AxleGroup } from "../types/Device"
+import type { AxleGroup } from "../types/Device"
 import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
 import type { RouteProp } from "@react-navigation/native"
@@ -50,8 +49,6 @@ import { useWeightFormatter } from "../hooks/useWeightFormatter"
 
 type DeviceDetailsScreenRouteProp = RouteProp<RootStackParamList, "DeviceDetails">
 type DeviceDetailsNavigationProp = StackNavigationProp<RootStackParamList, "DeviceDetails">
-
-type ConnectionState = "disconnected" | "connecting" | "connected" | "failed"
 
 const DeviceDetailsScreen = () => {
   // Navigation and route hooks
@@ -67,14 +64,12 @@ const DeviceDetailsScreen = () => {
     device,
     deviceDetails,
     connectionState,
-    connectionMessage,
     error,
     isInitialLoading,
     connect,
     refresh,
     disconnect,
     isConnected,
-    isConnecting,
   } = useDeviceConnection(initialDevice, {
     isOwner: true,
     autoConnect: true,
@@ -104,7 +99,8 @@ const DeviceDetailsScreen = () => {
   const [hasLoadedInitialData, setHasLoadedInitialData] = useState(false)
 
   const POLLING_INTERVAL = 5000 // 5 seconds for linked assets
-  const WEIGHT_POLLING_INTERVAL = 1000 // 5 seconds for GVW/GCW
+  const WEIGHT_POLLING_INTERVAL = 1000 // 1 second for GVW/GCW
+  const BLE_TIMEOUT = 5000
 
   // Permission state using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
@@ -113,7 +109,6 @@ const DeviceDetailsScreen = () => {
   const { 
     setReconnecting, 
     clearReconnecting, 
-    isDeviceReconnecting
   } = useConnection()
 
   const DROPDOWN_MENU_WIDTH = 200
@@ -263,7 +258,7 @@ const DeviceDetailsScreen = () => {
         try {
           // Read only linked assets data with timeout to prevent hanging
           const timeoutPromise = new Promise((_, reject) => {
-            setTimeout(() => reject(new Error('BLE read timeout')), 5000) // 5 second timeout
+            setTimeout(() => reject(new Error('BLE read timeout')), BLE_TIMEOUT) // 5 second timeout
           })
           
           const readPromise = BleManager.readLinkedAssetsOnly(device.id)
@@ -348,7 +343,7 @@ const DeviceDetailsScreen = () => {
         try {
           // Read only GVW and GCW data with timeout to prevent hanging
           const timeoutPromise = new Promise((_, reject) => {
-            setTimeout(() => reject(new Error('Weight read timeout')), 5000) // 5 second timeout for weight data
+            setTimeout(() => reject(new Error('Weight read timeout')), BLE_TIMEOUT) // 5 second timeout for weight data
           })
           
           const readPromise = BleManager.readWeightDataOnly(device.id)
@@ -463,14 +458,8 @@ const DeviceDetailsScreen = () => {
             isConnected: isConnected,
           })
           
+          await startWeightPolling()
           await startLinkedAssetsPolling()
-          
-          // Add a small delay before starting weight polling to avoid overwhelming BLE
-          setTimeout(async () => {
-            if (isMountedRef.current && isConnected) {
-              await startWeightPolling()
-            }
-          }, 1000) // 1 second delay
 
           console.log("LAZY_LOAD", "Polling started successfully", {
             deviceId: device.id,
@@ -527,15 +516,6 @@ const DeviceDetailsScreen = () => {
     }
   }, [isConnected, device?.id, device?.name])
 
-  // DEPRECATED: Focus effect and manual connection handling removed
-  // Connection is now managed by Redux and the useDeviceConnection hook
-
-  // DEPRECATED: All connection handling functions removed - now managed by Redux
-  // Connection logic is handled by the useDeviceConnection hook
-
-  // Pull-to-refresh handler - uses Redux refresh action
-  // NOTE: This is now the primary way to get updated device data (polling removed)
-
   // Prefer connected data, fallback to initial device
   const displayDevice = device || initialDevice
   const displayName = displayDevice.name || "Unknown"
@@ -577,22 +557,6 @@ const DeviceDetailsScreen = () => {
     if (weight === 0) return "#6A7283"
     if (weight > 0) return "#1D4185"
     return "#FF4444"
-  }
-
-  // Utility: color for signal strength
-  const getSignalColor = (rssi: number) => {
-    if (rssi > -50) return "#41851d"
-    if (rssi > -70) return "#d9a322"
-    return "#FF0000"
-  }
-
-  // Utility: signal bars for RSSI
-  const getSignalBars = (rssi: number) => {
-    if (rssi > -50) return [true, true, true, true]
-    if (rssi > -60) return [true, true, true, false]
-    if (rssi > -70) return [true, true, false, false]
-    if (rssi > -80) return [true, false, false, false]
-    return [false, false, false, false]
   }
 
   // Is the device currently online?
@@ -975,22 +939,6 @@ const DeviceDetailsScreen = () => {
     </ScrollView>
     </View>
   )
-}
-
-// Utility: get time since last seen for device
-const getTimeSinceLastSeen = (lastSeen?: number) => {
-  if (!lastSeen) return "unknown"
-
-  const now = Date.now()
-  const timeDiff = now - lastSeen
-  const minutes = Math.floor(timeDiff / 60000)
-  const hours = Math.floor(minutes / 60)
-  const days = Math.floor(hours / 24)
-
-  if (days > 0) return `${days}d ago`
-  if (hours > 0) return `${hours}h ago`
-  if (minutes > 0) return `${minutes}m ago`
-  return "just now"
 }
 
 export default DeviceDetailsScreen
