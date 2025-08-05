@@ -103,8 +103,8 @@ const DeviceDetailsScreen = () => {
   const [isLoadingLinkedAssets, setIsLoadingLinkedAssets] = useState(true)
   const [hasLoadedInitialData, setHasLoadedInitialData] = useState(false)
 
-  const POLLING_INTERVAL = 10000 // 10 seconds for linked assets (less aggressive)
-  const WEIGHT_POLLING_INTERVAL = 5000 // 5 seconds for GVW/GCW (less aggressive)
+  const POLLING_INTERVAL = 50 // 50 milliseconds for linked assets
+  const WEIGHT_POLLING_INTERVAL = 50 // 50 milliseconds for GVW/GCW 
 
   // Permission state using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
@@ -349,7 +349,7 @@ const DeviceDetailsScreen = () => {
         try {
           // Read only GVW and GCW data with timeout to prevent hanging
           const timeoutPromise = new Promise((_, reject) => {
-            setTimeout(() => reject(new Error('Weight read timeout')), 3000) // 3 second timeout for weight data
+            setTimeout(() => reject(new Error('Weight read timeout')), 5000) // 5 second timeout for weight data
           })
           
           const readPromise = BleManager.readWeightDataOnly(device.id)
@@ -470,8 +470,8 @@ const DeviceDetailsScreen = () => {
             if (isMountedRef.current && isConnected) {
               await startWeightPolling()
             }
-          }, 2000) // 2 second delay
-          
+          }, 1000) // 1 second delay
+
           console.log("LAZY_LOAD", "Polling started successfully", {
             deviceId: device.id,
             isPollingLinkedAssets: true,
