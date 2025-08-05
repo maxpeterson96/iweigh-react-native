@@ -103,8 +103,8 @@ const DeviceDetailsScreen = () => {
   const [isLoadingLinkedAssets, setIsLoadingLinkedAssets] = useState(true)
   const [hasLoadedInitialData, setHasLoadedInitialData] = useState(false)
 
-  const POLLING_INTERVAL = 50 // 50 milliseconds for linked assets
-  const WEIGHT_POLLING_INTERVAL = 50 // 50 milliseconds for GVW/GCW 
+  const POLLING_INTERVAL = 5000 // 5 seconds for linked assets
+  const WEIGHT_POLLING_INTERVAL = 1000 // 5 seconds for GVW/GCW
 
   // Permission state using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
@@ -199,8 +199,7 @@ const DeviceDetailsScreen = () => {
             console.warn("Failed to refresh linked assets during pull-to-refresh:", error)
           }
 
-          // Reset current weights to force fresh polling data
-          setCurrentWeights(null)
+          // Note: Don't reset currentWeights as polling will update with fresh data naturally
         }
       } else {
         // Try to reconnect if not connected
