@@ -712,7 +712,7 @@ const DeviceDetailsScreen = () => {
               <View style={styles.infoRow}>
                 <Text style={styles.infoLabel}>Asset Type:</Text>
                 <Text style={styles.infoValue}>
-                  {displayDevice.isConfigured ? displayDevice.scaleType.toUpperCase() : "UNCONFIGURED"}
+                  {!deviceDetails ? "Loading..." : (displayDevice.scaleType ? displayDevice.scaleType.toUpperCase() : "UNCONFIGURED")}
                 </Text>
               </View>
               <View style={styles.infoRow}>
@@ -735,6 +735,8 @@ const DeviceDetailsScreen = () => {
                           <Text style={styles.infoValueLarge}>
                             {isLoadingWeightData ? (
                               <Text style={styles.infoValueLarge}>Loading...</Text>
+                            ) : !displayDevice.isConfigured ? (
+                              <Text style={styles.infoValueLarge}>UNCONFIGURED</Text>
                             ) : (
                               <>
                                 {formatWeight(displayGcw, { showUnit: true })}
@@ -752,6 +754,8 @@ const DeviceDetailsScreen = () => {
                           <Text style={styles.infoValueLarge}>
                             {isLoadingWeightData ? (
                               <Text style={styles.infoValueLarge}>Loading...</Text>
+                            ) : !displayDevice.isConfigured ? (
+                              <Text style={styles.infoValueLarge}>UNCONFIGURED</Text>
                             ) : (
                               <>
                                 {formatWeight(displayGvw, { showUnit: true })}

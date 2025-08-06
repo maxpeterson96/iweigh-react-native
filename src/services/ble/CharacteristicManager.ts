@@ -1,5 +1,5 @@
 import type { Device } from "react-native-ble-plx"
-import type { DeviceDetails, AxleGroup } from "../../types/Device"
+import type { DeviceDetails, AxleGroup, LinkedAsset } from "../../types/Device"
 import type { BleConnectionManager } from "./BleConnectionManager"
 import { BleConstants } from "../../constants/BleConstants"
 
@@ -1416,11 +1416,11 @@ export class CharacteristicManager {
   /**
    * Read linked assets information from the integrator service
    */
-  private async readLinkedAssets(device: Device): Promise<import("../../types/Device").LinkedAsset[]> {
+  private async readLinkedAssets(device: Device): Promise<LinkedAsset[]> {
     console.log("CharacteristicManager: Starting to read linked assets")
     console.log(`CharacteristicManager: Using integrator service UUID: ${BleConstants.INTEGRATOR_SERVICE_UUID}`)
     console.log(`CharacteristicManager: Device services available:`, await device.services())
-    const linkedAssets: import("../../types/Device").LinkedAsset[] = []
+    const linkedAssets: LinkedAsset[] = []
 
     try {
       // First, read the vehicle count to know how many vehicles to check
@@ -1638,7 +1638,7 @@ export class CharacteristicManager {
   async readLinkedAssetsOnly(
     deviceId: string,
     onProgress?: (message: string, attempt: number) => void,
-  ): Promise<import("../../types/Device").LinkedAsset[]> {
+  ): Promise<LinkedAsset[]> {
     return this.connectionManager.retryOperation(
       async () => {
         const connectedDevices = await this.connectionManager
