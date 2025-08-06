@@ -1,25 +1,22 @@
 "use client"
 import { useState, useEffect, useCallback, useRef } from "react"
-import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, Dimensions, Alert } from "react-native"
+import { View, Text, ScrollView, TouchableOpacity, Dimensions, Alert } from "react-native"
 import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
 import { BleConstants } from "../constants/BleConstants"
 import { FavoriteManager } from "../services/FavoriteManager"
-import AuthenticationService from "../services/AuthenticationService"
-import { IWeighDevice, DeviceDetails } from "../types/Device"
+import { DeviceDetails } from "../types/Device"
 import { SensorInfo } from "../types/ScreenInterfaces"
 import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
 import type { RouteProp } from "@react-navigation/native"
 import { styles } from "./styles/SystemInfoStyle"
-import ModalActions from "../components/ModalActions"
 import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
 import InfoRow from "../components/InfoRow"
 import SensorCard from "../components/SensorCard"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
-import { useConnection } from "../context/ConnectionContext"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
 import AxleGroupsService from "../services/AxleGroupsService"
 
@@ -42,10 +39,6 @@ const SystemInfoScreen = () => {
   const {
     device,
     isConnected,
-    connect,
-    disconnect,
-    isConnecting,
-    error: connectionError,
   } = useDeviceConnection(initialDevice, {
     isOwner: false,
     autoConnect: false,
@@ -64,9 +57,6 @@ const SystemInfoScreen = () => {
 
   // Permissions using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
-
-  // Connection context to check for ongoing reconnections
-  const { isDeviceReconnecting } = useConnection()
 
   // Focus/unfocus handling
   useFocusEffect(
@@ -318,6 +308,10 @@ const SystemInfoScreen = () => {
       // This ensures any cached device data is removed since the device will be reset
       BleManager.clearDeviceFromCache(activeDevice.id)
       console.log(`Cleared cache for device: ${activeDevice.name}`)
+
+      // Force refresh of all devices to ensure UI reflects the reset state
+      await BleManager.refreshDevices()
+      console.log(`Refreshed device list after factory reset`)
 
       // Cancel any ongoing operations for this device
       BleManager.cancelDeviceOperations(activeDevice.id)
