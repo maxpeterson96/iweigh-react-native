@@ -552,16 +552,23 @@ export class CharacteristicManager {
 
   private async readAxleGroups(device: Device): Promise<AxleGroup[]> {
     const axleGroups: AxleGroup[] = []
-    console.log("Reading axle groups from device...")
+    console.log("readAxleGroups: Reading axle groups from device...")
 
     for (let i = 1; i <= 7; i++) {
       try {
         // Check if this axle group is configured
         const configUuid = BleConstants.getAxleGroupConfigUuid(i)
+        console.log(`readAxleGroups: Reading axle group config for group ${i} from UUID: ${configUuid}`)
         const configChar = await device.readCharacteristicForService(BleConstants.IWEIGH_SERVICE_UUID, configUuid)
+        console.log(`readAxleGroups: Config characteristic for group ${i}:`, {
+          hasValue: !!configChar.value,
+          rawValue: configChar.value,
+          base64Length: configChar.value?.length || 0
+        })
 
         if (configChar.value) {
           const configBitfield = this.decodeBase64ToUint8(configChar.value)
+          console.log(`readAxleGroups: Decoded config bitfield for group ${i}: ${configBitfield}`)
 
           if (configBitfield === 0) {
             continue
@@ -570,11 +577,18 @@ export class CharacteristicManager {
 
         // Read axle group name
         const nameUuid = BleConstants.getAxleGroupNameUuid(i)
+        console.log(`readAxleGroups: Reading axle group name for group ${i} from UUID: ${nameUuid}`)
         const nameChar = await device.readCharacteristicForService(BleConstants.IWEIGH_SERVICE_UUID, nameUuid)
+        console.log(`readAxleGroups: Name characteristic for group ${i}:`, {
+          hasValue: !!nameChar.value,
+          rawValue: nameChar.value,
+          base64Length: nameChar.value?.length || 0
+        })
 
         if (nameChar.value) {
           const rawName = this.decodeBase64ToString(nameChar.value).trim()
           const cleanName = rawName.replace(/\d+$/, "").trim()
+          console.log(`readAxleGroups: Decoded name for group ${i}: "${cleanName}"`)
 
           if (cleanName && cleanName !== "") {
             const axleGroup: AxleGroup = {
@@ -586,20 +600,27 @@ export class CharacteristicManager {
             // Try to read FSK rank if available
             try {
               const rankUuid = BleConstants.getFskRankUuid(i)
+              console.log(`readAxleGroups: Reading FSK rank for group ${i} from UUID: ${rankUuid}`)
               const rankChar = await device.readCharacteristicForService(BleConstants.IWEIGH_SERVICE_UUID, rankUuid)
+              console.log(`readAxleGroups: FSK rank characteristic for group ${i}:`, {
+                hasValue: !!rankChar.value,
+                rawValue: rankChar.value,
+                base64Length: rankChar.value?.length || 0
+              })
               if (rankChar.value) {
                 const rank = this.decodeBase64ToUint8(rankChar.value)
                 axleGroup.fskRank = rank & 0x1f // Lower 5 bits for rank
+                console.log(`readAxleGroups: Decoded FSK rank for group ${i}: ${axleGroup.fskRank}`)
               }
             } catch (error) {
-              // FSK rank not available for this axle group
+              console.log(`readAxleGroups: FSK rank not available for axle group ${i}:`, error instanceof Error ? error.message : String(error))
             }
 
             axleGroups.push(axleGroup)
           }
         }
       } catch (error) {
-        console.warn(`Failed to read axle group ${i}:`, error)
+        console.warn(`readAxleGroups: Failed to read axle group ${i}:`, error)
       }
     }
 
@@ -628,15 +649,8 @@ export class CharacteristicManager {
     return linkedDevices
   }
 
-  // Optimized GATT polling methods for screen-specific characteristics
-
   /**
    * Read only characteristics relevant to DeviceDetailsScreen
-   * - Weight data (GVW, GCW, axle weights)
-   * - Device identity (serial number, friendly name, scale type)
-   * - Configuration status (weight broadcast)
-   * - Status information (scale status, sequence number)
-   * - Linked assets information
    */
   async readDeviceDetailsScreenData(
     deviceId: string,
@@ -946,11 +960,6 @@ export class CharacteristicManager {
 
   /**
    * Read only characteristics relevant to SettingsScreen
-   * - Asset ID (friendly name)
-   * - Weight broadcast setting
-   * - J1939 baudrate setting
-   * - FSK settings (if applicable)
-   * - Datastream settings (if applicable)
    */
   async readSettingsScreenData(
     deviceId: string,
@@ -986,12 +995,19 @@ export class CharacteristicManager {
 
         // Read Friendly Name (Asset ID)
         try {
+          console.log(`readSettingsScreenData: Reading friendly name from UUID: ${BleConstants.FRIENDLY_NAME_UUID}`)
           const friendlyNameChar = await device.readCharacteristicForService(
             BleConstants.IWEIGH_SERVICE_UUID,
             BleConstants.FRIENDLY_NAME_UUID,
           )
+          console.log("readSettingsScreenData: Friendly name characteristic read result:", {
+            hasValue: !!friendlyNameChar.value,
+            rawValue: friendlyNameChar.value,
+            base64Length: friendlyNameChar.value?.length || 0
+          })
           if (friendlyNameChar.value) {
             settings.assetId = this.decodeBase64ToString(friendlyNameChar.value).trim()
+            console.log(`readSettingsScreenData: Decoded friendly name: "${settings.assetId}"`)
           }
         } catch (error) {
           console.warn("Failed to read friendly name:", error)
@@ -999,12 +1015,19 @@ export class CharacteristicManager {
 
         // Read Weight Broadcast setting
         try {
+          console.log(`readSettingsScreenData: Reading weight broadcast from UUID: ${BleConstants.WEIGHT_BROADCAST_UUID}`)
           const weightBroadcastChar = await device.readCharacteristicForService(
             BleConstants.IWEIGH_SERVICE_UUID,
             BleConstants.WEIGHT_BROADCAST_UUID,
           )
+          console.log("readSettingsScreenData: Weight broadcast characteristic read result:", {
+            hasValue: !!weightBroadcastChar.value,
+            rawValue: weightBroadcastChar.value,
+            base64Length: weightBroadcastChar.value?.length || 0
+          })
           if (weightBroadcastChar.value) {
             settings.weightBroadcast = this.decodeBase64ToUint8(weightBroadcastChar.value) === 1
+            console.log(`readSettingsScreenData: Decoded weight broadcast: ${settings.weightBroadcast}`)
           }
         } catch (error) {
           console.warn("Failed to read weight broadcast:", error)
@@ -1012,10 +1035,16 @@ export class CharacteristicManager {
 
         // Read J1939 Baudrate setting
         try {
+          console.log(`readSettingsScreenData: Reading J1939 baudrate from UUID: ${BleConstants.J1939_BAUDRATE_UUID}`)
           const baudrateChar = await device.readCharacteristicForService(
             BleConstants.IWEIGH_SERVICE_UUID,
             BleConstants.J1939_BAUDRATE_UUID,
           )
+          console.log("readSettingsScreenData: J1939 baudrate characteristic read result:", {
+            hasValue: !!baudrateChar.value,
+            rawValue: baudrateChar.value,
+            base64Length: baudrateChar.value?.length || 0
+          })
           if (baudrateChar.value) {
             const baudrateValue = this.decodeBase64ToUint8(baudrateChar.value)
             switch (baudrateValue) {
@@ -1029,6 +1058,7 @@ export class CharacteristicManager {
                 settings.j1939Baudrate = "500kbps"
                 break
             }
+            console.log(`readSettingsScreenData: Decoded J1939 baudrate: ${settings.j1939Baudrate}`)
           }
         } catch (error) {
           console.warn("Failed to read J1939 baudrate:", error)
@@ -1036,23 +1066,37 @@ export class CharacteristicManager {
 
         // Check if FSK is enabled by reading scale status
         try {
+          console.log(`readSettingsScreenData: Reading scale status from UUID: ${BleConstants.SCALE_STATUS_UUID}`)
           const statusChar = await device.readCharacteristicForService(
             BleConstants.IWEIGH_SERVICE_UUID,
             BleConstants.SCALE_STATUS_UUID,
           )
+          console.log("readSettingsScreenData: Scale status characteristic read result:", {
+            hasValue: !!statusChar.value,
+            rawValue: statusChar.value,
+            base64Length: statusChar.value?.length || 0
+          })
           if (statusChar.value) {
             const scaleStatus = this.decodeBase64ToUint8(statusChar.value)
             const isFskEnabled = (scaleStatus & 0x20) !== 0
+            console.log(`readSettingsScreenData: Decoded scale status: ${scaleStatus} (FSK enabled: ${isFskEnabled})`)
 
             if (isFskEnabled) {
               // Read FSK settings
               try {
+                console.log(`readSettingsScreenData: Reading FSK enabled from UUID: ${BleConstants.FSK_ENABLED_UUID}`)
                 const fskEnabledChar = await device.readCharacteristicForService(
                   BleConstants.IWEIGH_SERVICE_UUID,
                   BleConstants.FSK_ENABLED_UUID,
                 )
+                console.log("readSettingsScreenData: FSK enabled characteristic read result:", {
+                  hasValue: !!fskEnabledChar.value,
+                  rawValue: fskEnabledChar.value,
+                  base64Length: fskEnabledChar.value?.length || 0
+                })
                 if (fskEnabledChar.value) {
                   settings.fskEnabled = this.decodeBase64ToUint8(fskEnabledChar.value) === 1
+                  console.log(`readSettingsScreenData: Decoded FSK enabled: ${settings.fskEnabled}`)
                 }
               } catch (error) {
                 console.warn("Failed to read FSK enabled:", error)
@@ -1060,22 +1104,35 @@ export class CharacteristicManager {
 
               // Read datastream settings
               try {
+                console.log(`readSettingsScreenData: Reading datastream enabled from UUID: ${BleConstants.DATASTREAM_ENABLED_UUID}`)
                 const datastreamEnabledChar = await device.readCharacteristicForService(
                   BleConstants.IWEIGH_SERVICE_UUID,
                   BleConstants.DATASTREAM_ENABLED_UUID,
                 )
+                console.log("readSettingsScreenData: Datastream enabled characteristic read result:", {
+                  hasValue: !!datastreamEnabledChar.value,
+                  rawValue: datastreamEnabledChar.value,
+                  base64Length: datastreamEnabledChar.value?.length || 0
+                })
                 if (datastreamEnabledChar.value) {
                   settings.datastreamEnabled = this.decodeBase64ToUint8(datastreamEnabledChar.value) === 1
+                  console.log(`readSettingsScreenData: Decoded datastream enabled: ${settings.datastreamEnabled}`)
                 }
               } catch (error) {
                 console.warn("Failed to read datastream enabled:", error)
               }
 
               try {
+                console.log(`readSettingsScreenData: Reading datastream mode from UUID: ${BleConstants.DATASTREAM_MODE_UUID}`)
                 const datastreamModeChar = await device.readCharacteristicForService(
                   BleConstants.IWEIGH_SERVICE_UUID,
                   BleConstants.DATASTREAM_MODE_UUID,
                 )
+                console.log("readSettingsScreenData: Datastream mode characteristic read result:", {
+                  hasValue: !!datastreamModeChar.value,
+                  rawValue: datastreamModeChar.value,
+                  base64Length: datastreamModeChar.value?.length || 0
+                })
                 if (datastreamModeChar.value) {
                   const modeValue = this.decodeBase64ToUint8(datastreamModeChar.value)
                   switch (modeValue) {
@@ -1092,18 +1149,26 @@ export class CharacteristicManager {
                       settings.datastreamMode = "OBM20"
                       break
                   }
+                  console.log(`readSettingsScreenData: Decoded datastream mode: ${settings.datastreamMode}`)
                 }
               } catch (error) {
                 console.warn("Failed to read datastream mode:", error)
               }
 
               try {
+                console.log(`readSettingsScreenData: Reading weight units from UUID: ${BleConstants.WEIGHT_UNITS_UUID}`)
                 const weightUnitsChar = await device.readCharacteristicForService(
                   BleConstants.IWEIGH_SERVICE_UUID,
                   BleConstants.WEIGHT_UNITS_UUID,
                 )
+                console.log("readSettingsScreenData: Weight units characteristic read result:", {
+                  hasValue: !!weightUnitsChar.value,
+                  rawValue: weightUnitsChar.value,
+                  base64Length: weightUnitsChar.value?.length || 0
+                })
                 if (weightUnitsChar.value) {
                   settings.weightUnits = this.decodeBase64ToUint8(weightUnitsChar.value) === 1 ? "kg" : "lb"
+                  console.log(`readSettingsScreenData: Decoded weight units: ${settings.weightUnits}`)
                 }
               } catch (error) {
                 console.warn("Failed to read weight units:", error)

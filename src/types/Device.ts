@@ -51,15 +51,6 @@ export interface LinkedAsset {
   axleGroups: AxleGroup[];
 }
 
-/**
- * DeviceDetails - Detailed device information interface
- * 
- * Data Source: ALWAYS populated from GATT characteristics only
- * Used by: DeviceDetailsScreen and other screens requiring detailed device configuration
- * 
- * This interface is specifically for GATT-sourced data and should never be populated
- * from advertisement data.
- */
 export interface DeviceDetails {
   firmwareVersion: string;
   vin: string;

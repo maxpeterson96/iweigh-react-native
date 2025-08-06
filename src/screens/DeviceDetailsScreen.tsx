@@ -1,29 +1,6 @@
-/*
- * DeviceDetailsScreen - GATT-Only Data Screen (DEPRECATED: Polling Removed)
- * 
- * This screen reads device data from GATT characteristics on initial connection only.
- * Advertisement data is used ONLY in ScanScreen for device discovery and basic listing.
- *
- * Data Source Separation:
- * - ScanScreen: Uses advertisement data for discovery, device cards, and real-time weight display
- * - DeviceDetailsScreen: Uses GATT characteristics for device information on connection only
- * 
- * Connection Flow:
- * 1. On mount: Connect to device using only basic ID/name from scan screen
- * 2. Read device details from GATT characteristics ONCE (serial, name, weights, config, etc.)
- * 3. Maintain connection monitoring only (no continuous polling)
- * 4. On unmount: Disconnect from device
- * 
- * Key Features:
- * - Single GATT read on connection (no continuous polling)
- * - Uses ConnectionContext to track reconnection state
- * - Advertisement data is completely ignored once connected
- * - Pull-to-refresh still available for manual updates
- */
-
 "use client"
 import { useState, useEffect, useRef } from "react"
-import { View, Text, ScrollView, Alert, RefreshControl, TouchableOpacity, Modal, findNodeHandle, Dimensions, ActivityIndicator } from "react-native"
+import { View, Text, ScrollView, Alert, RefreshControl, TouchableOpacity, Dimensions } from "react-native"
 import { useRoute, useNavigation } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import * as Progress from 'react-native-progress'
@@ -68,7 +45,6 @@ const DeviceDetailsScreen = () => {
     isInitialLoading,
     connect,
     refresh,
-    disconnect,
     isConnected,
   } = useDeviceConnection(initialDevice, {
     isOwner: true,
@@ -100,7 +76,7 @@ const DeviceDetailsScreen = () => {
 
   const POLLING_INTERVAL = 5000 // 5 seconds for linked assets
   const WEIGHT_POLLING_INTERVAL = 1000 // 1 second for GVW/GCW
-  const BLE_TIMEOUT = 5000
+  const BLE_TIMEOUT = 60000
 
   // Permission state using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
