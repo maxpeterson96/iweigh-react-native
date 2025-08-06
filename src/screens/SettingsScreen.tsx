@@ -26,34 +26,13 @@ import SettingSelect from "../components/SettingSelect"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
 import { useCreateDeviceConfigurationMutation } from "../store/apiSlice"
-import AxleGroupsService from "../services/AxleGroupsService"
+import { transformSettingsToApiConfiguration } from "../utils/DeviceConfigurationUtils"
 
 type SettingsScreenRouteProp = RouteProp<RootStackParamList, "Settings">
 type SettingsNavigationProp = StackNavigationProp<RootStackParamList, "Settings">
 
 type ConnectionState = "disconnected" | "connecting" | "connected" | "failed"
 type SaveState = "idle" | "saving" | "success" | "error"
-
-// Helper function to format axle group names for device
-const formatAxleGroupNameForDevice = (name: string, groupNumber: number, deviceType: 'truck' | 'trailer' | 'tractor' = 'truck'): string => {
-  // First try to get the value from the AxleGroupsService
-  const serviceValue = AxleGroupsService.getValueForDisplay(name, deviceType)
-  if (serviceValue) {
-    return serviceValue
-  }
-  
-  // Fall back to legacy mapping for backward compatibility
-  const nameMap: { [key: string]: string } = {
-    Steer: "steer",
-    Lift: "lift",
-    Pusher: "pusher",
-    Drive: "drive",
-    Tag: "tag",
-  }
-  const baseName = nameMap[name] || name.toLowerCase()
-  const paddedNumber = groupNumber.toString().padStart(2, "0")
-  return `${baseName}${paddedNumber}`
-}
 
 // SettingsScreen: View and update device settings
 const SettingsScreen = () => {
@@ -106,139 +85,6 @@ const SettingsScreen = () => {
 
   // API mutation hook
   const [createDeviceConfiguration] = useCreateDeviceConfigurationMutation()
-
-  // Transform settings to API configuration format
-  const transformSettingsToApiConfiguration = async (
-    settings: DeviceSettings, 
-    deviceSerial: string, 
-    deviceId: string
-  ): Promise<{ serial: string; configuration: any }> => {
-    // Read actual device values for data_stream_enabled from GATT
-    let dataStreamEnabled = false
-
-    try {
-      // Read datastream enabled setting from device
-      const datastreamValue = await BleManager.readCharacteristic(
-        deviceId,
-        BleConstants.IWEIGH_SERVICE_UUID,
-        BleConstants.DATASTREAM_ENABLED_UUID
-      )
-      if (datastreamValue) {
-        const datastreamBytes = BleManager.decodeBase64ToBytes(datastreamValue)
-        if (datastreamBytes.length > 0) {
-          dataStreamEnabled = datastreamBytes[0] === 1
-        }
-      }
-    } catch (error) {
-      console.warn("Failed to read datastream enabled setting from device, using current settings value:", error)
-      dataStreamEnabled = settings.datastreamEnabled || false
-    }
-
-    // Get device type - ensure we have a valid device type
-    const deviceType: 'truck' | 'trailer' | 'tractor' = activeDevice.isConfigured 
-      ? (activeDevice.scaleType as 'truck' | 'trailer' | 'tractor' || "truck") 
-      : "truck"
-
-    // Read current axle groups and sensors from device
-    const sensors: Array<{ type: string; port: number }> = []
-    const groups: Array<{ 
-      group_name: string; 
-      group_number: number; 
-      sensor_ports: Array<{ type: string; port: number }> 
-    }> = []
-
-    try {
-      // Read current axle group configurations from device
-      for (let groupNumber = 1; groupNumber <= 7; groupNumber++) {
-        try {
-          // Read axle group configuration (sensor bitfield)
-          const configUuid = BleConstants.getAxleGroupConfigUuid(groupNumber)
-          const configValue = await BleManager.readCharacteristic(
-            deviceId,
-            BleConstants.IWEIGH_SERVICE_UUID,
-            configUuid
-          )
-          
-          if (configValue) {
-            const configBytes = BleManager.decodeBase64ToBytes(configValue)
-            const sensorBitfield = configBytes.length > 0 ? configBytes[0] : 0
-            
-            // Skip unconfigured axle groups
-            if (sensorBitfield === 0) {
-              continue
-            }
-
-            // Read axle group name
-            const nameUuid = BleConstants.getAxleGroupNameUuid(groupNumber)
-            const nameValue = await BleManager.readCharacteristic(
-              deviceId,
-              BleConstants.IWEIGH_SERVICE_UUID,
-              nameUuid
-            )
-            
-            let groupName = `axle #${groupNumber}`
-            if (nameValue) {
-              const nameBytes = BleManager.decodeBase64ToBytes(nameValue)
-              const nullIndex = nameBytes.indexOf(0)
-              const validBytes = nullIndex >= 0 ? nameBytes.slice(0, nullIndex) : nameBytes
-              const deviceName = String.fromCharCode(...validBytes).trim()
-              if (deviceName) {
-                groupName = deviceName
-              }
-            }
-
-            // Convert bitfield to individual sensors
-            const groupSensors: Array<{ type: string; port: number }> = []
-            for (let bit = 0; bit < 8; bit++) {
-              if (sensorBitfield & (1 << bit)) {
-                let sensorType = "air"
-                let portNumber = bit
-                
-                // Map bitfield positions to sensor types and ports
-                if (bit < 3) {
-                  sensorType = "air"
-                  portNumber = bit // Air ports 0, 1, 2
-                } else {
-                  sensorType = "mech"
-                  portNumber = bit - 3 // Mechanical ports 0, 1, 2, 3
-                }
-                
-                const sensor = { type: sensorType, port: portNumber }
-                groupSensors.push(sensor)
-                sensors.push(sensor)
-              }
-            }
-
-            // Add group to API payload
-            groups.push({
-              group_name: formatAxleGroupNameForDevice(groupName, groupNumber, deviceType),
-              group_number: groupNumber - 1, // API uses 0-based indexing
-              sensor_ports: groupSensors
-            })
-          }
-        } catch (error) {
-          console.warn(`Failed to read axle group ${groupNumber} configuration:`, error)
-        }
-      }
-    } catch (error) {
-      console.warn("Failed to read axle group configurations from device:", error)
-    }
-
-    const configuration = {
-      device_type: deviceType,
-      vin: activeDevice.vin,
-      asset_id: settings.assetId,
-      baudrate: settings.j1939Baudrate,
-      weight_display: settings.weightBroadcast,
-      sensors,
-      groups,
-      enw086: deviceSerial.substring(0, 3), // First 3 digits of serial number
-      fsk_enabled: settings.fskEnabled,
-      data_stream_enabled: dataStreamEnabled
-    }
-
-    return { serial: deviceSerial, configuration }
-  }
 
   // No polling needed - SettingsScreen only does initial read and manual refresh
   useFocusEffect(
@@ -423,7 +269,8 @@ const SettingsScreen = () => {
       const apiPayload = await transformSettingsToApiConfiguration(
         settings, 
         activeDevice.serialNumber || activeDevice.id, 
-        activeDevice.id
+        activeDevice.id,
+        activeDevice
       )
       console.log("Settings API payload:", JSON.stringify(apiPayload, null, 2))
       

@@ -16,11 +16,9 @@ import ModalOption from "../components/ModalOption"
 import AxleGroupCard from "../components/AxleGroupCard"
 import SettingSwitch from "../components/SettingSwitch"
 import VinScanner from "../components/VinScanner"
-import LoadingScreen from "../components/LoadingScreen"
 import { useLazyGetDevicePortsQuery, useCreateDeviceConfigurationMutation } from "../store/apiSlice"
+import { transformSensorSetupToApiConfiguration, formatAxleGroupNameForDevice } from "../utils/DeviceConfigurationUtils"
 import AxleGroupsService from "../services/AxleGroupsService"
-// DEPRECATED: useLazyGetDeviceLatestConfigurationQuery - commenting out existing configuration API
-// import { useLazyGetDevicePortsQuery, useLazyGetDeviceLatestConfigurationQuery } from "../store/apiSlice"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useConnection } from "../context/ConnectionContext"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
@@ -186,183 +184,6 @@ const getVINValidationMessage = (vin: string): string => {
   if (!validChars.test(cleanVin)) return "VIN can only contain letters A-H, J-N, P-R, S-Z and numbers 0-9"
   if (!validateVIN(vin)) return "Invalid VIN check digit"
   return ""
-}
-
-// Converts display axle group name to device format
-const formatAxleGroupNameForDevice = (name: string, groupNumber: number, deviceType: 'truck' | 'trailer' | 'tractor' = 'truck'): string => {
-  // First try to get the value from the AxleGroupsService
-  const serviceValue = AxleGroupsService.getValueForDisplay(name, deviceType)
-  if (serviceValue) {
-    return serviceValue
-  }
-  
-  // Fall back to legacy mapping for backward compatibility
-  const nameMap: { [key: string]: string } = {
-    Steer: "steer",
-    Lift: "lift",
-    Pusher: "pusher",
-    Drive: "drive",
-    Tag: "tag",
-  }
-  const baseName = nameMap[name] || name.toLowerCase()
-  const paddedNumber = groupNumber.toString().padStart(2, "0")
-  return `${baseName}${paddedNumber}`
-}
-
-// Converts API axle group name format to display format
-const formatApiAxleGroupNameForDisplay = (apiName: string): string => {
-  if (!apiName) return ""
-  
-  // First try to get the display name from the AxleGroupsService
-  const serviceDisplay = AxleGroupsService.getDisplayForValue(apiName)
-  if (serviceDisplay) {
-    return serviceDisplay
-  }
-  
-  // Fall back to legacy conversion for backward compatibility
-  // Remove numbers from the end (e.g., "steer01" -> "steer", "lift02" -> "lift")
-  const baseName = apiName.replace(/\d+$/, "").trim()
-  // Convert to proper case
-  const nameMap: { [key: string]: string } = {
-    steer: "Steer",
-    lift: "Lift",
-    pusher: "Pusher",
-    drive: "Drive",
-    tag: "Tag",
-  }
-  return nameMap[baseName.toLowerCase()] || baseName.charAt(0).toUpperCase() + baseName.slice(1).toLowerCase()
-}
-
-// Helper function to transform SensorSetupData to API format
-const transformToApiConfiguration = async (data: SensorSetupData, deviceSerial: string, deviceId: string): Promise<{ 
-  serial: string; 
-  configuration: any 
-}> => {
-  // Convert sensor bitfields to individual sensors
-  const sensors: Array<{ type: string; port: number }> = []
-  const groups: Array<{ 
-    group_name: string; 
-    group_number: number; 
-    sensor_ports: Array<{ type: string; port: number }> 
-  }> = []
-
-  // Process each axle group
-  data.axleGroups.forEach((axleGroup) => {
-    const groupSensors: Array<{ type: string; port: number }> = []
-    
-    // Convert bitfield to individual sensors
-    for (let bit = 0; bit < 8; bit++) {
-      if (axleGroup.sensorBitfield & (1 << bit)) {
-        let sensorType = "air"
-        let portNumber = bit
-        
-        // Map bitfield positions to sensor types and ports
-        if (bit < 3) {
-          sensorType = "air"
-          portNumber = bit // Air ports 0, 1, 2
-        } else {
-          sensorType = "mech"
-          portNumber = bit - 3 // Mechanical ports 0, 1, 2, 3
-        }
-        
-        const sensor = { type: sensorType, port: portNumber }
-        groupSensors.push(sensor)
-        sensors.push(sensor)
-      }
-    }
-    
-    // Get the device value for the axle group name
-    const groupDeviceName = formatAxleGroupNameForDevice(axleGroup.name, axleGroup.groupNumber, data.deviceType)
-    
-    groups.push({
-      group_name: groupDeviceName,
-      group_number: axleGroup.groupNumber - 1, // API uses 0-based indexing
-      sensor_ports: groupSensors
-    })
-  })
-
-  // Read actual device values instead of using hardcoded defaults
-  let baudrate: "auto" | "250kbps" | "500kbps" = "auto"
-  let weightDisplay = true
-  let dataStreamEnabled = false
-
-  try {
-    // Read J1939 baudrate from device
-    const baudrateValue = await BleManager.readCharacteristic(
-      deviceId,
-      BleConstants.IWEIGH_SERVICE_UUID,
-      BleConstants.J1939_BAUDRATE_UUID
-    )
-    if (baudrateValue) {
-      const baudrateBytes = BleManager.decodeBase64ToBytes(baudrateValue)
-      if (baudrateBytes.length > 0) {
-        switch (baudrateBytes[0]) {
-          case 0:
-            baudrate = "auto"
-            break
-          case 1:
-            baudrate = "250kbps"
-            break
-          case 2:
-            baudrate = "500kbps"
-            break
-          default:
-            baudrate = "auto"
-        }
-      }
-    }
-  } catch (error) {
-    console.warn("Failed to read baudrate, using default:", error)
-  }
-
-  try {
-    // Read weight broadcast setting from device
-    const weightBroadcastValue = await BleManager.readCharacteristic(
-      deviceId,
-      BleConstants.IWEIGH_SERVICE_UUID,
-      BleConstants.WEIGHT_BROADCAST_UUID
-    )
-    if (weightBroadcastValue) {
-      const weightBroadcastBytes = BleManager.decodeBase64ToBytes(weightBroadcastValue)
-      if (weightBroadcastBytes.length > 0) {
-        weightDisplay = weightBroadcastBytes[0] === 1
-      }
-    }
-  } catch (error) {
-    console.warn("Failed to read weight broadcast setting, using default:", error)
-  }
-
-  try {
-    // Read datastream enabled setting from device
-    const datastreamValue = await BleManager.readCharacteristic(
-      deviceId,
-      BleConstants.IWEIGH_SERVICE_UUID,
-      BleConstants.DATASTREAM_ENABLED_UUID
-    )
-    if (datastreamValue) {
-      const datastreamBytes = BleManager.decodeBase64ToBytes(datastreamValue)
-      if (datastreamBytes.length > 0) {
-        dataStreamEnabled = datastreamBytes[0] === 1
-      }
-    }
-  } catch (error) {
-    console.warn("Failed to read datastream enabled setting, using default:", error)
-  }
-
-  const configuration = {
-    device_type: data.deviceType,
-    vin: data.vin || undefined,
-    asset_id: data.assetId || undefined,
-    baudrate,
-    weight_display: weightDisplay,
-    sensors,
-    groups,
-    enw086: deviceSerial.substring(0, 3), // First 3 digits of serial number
-    fsk_enabled: data.fskEnabled,
-    data_stream_enabled: dataStreamEnabled
-  }
-
-  return { serial: deviceSerial, configuration }
 }
 
 const AXLE_GROUP_NAMES = ["Steer", "Lift", "Pusher", "Drive", "Tag"]
@@ -793,7 +614,7 @@ const SensorSetupScreen = () => {
       
       // First, save configuration to API
       console.log("Saving configuration to API...")
-      const apiPayload = await transformToApiConfiguration(data, activeDevice.serialNumber || activeDevice.id, activeDevice.id)
+      const apiPayload = await transformSensorSetupToApiConfiguration(data, activeDevice.serialNumber || activeDevice.id, activeDevice.id)
       console.log("API payload:", JSON.stringify(apiPayload, null, 2))
       
       try {
@@ -1084,7 +905,7 @@ const SensorSetupScreen = () => {
     const usedNames = setupData.axleGroups
       .filter((ag) => (editingAxleGroup ? ag.groupNumber !== editingAxleGroup.groupNumber : true))
       .map((ag) => ag.name)
-    const available = allAvailableNames.filter((name) => !usedNames.includes(name))
+    const available = allAvailableNames.filter((name: string) => !usedNames.includes(name))
     // If editing, ensure the current name is available for selection
     if (editingAxleGroup && !available.includes(editingAxleGroup.name)) {
       available.push(editingAxleGroup.name)
