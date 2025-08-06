@@ -503,6 +503,26 @@ const CalibrationScreen = () => {
 
       console.log(`Saved ${activeCalibrationType} calibration for group ${calibratingGroupNumber}: ${weightInKg}kg`)
 
+      // Update device cache to ensure other screens get updated data
+      try {
+        // Also refresh the global device list for scan screen
+        await BleManager.refreshDevices()
+        console.log("Device cache updated after calibration save")
+      } catch (refreshError) {
+        console.warn("Failed to refresh device after calibration save:", refreshError)
+      }
+      
+      // Refresh the shared device connection before showing the alert
+      // This ensures DeviceDetailsScreen has updated data when user navigates back
+      try {
+        if (refresh) {
+          await refresh()
+          console.log("Shared device connection refreshed after calibration save")
+        }
+      } catch (refreshError) {
+        console.warn("Failed to refresh shared connection:", refreshError)
+      }
+
       setShowCalibrationModal(false)
       setActiveCalibrationType(null)
       setCalibratingGroupNumber(null)

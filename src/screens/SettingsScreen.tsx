@@ -397,25 +397,23 @@ const SettingsScreen = () => {
         console.warn("Failed to refresh device after settings save:", refreshError)
       }
 
+      // Refresh the shared device connection before showing the alert
+      // This ensures DeviceDetailsScreen has updated data when user navigates back
+      try {
+        if (refresh) {
+          await refresh()
+          console.log("Shared device connection refreshed after settings save")
+        }
+      } catch (refreshError) {
+        console.warn("Failed to refresh shared connection:", refreshError)
+      }
+
       Alert.alert("Success", "Device settings have been saved successfully.", [
         {
           text: "OK",
           onPress: () => {
             setSaveState("idle")
             setSaveProgress("")
-            
-            // Refresh the shared device connection after the alert is dismissed
-            // This ensures DeviceDetailsScreen gets updated data without blocking the success message
-            if (refresh) {
-              setTimeout(async () => {
-                try {
-                  await refresh()
-                  console.log("Shared device connection refreshed after settings save")
-                } catch (refreshError) {
-                  console.warn("Failed to refresh shared connection:", refreshError)
-                }
-              }, 100)
-            }
           },
         },
       ])

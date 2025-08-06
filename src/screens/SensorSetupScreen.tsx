@@ -770,7 +770,29 @@ const SensorSetupScreen = () => {
         name: data.assetId.trim() || activeDevice.name,
         isConfigured: true,
       }
+      
+      // Update device cache and refresh global device list
       await BleManager.updateDeviceInCache(activeDevice.id, updatedDevice)
+      
+      try {
+        // Also refresh the global device list for scan screen
+        await BleManager.refreshDevices()
+        console.log("Device cache updated after sensor setup save")
+      } catch (refreshError) {
+        console.warn("Failed to refresh device after sensor setup save:", refreshError)
+      }
+      
+      // Refresh the shared device connection before showing the alert
+      // This ensures DeviceDetailsScreen has updated data when user navigates back
+      try {
+        if (refresh) {
+          await refresh()
+          console.log("Shared device connection refreshed after sensor setup save")
+        }
+      } catch (refreshError) {
+        console.warn("Failed to refresh shared connection:", refreshError)
+      }
+      
       Alert.alert("Configuration Saved", "Sensor setup has been saved to the device successfully.", [
         {
           text: "OK",
