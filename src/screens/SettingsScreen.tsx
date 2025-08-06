@@ -6,15 +6,11 @@ import {
   ScrollView,
   Alert,
   TouchableOpacity,
-  TextInput,
   ActivityIndicator,
-  Switch,
-  Modal,
 } from "react-native"
 import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/native"
 import { BleManager } from "../services/BleManager"
 import { BleConstants } from "../constants/BleConstants"
-import AuthenticationService from "../services/AuthenticationService"
 import type { DeviceSettings, IWeighDevice } from "../types/Device"
 import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
@@ -48,10 +44,7 @@ const SettingsScreen = () => {
   const {
     device,
     isConnected,
-    connect,
-    disconnect,
-    isConnecting,
-    error: connectionError,
+    refresh,
   } = useDeviceConnection(initialDevice, {
     isOwner: false,
     autoConnect: false,
@@ -381,22 +374,25 @@ const SettingsScreen = () => {
       // Clear device cache to force refresh of device data
       setSaveProgress("Updating device cache...")
 
-      // Update local device state immediately with new friendly name
+      // Update local device state immediately with all changed settings
       const updatedDevice: IWeighDevice = {
         ...activeDevice,
         friendlyName: settings.assetId.trim(),
         name: settings.assetId.trim() || activeDevice.name,
         weightBroadcastEnabled: settings.weightBroadcast,
+        isFskEnabled: settings.fskEnabled,
       }
 
-      // Force refresh the device to get updated broadcast status and friendly name
+      // Force clear the device cache and update with new settings
       setSaveProgress("Refreshing device status...")
       try {
+        // Update the device in cache with new settings - this will trigger callbacks
         await BleManager.updateDeviceInCache(activeDevice.id, updatedDevice)
-        const refreshedDevice = await BleManager.refreshDevice(activeDevice.id)
-        if (refreshedDevice) {
-          console.log("Device refreshed after settings save")
-        }
+        
+        // Also refresh the global device list for scan screen
+        await BleManager.refreshDevices()
+        
+        console.log("Device cache updated after settings save")
       } catch (refreshError) {
         console.warn("Failed to refresh device after settings save:", refreshError)
       }
@@ -407,6 +403,19 @@ const SettingsScreen = () => {
           onPress: () => {
             setSaveState("idle")
             setSaveProgress("")
+            
+            // Refresh the shared device connection after the alert is dismissed
+            // This ensures DeviceDetailsScreen gets updated data without blocking the success message
+            if (refresh) {
+              setTimeout(async () => {
+                try {
+                  await refresh()
+                  console.log("Shared device connection refreshed after settings save")
+                } catch (refreshError) {
+                  console.warn("Failed to refresh shared connection:", refreshError)
+                }
+              }, 100)
+            }
           },
         },
       ])
@@ -423,19 +432,6 @@ const SettingsScreen = () => {
         ],
       )
     }
-  }
-
-  // Helper function to check if connection is available through shared connection
-  const ensureConnection = async (): Promise<boolean> => {
-    if (!activeDevice?.id) return false
-
-    // Only check if connected through shared connection - don't attempt independent connections
-    if (!isConnected) {
-      console.log(`Device ${activeDevice.name} not connected through shared connection`)
-      return false
-    }
-    
-    return true
   }
 
   // Helpers for displaying baudrate and datastream mode
