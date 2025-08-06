@@ -30,6 +30,46 @@ interface AxleGroupsResponse {
   trailer: AxleGroupOption[]
 }
 
+interface DeviceConfigurationSensor {
+  type: string
+  port: number
+}
+
+interface DeviceConfigurationGroup {
+  group_name: string
+  group_number: number
+  sensor_ports: DeviceConfigurationSensor[]
+}
+
+interface DeviceConfigurationRequest {
+  device_type: string
+  vin?: string
+  asset_id?: string
+  baudrate: string
+  weight_display: boolean
+  sensors?: DeviceConfigurationSensor[]
+  groups?: DeviceConfigurationGroup[]
+  enw086?: string
+  fsk_enabled?: boolean
+  data_stream_enabled?: boolean
+}
+
+interface DeviceConfigurationResponse {
+  id: string
+  date_time: string
+  updated_at: string
+  device_type: string
+  vin?: string
+  asset_id?: string
+  baudrate: string
+  weight_display: boolean
+  sensors?: DeviceConfigurationSensor[]
+  groups?: DeviceConfigurationGroup[]
+  enw086?: string
+  fsk_enabled?: boolean
+  data_stream_enabled?: boolean
+}
+
 interface LoginRequest {
   username: string
   password: string
@@ -151,6 +191,13 @@ export const apiSlice = createApi({
     getAxleGroups: builder.query<AxleGroupsResponse, void>({
       query: () => 'iweigh/axlegroups',
     }),
+    createDeviceConfiguration: builder.mutation<DeviceConfigurationResponse, { serial: string; configuration: DeviceConfigurationRequest }>({
+      query: ({ serial, configuration }) => ({
+        url: `iweigh/device/${serial}/configuration`,
+        method: 'POST',
+        body: configuration,
+      }),
+    }),
   }),
 })
 
@@ -164,4 +211,5 @@ export const {
   useLazyGetDeviceLatestConfigurationQuery,
   useGetAxleGroupsQuery,
   useLazyGetAxleGroupsQuery,
+  useCreateDeviceConfigurationMutation,
 } = apiSlice

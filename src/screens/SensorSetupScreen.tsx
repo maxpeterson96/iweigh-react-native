@@ -17,7 +17,7 @@ import AxleGroupCard from "../components/AxleGroupCard"
 import SettingSwitch from "../components/SettingSwitch"
 import VinScanner from "../components/VinScanner"
 import LoadingScreen from "../components/LoadingScreen"
-import { useLazyGetDevicePortsQuery } from "../store/apiSlice"
+import { useLazyGetDevicePortsQuery, useCreateDeviceConfigurationMutation } from "../store/apiSlice"
 import AxleGroupsService from "../services/AxleGroupsService"
 // DEPRECATED: useLazyGetDeviceLatestConfigurationQuery - commenting out existing configuration API
 // import { useLazyGetDevicePortsQuery, useLazyGetDeviceLatestConfigurationQuery } from "../store/apiSlice"
@@ -233,6 +233,70 @@ const formatApiAxleGroupNameForDisplay = (apiName: string): string => {
   return nameMap[baseName.toLowerCase()] || baseName.charAt(0).toUpperCase() + baseName.slice(1).toLowerCase()
 }
 
+// Helper function to transform SensorSetupData to API format
+const transformToApiConfiguration = (data: SensorSetupData, deviceSerial: string): { 
+  serial: string; 
+  configuration: any 
+} => {
+  // Convert sensor bitfields to individual sensors
+  const sensors: Array<{ type: string; port: number }> = []
+  const groups: Array<{ 
+    group_name: string; 
+    group_number: number; 
+    sensor_ports: Array<{ type: string; port: number }> 
+  }> = []
+
+  // Process each axle group
+  data.axleGroups.forEach((axleGroup) => {
+    const groupSensors: Array<{ type: string; port: number }> = []
+    
+    // Convert bitfield to individual sensors
+    for (let bit = 0; bit < 8; bit++) {
+      if (axleGroup.sensorBitfield & (1 << bit)) {
+        let sensorType = "air"
+        let portNumber = bit
+        
+        // Map bitfield positions to sensor types and ports
+        if (bit < 3) {
+          sensorType = "air"
+          portNumber = bit // Air ports 0, 1, 2
+        } else {
+          sensorType = "mech"
+          portNumber = bit - 3 // Mechanical ports 0, 1, 2, 3
+        }
+        
+        const sensor = { type: sensorType, port: portNumber }
+        groupSensors.push(sensor)
+        sensors.push(sensor)
+      }
+    }
+    
+    // Get the device value for the axle group name
+    const groupDeviceName = formatAxleGroupNameForDevice(axleGroup.name, axleGroup.groupNumber, data.deviceType)
+    
+    groups.push({
+      group_name: groupDeviceName,
+      group_number: axleGroup.groupNumber - 1, // API uses 0-based indexing
+      sensor_ports: groupSensors
+    })
+  })
+
+  const configuration = {
+    device_type: data.deviceType,
+    vin: data.vin || undefined,
+    asset_id: data.assetId || undefined,
+    baudrate: "auto", // Default baudrate
+    weight_display: true, // Default weight display
+    sensors,
+    groups,
+    enw086: deviceSerial.substring(0, 3), // First 3 digits of serial number
+    fsk_enabled: data.fskEnabled,
+    data_stream_enabled: false // Default value
+  }
+
+  return { serial: deviceSerial, configuration }
+}
+
 const AXLE_GROUP_NAMES = ["Steer", "Lift", "Pusher", "Drive", "Tag"]
 type SensorSetupScreenRouteProp = RouteProp<RootStackParamList, "SensorSetup">
 type SensorSetupScreenNavigationProp = StackNavigationProp<RootStackParamList, "SensorSetup">
@@ -298,6 +362,7 @@ const SensorSetupScreen = () => {
   const [showVinScanner, setShowVinScanner] = useState(false)
   const [isPreconfigLoading, setIsPreconfigLoading] = useState(false)
   const [getDevicePorts] = useLazyGetDevicePortsQuery()
+  const [createDeviceConfiguration] = useCreateDeviceConfigurationMutation()
 
   // DEPRECATED: Commenting out existing configuration API hook
   // const [getDeviceLatestConfig] = useLazyGetDeviceLatestConfigurationQuery()
@@ -658,6 +723,22 @@ const SensorSetupScreen = () => {
         })),
       })
       
+      // First, save configuration to API
+      console.log("Saving configuration to API...")
+      const apiPayload = transformToApiConfiguration(data, activeDevice.serialNumber || activeDevice.id)
+      console.log("API payload:", JSON.stringify(apiPayload, null, 2))
+      
+      try {
+        const apiResult = await createDeviceConfiguration(apiPayload).unwrap()
+        console.log("Configuration saved to API successfully:", apiResult)
+      } catch (apiError) {
+        console.error("Failed to save configuration to API:", apiError)
+        throw new Error(`Failed to save configuration to server: ${apiError instanceof Error ? apiError.message : "Unknown error"}`)
+      }
+      
+      // Only proceed to save to device if API call was successful
+      console.log("API save successful, proceeding to save to device...")
+      
       // Wait for shared connection to be established (don't trigger new connection)
       let retryCount = 0
       const maxRetries = 10 // Wait up to 5 seconds (500ms * 10)
@@ -802,9 +883,10 @@ const SensorSetupScreen = () => {
         },
       ])
     } catch (error) {
+      console.error("Save to device failed:", error)
       Alert.alert(
         "Save Failed",
-        `Failed to save configuration to device: ${error instanceof Error ? error.message : "Unknown error"}. Would you like to retry?`,
+        `Failed to save configuration: ${error instanceof Error ? error.message : "Unknown error"}. Would you like to retry?`,
         [
           { text: "Cancel", style: "cancel" },
           { text: "Retry", onPress: () => handleSaveToDevice(data) },
