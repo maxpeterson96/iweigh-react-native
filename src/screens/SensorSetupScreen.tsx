@@ -234,10 +234,10 @@ const formatApiAxleGroupNameForDisplay = (apiName: string): string => {
 }
 
 // Helper function to transform SensorSetupData to API format
-const transformToApiConfiguration = (data: SensorSetupData, deviceSerial: string): { 
+const transformToApiConfiguration = async (data: SensorSetupData, deviceSerial: string, deviceId: string): Promise<{ 
   serial: string; 
   configuration: any 
-} => {
+}> => {
   // Convert sensor bitfields to individual sensors
   const sensors: Array<{ type: string; port: number }> = []
   const groups: Array<{ 
@@ -281,17 +281,85 @@ const transformToApiConfiguration = (data: SensorSetupData, deviceSerial: string
     })
   })
 
+  // Read actual device values instead of using hardcoded defaults
+  let baudrate: "auto" | "250kbps" | "500kbps" = "auto"
+  let weightDisplay = true
+  let dataStreamEnabled = false
+
+  try {
+    // Read J1939 baudrate from device
+    const baudrateValue = await BleManager.readCharacteristic(
+      deviceId,
+      BleConstants.IWEIGH_SERVICE_UUID,
+      BleConstants.J1939_BAUDRATE_UUID
+    )
+    if (baudrateValue) {
+      const baudrateBytes = BleManager.decodeBase64ToBytes(baudrateValue)
+      if (baudrateBytes.length > 0) {
+        switch (baudrateBytes[0]) {
+          case 0:
+            baudrate = "auto"
+            break
+          case 1:
+            baudrate = "250kbps"
+            break
+          case 2:
+            baudrate = "500kbps"
+            break
+          default:
+            baudrate = "auto"
+        }
+      }
+    }
+  } catch (error) {
+    console.warn("Failed to read baudrate, using default:", error)
+  }
+
+  try {
+    // Read weight broadcast setting from device
+    const weightBroadcastValue = await BleManager.readCharacteristic(
+      deviceId,
+      BleConstants.IWEIGH_SERVICE_UUID,
+      BleConstants.WEIGHT_BROADCAST_UUID
+    )
+    if (weightBroadcastValue) {
+      const weightBroadcastBytes = BleManager.decodeBase64ToBytes(weightBroadcastValue)
+      if (weightBroadcastBytes.length > 0) {
+        weightDisplay = weightBroadcastBytes[0] === 1
+      }
+    }
+  } catch (error) {
+    console.warn("Failed to read weight broadcast setting, using default:", error)
+  }
+
+  try {
+    // Read datastream enabled setting from device
+    const datastreamValue = await BleManager.readCharacteristic(
+      deviceId,
+      BleConstants.IWEIGH_SERVICE_UUID,
+      BleConstants.DATASTREAM_ENABLED_UUID
+    )
+    if (datastreamValue) {
+      const datastreamBytes = BleManager.decodeBase64ToBytes(datastreamValue)
+      if (datastreamBytes.length > 0) {
+        dataStreamEnabled = datastreamBytes[0] === 1
+      }
+    }
+  } catch (error) {
+    console.warn("Failed to read datastream enabled setting, using default:", error)
+  }
+
   const configuration = {
     device_type: data.deviceType,
     vin: data.vin || undefined,
     asset_id: data.assetId || undefined,
-    baudrate: "auto", // Default baudrate
-    weight_display: true, // Default weight display
+    baudrate,
+    weight_display: weightDisplay,
     sensors,
     groups,
     enw086: deviceSerial.substring(0, 3), // First 3 digits of serial number
     fsk_enabled: data.fskEnabled,
-    data_stream_enabled: false // Default value
+    data_stream_enabled: dataStreamEnabled
   }
 
   return { serial: deviceSerial, configuration }
@@ -725,7 +793,7 @@ const SensorSetupScreen = () => {
       
       // First, save configuration to API
       console.log("Saving configuration to API...")
-      const apiPayload = transformToApiConfiguration(data, activeDevice.serialNumber || activeDevice.id)
+      const apiPayload = await transformToApiConfiguration(data, activeDevice.serialNumber || activeDevice.id, activeDevice.id)
       console.log("API payload:", JSON.stringify(apiPayload, null, 2))
       
       try {
