@@ -254,12 +254,19 @@ export class CharacteristicManager {
 
         // Read firmware version
         try {
+          console.log(`readDeviceDetails: Reading firmware version from UUID: ${BleConstants.FIRMWARE_VERSION_UUID}`)
           const firmwareChar = await device.readCharacteristicForService(
             BleConstants.IWEIGH_SERVICE_UUID,
             BleConstants.FIRMWARE_VERSION_UUID,
           )
+          console.log("readDeviceDetails: Firmware version characteristic read result:", {
+            hasValue: !!firmwareChar.value,
+            rawValue: firmwareChar.value,
+            base64Length: firmwareChar.value?.length || 0
+          })
           if (firmwareChar.value) {
             details.firmwareVersion = this.decodeBase64ToString(firmwareChar.value)
+            console.log(`readDeviceDetails: Decoded firmware version: "${details.firmwareVersion}"`)
           }
         } catch (error) {
           console.warn("Failed to read firmware version:", error)
@@ -267,12 +274,19 @@ export class CharacteristicManager {
 
         // Read VIN
         try {
+          console.log(`readDeviceDetails: Reading VIN from UUID: ${BleConstants.VIN_UUID}`)
           const vinChar = await device.readCharacteristicForService(
             BleConstants.IWEIGH_SERVICE_UUID,
             BleConstants.VIN_UUID,
           )
+          console.log("readDeviceDetails: VIN characteristic read result:", {
+            hasValue: !!vinChar.value,
+            rawValue: vinChar.value,
+            base64Length: vinChar.value?.length || 0
+          })
           if (vinChar.value) {
             details.vin = this.decodeBase64ToString(vinChar.value).trim()
+            console.log(`readDeviceDetails: Decoded VIN: "${details.vin}"`)
           }
         } catch (error) {
           console.warn("Failed to read VIN:", error)
@@ -280,12 +294,19 @@ export class CharacteristicManager {
 
         // Read GVW
         try {
+          console.log(`readDeviceDetails: Reading GVW from UUID: ${BleConstants.GROSS_VEHICLE_WEIGHT_UUID}`)
           const gvwChar = await device.readCharacteristicForService(
             BleConstants.IWEIGH_SERVICE_UUID,
             BleConstants.GROSS_VEHICLE_WEIGHT_UUID,
           )
+          console.log("readDeviceDetails: GVW characteristic read result:", {
+            hasValue: !!gvwChar.value,
+            rawValue: gvwChar.value,
+            base64Length: gvwChar.value?.length || 0
+          })
           if (gvwChar.value) {
             details.gvw = this.decode3ByteWeight(gvwChar.value)
+            console.log(`readDeviceDetails: Decoded GVW: ${details.gvw}`)
           }
         } catch (error) {
           console.warn("Failed to read GVW:", error)
@@ -293,12 +314,19 @@ export class CharacteristicManager {
 
         // Read GCW
         try {
+          console.log(`readDeviceDetails: Reading GCW from UUID: ${BleConstants.GROSS_COMBINED_WEIGHT_UUID}`)
           const gcwChar = await device.readCharacteristicForService(
             BleConstants.IWEIGH_SERVICE_UUID,
             BleConstants.GROSS_COMBINED_WEIGHT_UUID,
           )
+          console.log("readDeviceDetails: GCW characteristic read result:", {
+            hasValue: !!gcwChar.value,
+            rawValue: gcwChar.value,
+            base64Length: gcwChar.value?.length || 0
+          })
           if (gcwChar.value) {
             details.gcw = this.decode3ByteWeight(gcwChar.value)
+            console.log(`readDeviceDetails: Decoded GCW: ${details.gcw}`)
           }
         } catch (error) {
           console.warn("Failed to read GCW:", error)
@@ -306,14 +334,21 @@ export class CharacteristicManager {
 
         // Read scale status
         try {
+          console.log(`readDeviceDetails: Reading scale status from UUID: ${BleConstants.SCALE_STATUS_UUID}`)
           const statusChar = await device.readCharacteristicForService(
             BleConstants.IWEIGH_SERVICE_UUID,
             BleConstants.SCALE_STATUS_UUID,
           )
+          console.log("readDeviceDetails: Scale status characteristic read result:", {
+            hasValue: !!statusChar.value,
+            rawValue: statusChar.value,
+            base64Length: statusChar.value?.length || 0
+          })
           if (statusChar.value) {
             details.scaleStatus = this.decodeBase64ToUint8(statusChar.value)
             details.weightBroadcast = (details.scaleStatus & 0x08) !== 0
             details.isFskEnabled = (details.scaleStatus & 0x20) !== 0
+            console.log(`readDeviceDetails: Decoded scale status: ${details.scaleStatus} (weightBroadcast: ${details.weightBroadcast}, isFskEnabled: ${details.isFskEnabled})`)
           }
         } catch (error) {
           console.warn("Failed to read scale status:", error)
@@ -321,69 +356,108 @@ export class CharacteristicManager {
 
         // Read sequence number
         try {
+          console.log(`readDeviceDetails: Reading sequence number from UUID: ${BleConstants.SEQUENCE_NUMBER_UUID}`)
           const seqChar = await device.readCharacteristicForService(
             BleConstants.IWEIGH_SERVICE_UUID,
             BleConstants.SEQUENCE_NUMBER_UUID,
           )
+          console.log("readDeviceDetails: Sequence number characteristic read result:", {
+            hasValue: !!seqChar.value,
+            rawValue: seqChar.value,
+            base64Length: seqChar.value?.length || 0
+          })
           if (seqChar.value) {
             details.sequenceNumber = this.decodeBase64ToUint8(seqChar.value)
+            console.log(`readDeviceDetails: Decoded sequence number: ${details.sequenceNumber}`)
           }
         } catch (error) {
           console.warn("Failed to read sequence number:", error)
         }
 
         // Read axle groups
+        console.log("readDeviceDetails: Reading axle groups")
         details.axleGroups = await this.readAxleGroups(device)
+        console.log(`readDeviceDetails: Read ${details.axleGroups.length} axle groups`)
 
         // Read linked devices (support up to 5 devices, FSK no longer supports 6th and 7th)
         const maxLinkedDevices = 5 // Always 5, regardless of FSK status
+        console.log(`readDeviceDetails: Reading linked devices (max ${maxLinkedDevices})`)
         details.linkedDevices = await this.readLinkedDevices(device, maxLinkedDevices)
+        console.log(`readDeviceDetails: Read ${details.linkedDevices.length} linked devices`)
 
         // Read FSK-specific data if FSK is enabled
         if (details.isFskEnabled) {
           try {
+            console.log(`readDeviceDetails: Reading FSK currently connected from UUID: ${BleConstants.FSK_CURRENTLY_CONNECTED_UUID}`)
             const fskConnectedChar = await device.readCharacteristicForService(
               BleConstants.IWEIGH_SERVICE_UUID,
               BleConstants.FSK_CURRENTLY_CONNECTED_UUID,
             )
+            console.log("readDeviceDetails: FSK currently connected characteristic read result:", {
+              hasValue: !!fskConnectedChar.value,
+              rawValue: fskConnectedChar.value,
+              base64Length: fskConnectedChar.value?.length || 0
+            })
             if (fskConnectedChar.value) {
               details.fskCurrentlyConnected = this.decodeBase64ToUint8(fskConnectedChar.value)
+              console.log(`readDeviceDetails: Decoded FSK currently connected: ${details.fskCurrentlyConnected}`)
             }
           } catch (error) {
             console.warn("Failed to read FSK currently connected:", error)
           }
 
           try {
+            console.log(`readDeviceDetails: Reading datastream enabled from UUID: ${BleConstants.DATASTREAM_ENABLED_UUID}`)
             const datastreamEnabledChar = await device.readCharacteristicForService(
               BleConstants.IWEIGH_SERVICE_UUID,
               BleConstants.DATASTREAM_ENABLED_UUID,
             )
+            console.log("readDeviceDetails: Datastream enabled characteristic read result:", {
+              hasValue: !!datastreamEnabledChar.value,
+              rawValue: datastreamEnabledChar.value,
+              base64Length: datastreamEnabledChar.value?.length || 0
+            })
             if (datastreamEnabledChar.value) {
               details.datastreamEnabled = this.decodeBase64ToUint8(datastreamEnabledChar.value) === 1
+              console.log(`readDeviceDetails: Decoded datastream enabled: ${details.datastreamEnabled}`)
             }
           } catch (error) {
             console.warn("Failed to read datastream enabled:", error)
           }
 
           try {
+            console.log(`readDeviceDetails: Reading datastream mode from UUID: ${BleConstants.DATASTREAM_MODE_UUID}`)
             const datastreamModeChar = await device.readCharacteristicForService(
               BleConstants.IWEIGH_SERVICE_UUID,
               BleConstants.DATASTREAM_MODE_UUID,
             )
+            console.log("readDeviceDetails: Datastream mode characteristic read result:", {
+              hasValue: !!datastreamModeChar.value,
+              rawValue: datastreamModeChar.value,
+              base64Length: datastreamModeChar.value?.length || 0
+            })
             if (datastreamModeChar.value) {
               details.datastreamMode = this.decodeBase64ToUint8(datastreamModeChar.value)
+              console.log(`readDeviceDetails: Decoded datastream mode: ${details.datastreamMode}`)
             }
           } catch (error) {
             console.warn("Failed to read datastream mode:", error)
           }
 
           try {
+            console.log(`readDeviceDetails: Reading weight units from UUID: ${BleConstants.WEIGHT_UNITS_UUID}`)
             const weightUnitsChar = await device.readCharacteristicForService(
               BleConstants.IWEIGH_SERVICE_UUID,
               BleConstants.WEIGHT_UNITS_UUID,
             )
+            console.log("readDeviceDetails: Weight units characteristic read result:", {
+              hasValue: !!weightUnitsChar.value,
+              rawValue: weightUnitsChar.value,
+              base64Length: weightUnitsChar.value?.length || 0
+            })
             if (weightUnitsChar.value) {
               details.weightUnits = this.decodeBase64ToUint8(weightUnitsChar.value) === 1 ? "kg" : "lb"
+              console.log(`readDeviceDetails: Decoded weight units: ${details.weightUnits}`)
             }
           } catch (error) {
             console.warn("Failed to read weight units:", error)

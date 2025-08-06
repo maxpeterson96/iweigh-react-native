@@ -43,8 +43,6 @@ const DeviceDetailsScreen = () => {
     connectionState,
     error,
     isInitialLoading,
-    connect,
-    refresh,
     isConnected,
   } = useDeviceConnection(initialDevice, {
     isOwner: true,
@@ -76,7 +74,7 @@ const DeviceDetailsScreen = () => {
   // Focus state for managing polling based on screen focus
   const [isScreenFocused, setIsScreenFocused] = useState(true)
 
-  const POLLING_INTERVAL = 5000 // 5 seconds for linked assets
+  const POLLING_INTERVAL = 1000 // 1 second for linked assets
   const WEIGHT_POLLING_INTERVAL = 1000 // 1 second for GVW/GCW
   const BLE_TIMEOUT = 60000
 
