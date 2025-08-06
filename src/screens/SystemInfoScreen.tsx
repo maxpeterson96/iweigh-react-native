@@ -336,7 +336,7 @@ const SystemInfoScreen = () => {
         [
           {
             text: "OK",
-            onPress: () => navigation.goBack(),
+            onPress: () => navigation.navigate("Home"),
           },
         ],
       )
