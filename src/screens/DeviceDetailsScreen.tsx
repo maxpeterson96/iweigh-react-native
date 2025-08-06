@@ -1,7 +1,7 @@
 "use client"
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect, useRef, useCallback } from "react"
 import { View, Text, ScrollView, Alert, RefreshControl, TouchableOpacity, Dimensions } from "react-native"
-import { useRoute, useNavigation } from "@react-navigation/native"
+import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import * as Progress from 'react-native-progress'
 import { BleManager } from "../services/BleManager"
@@ -73,6 +73,9 @@ const DeviceDetailsScreen = () => {
   const [isLoadingWeightData, setIsLoadingWeightData] = useState(true)
   const [isLoadingLinkedAssets, setIsLoadingLinkedAssets] = useState(true)
   const [hasLoadedInitialData, setHasLoadedInitialData] = useState(false)
+
+  // Focus state for managing polling based on screen focus
+  const [isScreenFocused, setIsScreenFocused] = useState(true)
 
   const POLLING_INTERVAL = 5000 // 5 seconds for linked assets
   const WEIGHT_POLLING_INTERVAL = 1000 // 1 second for GVW/GCW
@@ -154,6 +157,25 @@ const DeviceDetailsScreen = () => {
     }
   }, [device?.id, connectionState, dispatch])
 
+  // Handle screen focus/blur for polling management
+  useFocusEffect(
+    useCallback(() => {
+      console.log("SCREEN_FOCUS", "DeviceDetailsScreen focused - enabling polling", {
+        deviceId: device?.id || initialDevice?.id,
+        deviceName: device?.name || initialDevice?.name,
+      })
+      setIsScreenFocused(true)
+      
+      return () => {
+        console.log("SCREEN_FOCUS", "DeviceDetailsScreen blurred - disabling polling", {
+          deviceId: device?.id || initialDevice?.id,
+          deviceName: device?.name || initialDevice?.name,
+        })
+        setIsScreenFocused(false)
+      }
+    }, [device?.id, device?.name, initialDevice?.id, initialDevice?.name])
+  )
+
   // Pull-to-refresh handler - uses Redux refresh action
   const onRefresh = async () => {
     setRefreshing(true)
@@ -192,180 +214,189 @@ const DeviceDetailsScreen = () => {
     }
   }, [deviceDetails?.linkedAssets])
 
-  // Polling logic for linked assets and weight data
-  useEffect(() => {
-    isMountedRef.current = true
+  // Reusable polling functions
+  const startLinkedAssetsPolling = useCallback(async () => {
+    if (!isConnected || !device?.id || !isScreenFocused) {
+      console.log("LINKED_ASSETS_POLLING", "Cannot start linked assets polling", {
+        isConnected,
+        deviceId: device?.id,
+        isScreenFocused,
+      })
+      return
+    }
 
-    const startLinkedAssetsPolling = async () => {
-      if (!isConnected || !device?.id) {
-        return
-      }
+    console.log("LINKED_ASSETS_POLLING", "Starting linked assets polling", {
+      deviceId: device.id,
+      deviceName: device.name,
+      pollingInterval: POLLING_INTERVAL,
+    })
 
-      console.log("LINKED_ASSETS_POLLING", "Starting linked assets polling", {
+    setIsPollingLinkedAssets(true)
+
+    pollingIntervalRef.current = setInterval(async () => {
+      console.log("LINKED_ASSETS_POLLING", "Interval callback fired", {
         deviceId: device.id,
-        deviceName: device.name,
-        pollingInterval: POLLING_INTERVAL,
+        isMounted: isMountedRef.current,
+        isConnected: isConnected,
+        isScreenFocused: isScreenFocused,
       })
 
-      setIsPollingLinkedAssets(true)
-
-      pollingIntervalRef.current = setInterval(async () => {
-        console.log("LINKED_ASSETS_POLLING", "Interval callback fired", {
+      if (!isMountedRef.current || !isConnected || !isScreenFocused) {
+        console.log("LINKED_ASSETS_POLLING", "Skipping polling - component unmounted, disconnected, or screen not focused", {
           deviceId: device.id,
           isMounted: isMountedRef.current,
           isConnected: isConnected,
+          isScreenFocused: isScreenFocused,
         })
-
-        if (!isMountedRef.current || !isConnected) {
-          console.log("LINKED_ASSETS_POLLING", "Skipping polling - component unmounted or disconnected", {
-            deviceId: device.id,
-            isMounted: isMountedRef.current,
-            isConnected: isConnected,
-          })
-          return
-        }
-
-        const pollingStartTime = Date.now()
-        console.log("LINKED_ASSETS_POLLING", "Starting polling update", {
-          deviceId: device.id,
-          timestamp: pollingStartTime,
-        })
-
-        try {
-          // Read only linked assets data with timeout to prevent hanging
-          const timeoutPromise = new Promise((_, reject) => {
-            setTimeout(() => reject(new Error('BLE read timeout')), BLE_TIMEOUT) // 5 second timeout
-          })
-          
-          const readPromise = BleManager.readLinkedAssetsOnly(device.id)
-          const updatedLinkedAssets = await Promise.race([readPromise, timeoutPromise]) as import("../types/Device").LinkedAsset[] | null
-
-          if (!isMountedRef.current) return
-
-          const pollingEndTime = Date.now()
-          console.log("LINKED_ASSETS_POLLING", "Polling update completed", {
-            deviceId: device.id,
-            pollingTime: pollingEndTime - pollingStartTime,
-            linkedAssetsCount: updatedLinkedAssets?.length || 0,
-            timestamp: pollingEndTime,
-          })
-
-          setLinkedAssets(updatedLinkedAssets || [])
-        } catch (error) {
-          const pollingEndTime = Date.now()
-          console.error("LINKED_ASSETS_POLLING", "Polling failed", {
-            deviceId: device.id,
-            pollingTime: pollingEndTime - pollingStartTime,
-            error: error instanceof Error ? error.message : String(error),
-            timestamp: pollingEndTime,
-          })
-          
-          // Only stop polling on connection errors, not on timeouts
-          const isConnectionError = error instanceof Error && 
-            (error.message.includes('not connected') || 
-             error.message.includes('disconnected') ||
-             error.message.includes('device not found'))
-          
-          if (isConnectionError) {
-            console.log("LINKED_ASSETS_POLLING", "Stopping polling due to connection error")
-            if (pollingIntervalRef.current) {
-              clearInterval(pollingIntervalRef.current)
-              pollingIntervalRef.current = null
-              setIsPollingLinkedAssets(false)
-            }
-          } else {
-            console.log("LINKED_ASSETS_POLLING", "Continuing polling despite timeout/error")
-          }
-        }
-      }, POLLING_INTERVAL)
-      
-      console.log("LINKED_ASSETS_POLLING", "Interval created successfully", {
-        deviceId: device.id,
-        intervalId: pollingIntervalRef.current,
-        pollingInterval: POLLING_INTERVAL,
-      })
-    }
-
-    const startWeightPolling = async () => {
-      console.log("WEIGHT_POLLING", "Attempting to start weight polling", {
-        isConnected: isConnected,
-        deviceId: device?.id,
-        deviceName: device?.name,
-      })
-
-      if (!isConnected || !device?.id) {
-        console.log("WEIGHT_POLLING", "Cannot start weight polling - not connected or no device ID")
         return
       }
 
-      console.log("WEIGHT_POLLING", "Starting high-frequency weight polling", {
+      const pollingStartTime = Date.now()
+      console.log("LINKED_ASSETS_POLLING", "Starting polling update", {
         deviceId: device.id,
-        deviceName: device.name,
-        pollingInterval: WEIGHT_POLLING_INTERVAL,
+        timestamp: pollingStartTime,
       })
 
-      setIsPollingWeights(true)
+      try {
+        // Read only linked assets data with timeout to prevent hanging
+        const timeoutPromise = new Promise((_, reject) => {
+          setTimeout(() => reject(new Error('BLE read timeout')), BLE_TIMEOUT) // 5 second timeout
+        })
+        
+        const readPromise = BleManager.readLinkedAssetsOnly(device.id)
+        const updatedLinkedAssets = await Promise.race([readPromise, timeoutPromise]) as import("../types/Device").LinkedAsset[] | null
 
-      weightPollingIntervalRef.current = setInterval(async () => {
-        if (!isMountedRef.current || !isConnected) {
-          return
-        }
+        if (!isMountedRef.current) return
 
-        console.log("WEIGHT_POLLING", "Starting weight update", {
+        const pollingEndTime = Date.now()
+        console.log("LINKED_ASSETS_POLLING", "Polling update completed", {
           deviceId: device.id,
-          timestamp: Date.now(),
+          pollingTime: pollingEndTime - pollingStartTime,
+          linkedAssetsCount: updatedLinkedAssets?.length || 0,
+          timestamp: pollingEndTime,
         })
 
-        try {
-          // Read only GVW and GCW data with timeout to prevent hanging
-          const timeoutPromise = new Promise((_, reject) => {
-            setTimeout(() => reject(new Error('Weight read timeout')), BLE_TIMEOUT) // 5 second timeout for weight data
-          })
-          
-          const readPromise = BleManager.readWeightDataOnly(device.id)
-          const weightData = await Promise.race([readPromise, timeoutPromise])
-
-          if (!isMountedRef.current) return
-
-          console.log("WEIGHT_POLLING", "Weight update completed", {
-            deviceId: device.id,
-            gvw: (weightData as any)?.gvw,
-            gcw: (weightData as any)?.gcw,
-            axleGroupsCount: (weightData as any)?.axleGroups?.length || 0,
-          })
-
-          setCurrentWeights(weightData as { gvw: number; gcw?: number; axleGroups: AxleGroup[] } | null)
-        } catch (error) {
-          console.warn("WEIGHT_POLLING", "Weight polling failed", {
-            deviceId: device.id,
-            error: error instanceof Error ? error.message : String(error),
-          })
-          
-          // Only stop polling on connection errors, not on timeouts
-          const isConnectionError = error instanceof Error && 
-            (error.message.includes('not connected') || 
-             error.message.includes('disconnected') ||
-             error.message.includes('device not found'))
-          
-          if (isConnectionError) {
-            console.log("WEIGHT_POLLING", "Stopping weight polling due to connection error")
-            if (weightPollingIntervalRef.current) {
-              clearInterval(weightPollingIntervalRef.current)
-              weightPollingIntervalRef.current = null
-              setIsPollingWeights(false)
-            }
-          } else {
-            console.log("WEIGHT_POLLING", "Continuing weight polling despite timeout/error")
+        setLinkedAssets(updatedLinkedAssets || [])
+      } catch (error) {
+        const pollingEndTime = Date.now()
+        console.error("LINKED_ASSETS_POLLING", "Polling failed", {
+          deviceId: device.id,
+          pollingTime: pollingEndTime - pollingStartTime,
+          error: error instanceof Error ? error.message : String(error),
+          timestamp: pollingEndTime,
+        })
+        
+        // Only stop polling on connection errors, not on timeouts
+        const isConnectionError = error instanceof Error && 
+          (error.message.includes('not connected') || 
+           error.message.includes('disconnected') ||
+           error.message.includes('device not found'))
+        
+        if (isConnectionError) {
+          console.log("LINKED_ASSETS_POLLING", "Stopping polling due to connection error")
+          if (pollingIntervalRef.current) {
+            clearInterval(pollingIntervalRef.current)
+            pollingIntervalRef.current = null
+            setIsPollingLinkedAssets(false)
           }
+        } else {
+          console.log("LINKED_ASSETS_POLLING", "Continuing polling despite timeout/error")
         }
-      }, WEIGHT_POLLING_INTERVAL)
-      
-      console.log("WEIGHT_POLLING", "Weight polling interval created successfully", {
-        deviceId: device.id,
-        intervalId: weightPollingIntervalRef.current,
-        pollingInterval: WEIGHT_POLLING_INTERVAL,
-      })
+      }
+    }, POLLING_INTERVAL)
+    
+    console.log("LINKED_ASSETS_POLLING", "Interval created successfully", {
+      deviceId: device.id,
+      intervalId: pollingIntervalRef.current,
+      pollingInterval: POLLING_INTERVAL,
+    })
+  }, [isConnected, device?.id, device?.name, isScreenFocused, POLLING_INTERVAL, BLE_TIMEOUT])
+
+  const startWeightPolling = useCallback(async () => {
+    console.log("WEIGHT_POLLING", "Attempting to start weight polling", {
+      isConnected: isConnected,
+      deviceId: device?.id,
+      deviceName: device?.name,
+      isScreenFocused: isScreenFocused,
+    })
+
+    if (!isConnected || !device?.id || !isScreenFocused) {
+      console.log("WEIGHT_POLLING", "Cannot start weight polling - not connected, no device ID, or screen not focused")
+      return
     }
+
+    console.log("WEIGHT_POLLING", "Starting high-frequency weight polling", {
+      deviceId: device.id,
+      deviceName: device.name,
+      pollingInterval: WEIGHT_POLLING_INTERVAL,
+    })
+
+    setIsPollingWeights(true)
+
+    weightPollingIntervalRef.current = setInterval(async () => {
+      if (!isMountedRef.current || !isConnected || !isScreenFocused) {
+        return
+      }
+
+      console.log("WEIGHT_POLLING", "Starting weight update", {
+        deviceId: device.id,
+        timestamp: Date.now(),
+      })
+
+      try {
+        // Read only GVW and GCW data with timeout to prevent hanging
+        const timeoutPromise = new Promise((_, reject) => {
+          setTimeout(() => reject(new Error('Weight read timeout')), BLE_TIMEOUT) // 5 second timeout for weight data
+        })
+        
+        const readPromise = BleManager.readWeightDataOnly(device.id)
+        const weightData = await Promise.race([readPromise, timeoutPromise])
+
+        if (!isMountedRef.current) return
+
+        console.log("WEIGHT_POLLING", "Weight update completed", {
+          deviceId: device.id,
+          gvw: (weightData as any)?.gvw,
+          gcw: (weightData as any)?.gcw,
+          axleGroupsCount: (weightData as any)?.axleGroups?.length || 0,
+        })
+
+        setCurrentWeights(weightData as { gvw: number; gcw?: number; axleGroups: AxleGroup[] } | null)
+      } catch (error) {
+        console.warn("WEIGHT_POLLING", "Weight polling failed", {
+          deviceId: device.id,
+          error: error instanceof Error ? error.message : String(error),
+        })
+        
+        // Only stop polling on connection errors, not on timeouts
+        const isConnectionError = error instanceof Error && 
+          (error.message.includes('not connected') || 
+           error.message.includes('disconnected') ||
+           error.message.includes('device not found'))
+        
+        if (isConnectionError) {
+          console.log("WEIGHT_POLLING", "Stopping weight polling due to connection error")
+          if (weightPollingIntervalRef.current) {
+            clearInterval(weightPollingIntervalRef.current)
+            weightPollingIntervalRef.current = null
+            setIsPollingWeights(false)
+          }
+        } else {
+          console.log("WEIGHT_POLLING", "Continuing weight polling despite timeout/error")
+        }
+      }
+    }, WEIGHT_POLLING_INTERVAL)
+    
+    console.log("WEIGHT_POLLING", "Weight polling interval created successfully", {
+      deviceId: device.id,
+      intervalId: weightPollingIntervalRef.current,
+      pollingInterval: WEIGHT_POLLING_INTERVAL,
+    })
+  }, [isConnected, device?.id, device?.name, isScreenFocused, WEIGHT_POLLING_INTERVAL, BLE_TIMEOUT])
+
+  // Polling logic for linked assets and weight data
+  useEffect(() => {
+    isMountedRef.current = true
 
     // Lazy loading function for additional device data
     const lazyLoadDeviceData = async () => {
@@ -490,7 +521,50 @@ const DeviceDetailsScreen = () => {
         weightPollingIntervalRef.current = null
       }
     }
-  }, [isConnected, device?.id, device?.name])
+  }, [isConnected, device?.id, device?.name, isScreenFocused, startWeightPolling, startLinkedAssetsPolling])
+
+  // Handle focus state changes for existing polling intervals
+  useEffect(() => {
+    if (!isScreenFocused) {
+      // Pause polling when screen loses focus
+      console.log("FOCUS_POLLING", "Screen lost focus - pausing polling", {
+        deviceId: device?.id,
+        wasPollingLinkedAssets: isPollingLinkedAssets,
+        wasPollingWeights: isPollingWeights,
+      })
+      
+      if (pollingIntervalRef.current) {
+        clearInterval(pollingIntervalRef.current)
+        pollingIntervalRef.current = null
+        setIsPollingLinkedAssets(false)
+      }
+      
+      if (weightPollingIntervalRef.current) {
+        clearInterval(weightPollingIntervalRef.current)
+        weightPollingIntervalRef.current = null
+        setIsPollingWeights(false)
+      }
+    } else if (isScreenFocused && isConnected && device?.id && hasLoadedInitialData) {
+      // Resume polling when screen gains focus
+      console.log("FOCUS_POLLING", "Screen gained focus - restarting polling directly", {
+        deviceId: device?.id,
+        isConnected,
+        hasLoadedInitialData,
+      })
+      
+      // Restart weight polling if not already running
+      if (!weightPollingIntervalRef.current) {
+        console.log("FOCUS_POLLING", "Restarting weight polling")
+        startWeightPolling()
+      }
+      
+      // Restart linked assets polling if not already running
+      if (!pollingIntervalRef.current) {
+        console.log("FOCUS_POLLING", "Restarting linked assets polling")
+        startLinkedAssetsPolling()
+      }
+    }
+  }, [isScreenFocused, isConnected, device?.id, hasLoadedInitialData, isPollingLinkedAssets, isPollingWeights, startWeightPolling, startLinkedAssetsPolling])
 
   // Prefer connected data, fallback to initial device
   const displayDevice = device || initialDevice
