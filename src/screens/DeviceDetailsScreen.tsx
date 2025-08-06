@@ -1,6 +1,6 @@
 "use client"
 import { useState, useEffect, useRef, useCallback } from "react"
-import { View, Text, ScrollView, Alert, RefreshControl, TouchableOpacity, Dimensions } from "react-native"
+import { View, Text, ScrollView, Alert, TouchableOpacity, Dimensions } from "react-native"
 import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import * as Progress from 'react-native-progress'
@@ -53,7 +53,6 @@ const DeviceDetailsScreen = () => {
   })
 
   // Local state for UI elements
-  const [refreshing, setRefreshing] = useState(false)
   const [showDropdownMenu, setShowDropdownMenu] = useState(false)
   const menuButtonRef = useRef<RNView | null>(null)
   const [dropdownPosition, setDropdownPosition] = useState<{ top: number; left?: number } | null>(null)
@@ -175,37 +174,6 @@ const DeviceDetailsScreen = () => {
       }
     }, [device?.id, device?.name, initialDevice?.id, initialDevice?.name])
   )
-
-  // Pull-to-refresh handler - uses Redux refresh action
-  const onRefresh = async () => {
-    setRefreshing(true)
-    try {
-      if (isConnected) {
-        await refresh()
-        
-        // Also manually refresh linked assets
-        if (device?.id) {
-          try {
-            const updatedLinkedAssets = await BleManager.readLinkedAssetsOnly(device.id)
-            setLinkedAssets(updatedLinkedAssets || [])
-          } catch (error) {
-            console.warn("Failed to refresh linked assets during pull-to-refresh:", error)
-          }
-
-          // Note: Don't reset currentWeights as polling will update with fresh data naturally
-        }
-      } else {
-        // Try to reconnect if not connected
-        if (initialDevice) {
-          await connect(initialDevice)
-        }
-      }
-    } catch (error) {
-      console.error("Refresh error:", error)
-    } finally {
-      setRefreshing(false)
-    }
-  }
 
   // Initialize linked assets from deviceDetails when it becomes available
   useEffect(() => {
@@ -704,7 +672,6 @@ const DeviceDetailsScreen = () => {
             paddingBottom: Math.max(20, insets.bottom + 20),
           },
       ]}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       showsVerticalScrollIndicator={false}
     >
       {/* DEPRECATED: Unconfigured warning card */}
