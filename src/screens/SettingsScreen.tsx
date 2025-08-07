@@ -367,7 +367,6 @@ const SettingsScreen = () => {
         )
       }
 
-      setSaveState("success")
       setSaveProgress("Settings saved successfully!")
       setHasUnsavedChanges(false)
 
