@@ -53,6 +53,25 @@ export class CharacteristicManager {
     return 0
   }
 
+  private decodeCalibrationRatio(base64: string): number {
+    try {
+      // Ratio is stored as a string in format "XXX.XXX" (e.g., "001.500" for 1.500)
+      const ratioString = this.decodeBase64ToString(base64).trim()
+      console.log(`[CharacteristicManager] Raw ratio string: "${ratioString}"`)
+      
+      if (!ratioString || ratioString.length === 0) {
+        return 0
+      }
+      
+      // Parse the string as a float
+      const ratioValue = parseFloat(ratioString)
+      return isNaN(ratioValue) ? 0 : ratioValue
+    } catch (error) {
+      console.error("Decode calibration ratio error:", error)
+      return 0
+    }
+  }
+
   private serialNumberToBcd(serialNumber: string): number[] {
     // Convert serial number string to BCD format (4 bytes, big-endian)
     // Remove any non-numeric characters
@@ -1877,8 +1896,8 @@ export class CharacteristicManager {
               if (weightChar.value) {
                 const bytes = this.decodeBase64ToBytes(weightChar.value)
                 console.log(`[CharacteristicManager] Axle group ${groupNumber} weight raw bytes:`, bytes)
-                if (bytes.length >= 4) {
-                  weight = new DataView(new Uint8Array(bytes).buffer).getFloat32(0, true)
+                if (bytes.length >= 3) {
+                  weight = (bytes[0] << 16) | (bytes[1] << 8) | bytes[2]
                 }
                 console.log(`[CharacteristicManager] Axle group ${groupNumber} weight decoded: ${weight}`)
               } else {
@@ -1906,9 +1925,7 @@ export class CharacteristicManager {
               if (ratioChar.value) {
                 const bytes = this.decodeBase64ToBytes(ratioChar.value)
                 console.log(`[CharacteristicManager] Axle group ${groupNumber} ratio raw bytes:`, bytes)
-                if (bytes.length >= 4) {
-                  ratio = new DataView(new Uint8Array(bytes).buffer).getFloat32(0, true)
-                }
+                ratio = this.decodeCalibrationRatio(ratioChar.value)
                 console.log(`[CharacteristicManager] Axle group ${groupNumber} ratio decoded: ${ratio}`)
               } else {
                 console.warn(`[CharacteristicManager] Axle group ${groupNumber} ratio characteristic returned null value`)
@@ -2027,8 +2044,8 @@ export class CharacteristicManager {
       if (currentAdcChar.value) {
         const bytes = this.decodeBase64ToBytes(currentAdcChar.value)
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} current ADC raw bytes:`, bytes)
-        if (bytes.length >= 4) {
-          currentAdc = new DataView(new Uint8Array(bytes).buffer).getUint32(0, true)
+        if (bytes.length >= 2) {
+          currentAdc = (bytes[0] << 8) | bytes[1]
         }
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} current ADC decoded: ${currentAdc}`)
       } else {
@@ -2056,8 +2073,8 @@ export class CharacteristicManager {
       if (heavyCalChar.value) {
         const bytes = this.decodeBase64ToBytes(heavyCalChar.value)
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} heavy cal weight raw bytes:`, bytes)
-        if (bytes.length >= 4) {
-          heavyCalWeight = new DataView(new Uint8Array(bytes).buffer).getFloat32(0, true)
+        if (bytes.length >= 3) {
+          heavyCalWeight = (bytes[0] << 16) | (bytes[1] << 8) | bytes[2]
         }
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} heavy cal weight decoded: ${heavyCalWeight}`)
       } else {
@@ -2078,8 +2095,8 @@ export class CharacteristicManager {
       if (heavyAdcChar.value) {
         const bytes = this.decodeBase64ToBytes(heavyAdcChar.value)
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} heavy ADC raw bytes:`, bytes)
-        if (bytes.length >= 4) {
-          heavyAdc = new DataView(new Uint8Array(bytes).buffer).getUint32(0, true)
+        if (bytes.length >= 2) {
+          heavyAdc = (bytes[0] << 8) | bytes[1]
         }
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} heavy ADC decoded: ${heavyAdc}`)
       } else {
@@ -2107,8 +2124,8 @@ export class CharacteristicManager {
       if (emptyCalChar.value) {
         const bytes = this.decodeBase64ToBytes(emptyCalChar.value)
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} empty cal weight raw bytes:`, bytes)
-        if (bytes.length >= 4) {
-          emptyCalWeight = new DataView(new Uint8Array(bytes).buffer).getFloat32(0, true)
+        if (bytes.length >= 3) {
+          emptyCalWeight = (bytes[0] << 16) | (bytes[1] << 8) | bytes[2]
         }
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} empty cal weight decoded: ${emptyCalWeight}`)
       } else {
@@ -2129,8 +2146,8 @@ export class CharacteristicManager {
       if (emptyAdcChar.value) {
         const bytes = this.decodeBase64ToBytes(emptyAdcChar.value)
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} empty ADC raw bytes:`, bytes)
-        if (bytes.length >= 4) {
-          emptyAdc = new DataView(new Uint8Array(bytes).buffer).getUint32(0, true)
+        if (bytes.length >= 2) {
+          emptyAdc = (bytes[0] << 8) | bytes[1]
         }
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} empty ADC decoded: ${emptyAdc}`)
       } else {
@@ -2158,9 +2175,7 @@ export class CharacteristicManager {
       if (ratioChar.value) {
         const bytes = this.decodeBase64ToBytes(ratioChar.value)
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} calibration ratio raw bytes:`, bytes)
-        if (bytes.length >= 4) {
-          ratio = new DataView(new Uint8Array(bytes).buffer).getFloat32(0, true)
-        }
+        ratio = this.decodeCalibrationRatio(ratioChar.value)
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} calibration ratio decoded: ${ratio}`)
       } else {
         console.warn(`[CharacteristicManager] Sensor ${sensorNumber} calibration ratio characteristic returned null value`)
