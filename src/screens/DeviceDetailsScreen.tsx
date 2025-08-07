@@ -26,6 +26,7 @@ import { useWeightFormatter } from "../hooks/useWeightFormatter"
 import { showToast, cleanupToast, type ToastState, type ToastActions } from "../utils/toastUtils"
 import Toast from "../components/Toast"
 import { useLazyCheckDeviceRegistrationQuery, useRegisterDeviceMutation } from "../store/apiSlice"
+import { registerDeviceUtil, showDeviceRegistrationAlert } from "../utils/deviceRegistrationUtils"
 
 type DeviceDetailsScreenRouteProp = RouteProp<RootStackParamList, "DeviceDetails">
 type DeviceDetailsNavigationProp = StackNavigationProp<RootStackParamList, "DeviceDetails">
@@ -247,7 +248,7 @@ const DeviceDetailsScreen = () => {
       // Show error and allow retry for other errors
       Alert.alert(
         "Registration Check Failed",
-        `Unable to check device registration status for ${deviceToCheck.serialNumber}. Error: ${error instanceof Error ? error.message : String(error)}\n\nWould you like to retry?`,
+        `Unable to check device registration status for ${deviceToCheck.serialNumber}.\n\nWould you like to retry?`,
         [
           { text: "Cancel", style: "cancel" },
           { 
@@ -264,47 +265,25 @@ const DeviceDetailsScreen = () => {
 
   const showRegistrationAlert = useCallback(() => {
     const deviceToCheck = device || initialDevice
-    Alert.alert(
-      "Device Registration Required",
-      `This device (${deviceToCheck?.name || "Unknown"}) is not registered. Would you like to register it now?`,
-      [
-        { text: "Cancel", style: "cancel" },
-        { 
-          text: "Register", 
-          onPress: handleDeviceRegistration
-        }
-      ]
-    )
-  }, [device?.name, initialDevice?.name])
+    showDeviceRegistrationAlert(deviceToCheck, handleDeviceRegistration)
+  }, [device, initialDevice])
 
   const handleDeviceRegistration = useCallback(async () => {
     const deviceToCheck = device || initialDevice
-    if (!deviceToCheck?.serialNumber) {
-      return
-    }
-
-    try {
-      await registerDevice(deviceToCheck.serialNumber).unwrap()
-      
-      setRegistrationStatus(prev => ({ 
-        ...prev, 
-        isRegistered: true 
-      }))
-      
-      displayToast("Device registered successfully")
-    } catch (error) {
-      console.error("Error registering device:", error)
-      
-      Alert.alert(
-        "Registration Failed",
-        "Failed to register the device. Would you like to try again?",
-        [
-          { text: "Cancel", style: "cancel" },
-          { text: "Retry", onPress: handleDeviceRegistration }
-        ]
-      )
-    }
-  }, [device?.serialNumber, initialDevice?.serialNumber, registerDevice, displayToast])
+    
+    const success = await registerDeviceUtil(deviceToCheck, {
+      registerDevice,
+      displayToast,
+      onSuccess: () => {
+        setRegistrationStatus(prev => ({ 
+          ...prev, 
+          isRegistered: true 
+        }))
+      }
+    })
+    
+    // success is handled by the utility, no additional action needed
+  }, [device, initialDevice, registerDevice, displayToast])
 
   // Handle connection errors by showing alert and navigating back
   useEffect(() => {
