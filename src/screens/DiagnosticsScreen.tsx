@@ -50,6 +50,7 @@ const DiagnosticsScreen = () => {
   const [connectionProgress, setConnectionProgress] = useState<string>("")
   const [isLoading, setIsLoading] = useState(true)
   const [isPolling, setIsPolling] = useState(false)
+  const [configuredAxleGroups, setConfiguredAxleGroups] = useState<{ groupNumber: number; enabledSensors: number[] }[]>([])
 
   // Focus/unfocus handling with polling management
   useFocusEffect(
@@ -79,19 +80,64 @@ const DiagnosticsScreen = () => {
   }, [activeDevice?.id])
 
   const startPolling = () => {
-    if (pollingIntervalRef.current) {
-      return // Already polling
+    if (pollingIntervalRef.current || configuredAxleGroups.length === 0) {
+      return // Already polling or no configured axle groups
     }
 
-    console.log("[DiagnosticsScreen] Starting 1-second polling for diagnostics data")
+    console.log("[DiagnosticsScreen] Starting 1-second lightweight polling for diagnostics data")
     setIsPolling(true)
     
     pollingIntervalRef.current = setInterval(() => {
       if (isMountedRef.current && connectionState === "connected") {
-        console.log("[DiagnosticsScreen] Polling diagnostics data...")
-        loadDiagnosticsData(true) // Skip loading state for polling updates
+        console.log("[DiagnosticsScreen] Polling lightweight diagnostics data...")
+        pollLightweightDiagnostics()
       }
     }, 1000)
+  }
+
+  const pollLightweightDiagnostics = async () => {
+    try {
+      const pollingData = await BleManager.readDiagnosticsPollingData(
+        activeDevice.id,
+        activeDevice.rssi || -100,
+        configuredAxleGroups
+      )
+
+      // Update only the polled values in the existing diagnostics data
+      if (diagnostics) {
+        const updatedDiagnostics = {
+          ...diagnostics,
+          signalStrength: pollingData.signalStrength,
+          axleGroups: diagnostics.axleGroups.map(existingGroup => {
+            const polledGroup = pollingData.axleGroups.find(g => g.groupNumber === existingGroup.groupNumber)
+            if (polledGroup) {
+              return {
+                ...existingGroup,
+                weight: polledGroup.weight,
+                ratio: polledGroup.ratio,
+                offset: polledGroup.offset,
+                sensors: existingGroup.sensors.map(existingSensor => {
+                  const polledSensor = polledGroup.sensors.find(s => s.sensorNumber === existingSensor.sensorNumber)
+                  if (polledSensor) {
+                    return {
+                      ...existingSensor,
+                      currentAdc: polledSensor.currentAdc,
+                      ratio: polledSensor.ratio,
+                    }
+                  }
+                  return existingSensor
+                })
+              }
+            }
+            return existingGroup
+          })
+        }
+        setDiagnostics(updatedDiagnostics)
+      }
+    } catch (error) {
+      console.warn("[DiagnosticsScreen] Failed to poll lightweight diagnostics:", error)
+      // Don't show error alerts for polling failures to avoid spam
+    }
   }
 
   const stopPolling = () => {
@@ -182,7 +228,8 @@ const DiagnosticsScreen = () => {
         setConnectionProgress("Reading device information...")
       }
 
-      // Use the new centralized diagnostics method from BleManager
+      // Always use the full diagnostics method for initial load and periodic full refreshes
+      // The lightweight polling is handled separately in pollLightweightDiagnostics
       const diagnosticsData = await BleManager.readDeviceDiagnostics(
         activeDevice.id,
         activeDevice.serialNumber,
@@ -196,6 +243,16 @@ const DiagnosticsScreen = () => {
       )
 
       setDiagnostics(diagnosticsData)
+
+      // Store configured axle groups for lightweight polling
+      if (!isPollingUpdate) {
+        const configuredGroups = diagnosticsData.axleGroups.map(group => ({
+          groupNumber: group.groupNumber,
+          enabledSensors: group.enabledSensors
+        }))
+        setConfiguredAxleGroups(configuredGroups)
+        console.log(`[DiagnosticsScreen] Stored configuration for ${configuredGroups.length} axle groups for polling`)
+      }
       
       if (!isPollingUpdate) {
         setConnectionProgress("Diagnostics data loaded successfully")
@@ -254,7 +311,7 @@ const DiagnosticsScreen = () => {
           connectionState={connectionState}
           deviceName={activeDevice.name}
           deviceSerial={activeDevice.serialNumber}
-          connectionProgress={isPolling ? "Polling diagnostics data..." : connectionProgress}
+          connectionProgress={isPolling ? "Polling weights, ADC values, ratio & offset..." : connectionProgress}
           styles={styles}
         />
 
