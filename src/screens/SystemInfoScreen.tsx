@@ -275,6 +275,23 @@ const SystemInfoScreen = () => {
     return sensors
   }
 
+  // Handle diagnostics navigation
+  const handleDiagnostics = () => {
+    console.log(`[SystemInfoScreen] User clicked diagnostics button for device: ${activeDevice.name} (${activeDevice.id})`)
+    console.log(`[SystemInfoScreen] Device connection state: ${connectionState}`)
+    console.log(`[SystemInfoScreen] Device serial: ${activeDevice.serialNumber}`)
+    console.log(`[SystemInfoScreen] Configured sensor info: ${JSON.stringify(sensorInfo.map(s => ({ group: s.groupNumber, name: s.name, sensors: s.sensors.length })))}`)
+    console.log(`[SystemInfoScreen] Navigating to diagnostics screen with device:`, {
+      id: activeDevice.id,
+      name: activeDevice.name,
+      serialNumber: activeDevice.serialNumber,
+      rssi: activeDevice.rssi,
+      vin: activeDevice.vin,
+      isConfigured: activeDevice.isConfigured
+    })
+    navigation.navigate("Diagnostics", { device: activeDevice })
+  }
+
   // Handle factory reset action and confirmation
   const handleFactoryReset = async () => {
     if (!permissions.configurationProfilesEdit) {
@@ -521,6 +538,15 @@ const SystemInfoScreen = () => {
 
             <View style={styles.actionsCard}>
               <Text style={styles.cardTitle}>System Actions</Text>
+
+              <TouchableOpacity style={styles.primaryButton} onPress={handleDiagnostics}>
+                <View style={styles.primaryButtonContent}>
+                  <View style={styles.primaryButtonTextContainer}>
+                    <Text style={styles.primaryButtonTitle}>Diagnostics</Text>
+                    <Text style={styles.primaryButtonSubtitle}>View real-time sensor diagnostics and ADC values</Text>
+                  </View>
+                </View>
+              </TouchableOpacity>
 
               <TouchableOpacity style={styles.dangerButton} onPress={confirmFactoryReset}>
                 <View style={styles.dangerButtonContent}>
