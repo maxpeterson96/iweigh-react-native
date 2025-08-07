@@ -25,6 +25,7 @@ import AxleGroupsService from "../services/AxleGroupsService"
 import { useWeightFormatter } from "../hooks/useWeightFormatter"
 import { showToast, cleanupToast, type ToastState, type ToastActions } from "../utils/toastUtils"
 import Toast from "../components/Toast"
+import { useLazyCheckDeviceRegistrationQuery, useRegisterDeviceMutation } from "../store/apiSlice"
 
 type DeviceDetailsScreenRouteProp = RouteProp<RootStackParamList, "DeviceDetails">
 type DeviceDetailsNavigationProp = StackNavigationProp<RootStackParamList, "DeviceDetails">
@@ -97,6 +98,20 @@ const DeviceDetailsScreen = () => {
 
   const DROPDOWN_MENU_WIDTH = 200
 
+  // Registration state and API hooks
+  const [registrationStatus, setRegistrationStatus] = useState<{
+    isRegistered: boolean | null
+    isChecking: boolean
+    hasChecked: boolean
+  }>({
+    isRegistered: null,
+    isChecking: false,
+    hasChecked: false
+  })
+
+  const [checkDeviceRegistration] = useLazyCheckDeviceRegistrationQuery()
+  const [registerDevice, { isLoading: isRegistering }] = useRegisterDeviceMutation()
+
   // Toast state and actions for the shared utility
   const toastState: ToastState = {
     toastMessage,
@@ -114,6 +129,182 @@ const DeviceDetailsScreen = () => {
   const displayToast = (message: string) => {
     showToast(message, toastState, toastActions)
   }
+
+  // Registration check and alert functions
+  const checkDeviceRegistrationStatus = useCallback(async () => {
+    const deviceToCheck = device || initialDevice
+    if (!deviceToCheck?.serialNumber || registrationStatus.hasChecked) {
+      console.log("REGISTRATION_CHECK", "Skipping registration check", {
+        hasSerialNumber: !!deviceToCheck?.serialNumber,
+        serialNumber: deviceToCheck?.serialNumber,
+        hasChecked: registrationStatus.hasChecked
+      })
+      return
+    }
+
+    console.log("REGISTRATION_CHECK", "Starting registration check", {
+      serialNumber: deviceToCheck.serialNumber,
+      deviceName: deviceToCheck.name
+    })
+
+    setRegistrationStatus(prev => ({ ...prev, isChecking: true }))
+
+    try {
+      // Add timeout to prevent hanging
+      const timeoutPromise = new Promise((_, reject) => {
+        setTimeout(() => reject(new Error('Registration check timeout')), 10000) // 10 second timeout
+      })
+      
+      const checkPromise = checkDeviceRegistration(deviceToCheck.serialNumber)
+      const response = await Promise.race([checkPromise, timeoutPromise]) as any
+      
+      console.log("REGISTRATION_CHECK", "API response received", {
+        serialNumber: deviceToCheck.serialNumber,
+        hasData: 'data' in response,
+        hasError: 'error' in response,
+        response: response
+      })
+      
+      if ('error' in response) {
+        throw new Error(`API Error: ${JSON.stringify(response.error)}`)
+      }
+      
+      if ('data' in response) {
+        // If data is null, device is not registered
+        if (response.data === null) {
+          console.log("REGISTRATION_CHECK", "Device not registered (data is null)", {
+            serialNumber: deviceToCheck.serialNumber
+          })
+          
+          setRegistrationStatus({
+            isRegistered: false,
+            isChecking: false,
+            hasChecked: true
+          })
+
+          // Show registration alert immediately since device is not registered
+          console.log("REGISTRATION_CHECK", "Device not registered, showing alert")
+          showRegistrationAlert()
+          return
+        }
+        
+        // If we have data, check the registration_status field
+        if (response.data && typeof response.data === 'object') {
+          const isRegistered = response.data.registration_status === true
+          console.log("REGISTRATION_CHECK", "Registration status determined", {
+            serialNumber: deviceToCheck.serialNumber,
+            isRegistered: isRegistered,
+            responseData: response.data
+          })
+          
+          setRegistrationStatus({
+            isRegistered,
+            isChecking: false,
+            hasChecked: true
+          })
+
+          // Show registration alert immediately if not registered
+          if (!isRegistered) {
+            console.log("REGISTRATION_CHECK", "Device not registered, showing alert")
+            showRegistrationAlert()
+          } else {
+            console.log("REGISTRATION_CHECK", "Device is already registered")
+          }
+          return
+        }
+      }
+      
+      // Fallback - if we get here, something unexpected happened
+      console.warn("REGISTRATION_CHECK", "Unexpected response structure", {
+        serialNumber: deviceToCheck.serialNumber,
+        response: response
+      })
+      setRegistrationStatus({
+        isRegistered: null,
+        isChecking: false,
+        hasChecked: true
+      })
+    } catch (error) {
+      console.error("REGISTRATION_CHECK", "Error checking device registration", {
+        serialNumber: deviceToCheck.serialNumber,
+        error: error,
+        errorMessage: error instanceof Error ? error.message : String(error),
+        errorStack: error instanceof Error ? error.stack : undefined
+      })
+      
+      setRegistrationStatus({
+        isRegistered: null,
+        isChecking: false,
+        hasChecked: true
+      })
+      
+      // Don't show alert for timeout errors to avoid spam
+      if (error instanceof Error && error.message.includes('timeout')) {
+        console.warn("REGISTRATION_CHECK", "Registration check timed out, skipping alert")
+        return
+      }
+      
+      // Show error and allow retry for other errors
+      Alert.alert(
+        "Registration Check Failed",
+        `Unable to check device registration status for ${deviceToCheck.serialNumber}. Error: ${error instanceof Error ? error.message : String(error)}\n\nWould you like to retry?`,
+        [
+          { text: "Cancel", style: "cancel" },
+          { 
+            text: "Retry", 
+            onPress: () => {
+              setRegistrationStatus(prev => ({ ...prev, hasChecked: false }))
+              checkDeviceRegistrationStatus()
+            }
+          }
+        ]
+      )
+    }
+  }, [device?.serialNumber, initialDevice?.serialNumber, registrationStatus.hasChecked, checkDeviceRegistration])
+
+  const showRegistrationAlert = useCallback(() => {
+    const deviceToCheck = device || initialDevice
+    Alert.alert(
+      "Device Registration Required",
+      `This device (${deviceToCheck?.name || "Unknown"}) is not registered. Would you like to register it now?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { 
+          text: "Register", 
+          onPress: handleDeviceRegistration
+        }
+      ]
+    )
+  }, [device?.name, initialDevice?.name])
+
+  const handleDeviceRegistration = useCallback(async () => {
+    const deviceToCheck = device || initialDevice
+    if (!deviceToCheck?.serialNumber) {
+      return
+    }
+
+    try {
+      await registerDevice(deviceToCheck.serialNumber).unwrap()
+      
+      setRegistrationStatus(prev => ({ 
+        ...prev, 
+        isRegistered: true 
+      }))
+      
+      displayToast("Device registered successfully")
+    } catch (error) {
+      console.error("Error registering device:", error)
+      
+      Alert.alert(
+        "Registration Failed",
+        "Failed to register the device. Would you like to try again?",
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Retry", onPress: handleDeviceRegistration }
+        ]
+      )
+    }
+  }, [device?.serialNumber, initialDevice?.serialNumber, registerDevice, displayToast])
 
   // Handle connection errors by showing alert and navigating back
   useEffect(() => {
@@ -179,6 +370,28 @@ const DeviceDetailsScreen = () => {
       }
     }
   }, [device?.id, connectionState, dispatch])
+
+  // Check device registration status as soon as we have device info (not waiting for connection)
+  useEffect(() => {
+    const deviceToCheck = device || initialDevice
+    if (deviceToCheck?.serialNumber && !registrationStatus.isChecking && !registrationStatus.hasChecked) {
+      checkDeviceRegistrationStatus()
+    }
+  }, [device?.serialNumber, initialDevice?.serialNumber, registrationStatus.isChecking, registrationStatus.hasChecked, checkDeviceRegistrationStatus])
+
+  // Immediate registration check on component mount
+  useEffect(() => {
+    console.log("REGISTRATION_MOUNT", "Component mounted, checking for immediate registration", {
+      hasInitialDevice: !!initialDevice,
+      serialNumber: initialDevice?.serialNumber,
+      hasChecked: registrationStatus.hasChecked
+    })
+    
+    if (initialDevice?.serialNumber && !registrationStatus.hasChecked) {
+      console.log("REGISTRATION_MOUNT", "Triggering immediate registration check")
+      checkDeviceRegistrationStatus()
+    }
+  }, []) // Empty dependency array for mount-only execution
 
   // Handle screen focus/blur for polling management
   useFocusEffect(
@@ -772,7 +985,12 @@ const DeviceDetailsScreen = () => {
               </View>
               <View style={styles.infoRow}>
                 <Text style={styles.infoLabel}>Registration:</Text>
-                <Text style={styles.infoValue}>{displayDevice.isConfigured ? "REGISTERED" : "UNREGISTERED"}</Text>
+                <Text style={styles.infoValue}>
+                  {registrationStatus.isChecking ? "Loading..." : 
+                   registrationStatus.isRegistered === true ? "REGISTERED" : 
+                   registrationStatus.isRegistered === false ? "UNREGISTERED" : 
+                   "Loading..."}
+                </Text>
               </View>
               {deviceDetails ? (
                 <>

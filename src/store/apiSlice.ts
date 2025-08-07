@@ -70,6 +70,13 @@ interface DeviceConfigurationResponse {
   data_stream_enabled?: boolean
 }
 
+interface DeviceRegistrationResponse {
+  client_id: string
+  client_name: string
+  registration_date: string
+  registration_status: boolean
+}
+
 interface LoginRequest {
   username: string
   password: string
@@ -198,6 +205,18 @@ export const apiSlice = createApi({
         body: configuration,
       }),
     }),
+    checkDeviceRegistration: builder.query<DeviceRegistrationResponse, string>({
+      query: (serial) => ({
+        url: `iweigh/device/${serial}/register`,
+        method: 'GET'
+      }),
+    }),
+    registerDevice: builder.mutation<void, string>({
+      query: (serial) => ({
+        url: `iweigh/device/${serial}/register`,
+        method: 'POST',
+      }),
+    }),
   }),
 })
 
@@ -212,4 +231,7 @@ export const {
   useGetAxleGroupsQuery,
   useLazyGetAxleGroupsQuery,
   useCreateDeviceConfigurationMutation,
+  useCheckDeviceRegistrationQuery,
+  useLazyCheckDeviceRegistrationQuery,
+  useRegisterDeviceMutation,
 } = apiSlice
