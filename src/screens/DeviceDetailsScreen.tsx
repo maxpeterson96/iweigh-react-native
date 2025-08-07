@@ -1,6 +1,6 @@
 "use client"
 import { useState, useEffect, useRef, useCallback } from "react"
-import { View, Text, ScrollView, Alert, TouchableOpacity, Dimensions } from "react-native"
+import { View, Text, ScrollView, Alert, TouchableOpacity, Dimensions, Platform, Animated } from "react-native"
 import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import * as Progress from 'react-native-progress'
@@ -23,6 +23,8 @@ import { View as RNView } from "react-native"
 import AxleWeightItem from "../components/AxleWeightItem"
 import AxleGroupsService from "../services/AxleGroupsService"
 import { useWeightFormatter } from "../hooks/useWeightFormatter"
+import { showToast, cleanupToast, type ToastState, type ToastActions } from "../utils/toastUtils"
+import Toast from "../components/Toast"
 
 type DeviceDetailsScreenRouteProp = RouteProp<RootStackParamList, "DeviceDetails">
 type DeviceDetailsNavigationProp = StackNavigationProp<RootStackParamList, "DeviceDetails">
@@ -74,6 +76,12 @@ const DeviceDetailsScreen = () => {
   // Focus state for managing polling based on screen focus
   const [isScreenFocused, setIsScreenFocused] = useState(true)
 
+  // Toast state for menu feedback
+  const [toastMessage, setToastMessage] = useState<string | null>(null)
+  const [toastVisible, setToastVisible] = useState(false)
+  const toastOpacity = useRef(new Animated.Value(0)).current
+  const toastTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+
   const POLLING_INTERVAL = 1000 // 1 second for linked assets
   const WEIGHT_POLLING_INTERVAL = 1000 // 1 second for GVW/GCW
   const BLE_TIMEOUT = 60000
@@ -88,6 +96,24 @@ const DeviceDetailsScreen = () => {
   } = useConnection()
 
   const DROPDOWN_MENU_WIDTH = 200
+
+  // Toast state and actions for the shared utility
+  const toastState: ToastState = {
+    toastMessage,
+    toastVisible,
+    toastOpacity,
+    toastTimeoutRef,
+  }
+
+  const toastActions: ToastActions = {
+    setToastMessage,
+    setToastVisible,
+  }
+
+  // Toast helper function using shared utility
+  const displayToast = (message: string) => {
+    showToast(message, toastState, toastActions)
+  }
 
   // Handle connection errors by showing alert and navigating back
   useEffect(() => {
@@ -179,6 +205,26 @@ const DeviceDetailsScreen = () => {
       setLinkedAssets(deviceDetails.linkedAssets)
     }
   }, [deviceDetails?.linkedAssets])
+
+  // Watch for menu becoming available and show toast
+  const wasMenuDisabledRef = useRef(true) // Start as disabled
+  useEffect(() => {
+    const isMenuEnabled = !isInitialLoading && hasLoadedInitialData
+    const wasMenuDisabled = wasMenuDisabledRef.current
+    
+    if (wasMenuDisabled && isMenuEnabled) {
+      displayToast("Menu available")
+    }
+    
+    wasMenuDisabledRef.current = !isMenuEnabled
+  }, [isInitialLoading, hasLoadedInitialData])
+
+  // Cleanup toast timeout on unmount
+  useEffect(() => {
+    return () => {
+      cleanupToast(toastTimeoutRef)
+    }
+  }, [])
 
   // Reusable polling functions
   const startLinkedAssetsPolling = useCallback(async () => {
@@ -656,6 +702,15 @@ const DeviceDetailsScreen = () => {
     }
   }
 
+  // Handle menu button press when disabled
+  const handleMenuButtonPress = () => {
+    if (isInitialLoading || !hasLoadedInitialData) {
+      displayToast("Menu disabled, please wait while we connect to the device")
+    } else {
+      openDropdownMenu()
+    }
+  }
+
   // Show loading screen while establishing initial connection and loading data
   // REMOVED: Full screen loading - now shows device card with loading overlay
 
@@ -787,8 +842,7 @@ const DeviceDetailsScreen = () => {
               <TouchableOpacity
                 ref={menuButtonRef}
                 style={styles.menuButton}
-                onPress={(isInitialLoading || !hasLoadedInitialData) ? undefined : openDropdownMenu}
-                disabled={isInitialLoading || !hasLoadedInitialData}
+                onPress={handleMenuButtonPress}
               >
                 <View style={styles.menuButtonContainer}>
                   <Text style={styles.menuIcon}>☰</Text>
@@ -956,6 +1010,13 @@ const DeviceDetailsScreen = () => {
         </DropdownMenu>
       </View>
     </ScrollView>
+    
+    {/* Custom Toast for iOS */}
+    <Toast 
+      message={toastMessage}
+      visible={toastVisible}
+      opacity={toastOpacity}
+    />
     </View>
   )
 }
