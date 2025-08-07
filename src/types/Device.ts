@@ -97,32 +97,31 @@ export interface J1939Data {
   dcData: number;
 }
 
-export interface DiagnosticData {
-  serialNumber: string;
-  firmwareVersion: string;
-  signalStrength: number;
-  vin: string;
-  axleGroups: AxleGroupDiagnostic[];
+export interface SensorDiagnostics {
+  sensorNumber: number;
+  currentAdc: number;
+  heavyCalWeight: number;
+  emptyCalWeight: number;
+  heavyAdc: number;
+  emptyAdc: number;
+  ratio: number;
+  offset: number;
 }
 
-export interface AxleGroupDiagnostic {
+export interface AxleGroupDiagnostics {
   groupNumber: number;
   name: string;
   weight: number;
   ratio: number;
   offset: number;
-  configuredSensors: SensorDiagnostic[];
-  fskRank?: number;
+  enabledSensors: number[];
+  sensors: SensorDiagnostics[];
 }
 
-export interface SensorDiagnostic {
-  sensorNumber: number;
-  sensorType: string;
-  currentAdc: number;
-  heavyCal: number;
-  emptyCal: number;
-  heavyAdc: number;
-  emptyAdc: number;
-  ratio: number;
-  offset: number;
+export interface DeviceDiagnostics {
+  serialNumber: string;
+  firmwareVersion: string;
+  signalStrength: number; // RSSI in dBm
+  vin: string;
+  axleGroups: AxleGroupDiagnostics[];
 }

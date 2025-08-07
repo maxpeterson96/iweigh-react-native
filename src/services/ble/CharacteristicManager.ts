@@ -1746,4 +1746,460 @@ export class CharacteristicManager {
 
     return weightData
   }
+
+  /**
+   * Read comprehensive diagnostics data for the device
+   * This includes device info, axle groups, and sensor diagnostics
+   */
+  async readDeviceDiagnostics(
+    deviceId: string, 
+    deviceSerialNumber: string,
+    deviceVin: string,
+    deviceRssi: number,
+    onProgress?: (message: string, attempt: number) => void
+  ): Promise<import("../../types/Device").DeviceDiagnostics> {
+    return this.connectionManager.retryOperation(
+      async () => {
+        const connectedDevices = await this.connectionManager.getBleManager().connectedDevices([BleConstants.IWEIGH_SERVICE_UUID])
+        const device = connectedDevices.find((d) => d.id === deviceId)
+        if (!device) {
+          throw new Error("Device not found or not connected")
+        }
+
+        console.log("[CharacteristicManager] Reading comprehensive diagnostics data...")
+
+        // Read firmware version
+        let firmwareVersion = ""
+        try {
+          console.log(`[CharacteristicManager] Reading firmware version from UUID: ${BleConstants.FIRMWARE_VERSION_UUID}`)
+          const firmwareChar = await device.readCharacteristicForService(
+            BleConstants.IWEIGH_SERVICE_UUID,
+            BleConstants.FIRMWARE_VERSION_UUID
+          )
+          console.log("[CharacteristicManager] Firmware version characteristic read result:", {
+            hasValue: !!firmwareChar.value,
+            rawValue: firmwareChar.value,
+            base64Length: firmwareChar.value?.length || 0
+          })
+          if (firmwareChar.value) {
+            const bytes = this.decodeBase64ToBytes(firmwareChar.value)
+            console.log("[CharacteristicManager] Firmware version raw bytes:", bytes)
+            firmwareVersion = String.fromCharCode(...bytes.filter((b) => b > 0 && b < 127)).trim()
+            console.log(`[CharacteristicManager] Firmware version decoded: "${firmwareVersion}"`)
+          } else {
+            console.warn("[CharacteristicManager] Firmware version characteristic returned null value")
+          }
+        } catch (error) {
+          console.warn("[CharacteristicManager] Failed to read firmware version:", error)
+        }
+
+        // Read axle group diagnostics
+        const axleGroups: import("../../types/Device").AxleGroupDiagnostics[] = []
+
+        for (let groupNumber = 1; groupNumber <= 7; groupNumber++) {
+          try {
+            console.log(`[CharacteristicManager] Processing axle group ${groupNumber}/7`)
+            
+            // Read axle group configuration (sensor bitfield)
+            const configUuid = BleConstants.getAxleGroupConfigUuid(groupNumber)
+            console.log(`[CharacteristicManager] Reading axle group ${groupNumber} config from UUID: ${configUuid}`)
+            const configChar = await device.readCharacteristicForService(
+              BleConstants.IWEIGH_SERVICE_UUID,
+              configUuid
+            )
+            console.log(`[CharacteristicManager] Axle group ${groupNumber} config characteristic read result:`, {
+              hasValue: !!configChar.value,
+              rawValue: configChar.value,
+              base64Length: configChar.value?.length || 0
+            })
+
+            let sensorBitfield = 0
+            if (configChar.value) {
+              const bytes = this.decodeBase64ToBytes(configChar.value)
+              console.log(`[CharacteristicManager] Axle group ${groupNumber} config raw bytes:`, bytes)
+              if (bytes.length > 0) {
+                sensorBitfield = bytes[0]
+              }
+              console.log(`[CharacteristicManager] Axle group ${groupNumber} sensor bitfield: ${sensorBitfield} (0x${sensorBitfield.toString(16).padStart(2, '0')})`)
+            } else {
+              console.warn(`[CharacteristicManager] Axle group ${groupNumber} config characteristic returned null value`)
+            }
+
+            if (sensorBitfield === 0) {
+              console.log(`[CharacteristicManager] Skipping axle group ${groupNumber} - not configured (bitfield = 0)`)
+              continue // Skip unconfigured axle groups
+            }
+
+            // Read axle group name
+            const nameUuid = BleConstants.getAxleGroupNameUuid(groupNumber)
+            console.log(`[CharacteristicManager] Reading axle group ${groupNumber} name from UUID: ${nameUuid}`)
+            const nameChar = await device.readCharacteristicForService(
+              BleConstants.IWEIGH_SERVICE_UUID, 
+              nameUuid
+            )
+            console.log(`[CharacteristicManager] Axle group ${groupNumber} name characteristic read result:`, {
+              hasValue: !!nameChar.value,
+              rawValue: nameChar.value,
+              base64Length: nameChar.value?.length || 0
+            })
+
+            let axleName = `Axle ${groupNumber}`
+            if (nameChar.value) {
+              const bytes = this.decodeBase64ToBytes(nameChar.value)
+              console.log(`[CharacteristicManager] Axle group ${groupNumber} name raw bytes:`, bytes)
+              const rawName = String.fromCharCode(...bytes.filter((b) => b > 0 && b < 127)).trim()
+              console.log(`[CharacteristicManager] Axle group ${groupNumber} raw name: "${rawName}" (length: ${rawName.length})`)
+              if (rawName && rawName.length > 0) {
+                const cleanName = rawName.replace(/\d+$/, "").trim()
+                if (cleanName && cleanName !== "axle" && !cleanName.match(/^axle #\d*$/i)) {
+                  axleName = cleanName.charAt(0).toUpperCase() + cleanName.slice(1).toLowerCase()
+                }
+              }
+              console.log(`[CharacteristicManager] Axle group ${groupNumber} final name: "${axleName}"`)
+            } else {
+              console.warn(`[CharacteristicManager] Axle group ${groupNumber} name characteristic returned null value`)
+            }
+
+            // Read axle group weight
+            let weight = 0
+            try {
+              const weightUuid = BleConstants.getAxleGroupWeightUuid(groupNumber)
+              console.log(`[CharacteristicManager] Reading axle group ${groupNumber} weight from UUID: ${weightUuid}`)
+              const weightChar = await device.readCharacteristicForService(
+                BleConstants.IWEIGH_SERVICE_UUID,
+                weightUuid
+              )
+              console.log(`[CharacteristicManager] Axle group ${groupNumber} weight characteristic read result:`, {
+                hasValue: !!weightChar.value,
+                rawValue: weightChar.value,
+                base64Length: weightChar.value?.length || 0
+              })
+              if (weightChar.value) {
+                const bytes = this.decodeBase64ToBytes(weightChar.value)
+                console.log(`[CharacteristicManager] Axle group ${groupNumber} weight raw bytes:`, bytes)
+                if (bytes.length >= 4) {
+                  weight = new DataView(new Uint8Array(bytes).buffer).getFloat32(0, true)
+                }
+                console.log(`[CharacteristicManager] Axle group ${groupNumber} weight decoded: ${weight}`)
+              } else {
+                console.warn(`[CharacteristicManager] Axle group ${groupNumber} weight characteristic returned null value`)
+              }
+            } catch (error) {
+              console.warn(`[CharacteristicManager] Failed to read weight for group ${groupNumber}:`, error)
+            }
+
+            // Read calibration ratio and offset
+            let ratio = 0
+            let offset = 0
+            try {
+              const ratioUuid = BleConstants.getCalRatioUuid(groupNumber)
+              console.log(`[CharacteristicManager] Reading axle group ${groupNumber} ratio from UUID: ${ratioUuid}`)
+              const ratioChar = await device.readCharacteristicForService(
+                BleConstants.IWEIGH_SERVICE_UUID,
+                ratioUuid
+              )
+              console.log(`[CharacteristicManager] Axle group ${groupNumber} ratio characteristic read result:`, {
+                hasValue: !!ratioChar.value,
+                rawValue: ratioChar.value,
+                base64Length: ratioChar.value?.length || 0
+              })
+              if (ratioChar.value) {
+                const bytes = this.decodeBase64ToBytes(ratioChar.value)
+                console.log(`[CharacteristicManager] Axle group ${groupNumber} ratio raw bytes:`, bytes)
+                if (bytes.length >= 4) {
+                  ratio = new DataView(new Uint8Array(bytes).buffer).getFloat32(0, true)
+                }
+                console.log(`[CharacteristicManager] Axle group ${groupNumber} ratio decoded: ${ratio}`)
+              } else {
+                console.warn(`[CharacteristicManager] Axle group ${groupNumber} ratio characteristic returned null value`)
+              }
+
+              const offsetUuid = BleConstants.getCalOffsetUuid(groupNumber)
+              console.log(`[CharacteristicManager] Reading axle group ${groupNumber} offset from UUID: ${offsetUuid}`)
+              const offsetChar = await device.readCharacteristicForService(
+                BleConstants.IWEIGH_SERVICE_UUID,
+                offsetUuid
+              )
+              console.log(`[CharacteristicManager] Axle group ${groupNumber} offset characteristic read result:`, {
+                hasValue: !!offsetChar.value,
+                rawValue: offsetChar.value,
+                base64Length: offsetChar.value?.length || 0
+              })
+              if (offsetChar.value) {
+                const bytes = this.decodeBase64ToBytes(offsetChar.value)
+                console.log(`[CharacteristicManager] Axle group ${groupNumber} offset raw bytes:`, bytes)
+                if (bytes.length >= 4) {
+                  offset = new DataView(new Uint8Array(bytes).buffer).getFloat32(0, true)
+                }
+                console.log(`[CharacteristicManager] Axle group ${groupNumber} offset decoded: ${offset}`)
+              } else {
+                console.warn(`[CharacteristicManager] Axle group ${groupNumber} offset characteristic returned null value`)
+              }
+            } catch (error) {
+              console.warn(`[CharacteristicManager] Failed to read calibration data for group ${groupNumber}:`, error)
+            }
+
+            // Determine enabled sensors from bitfield
+            const enabledSensors = []
+            if (sensorBitfield & 0x01) enabledSensors.push(1) // Air Sensor #1
+            if (sensorBitfield & 0x02) enabledSensors.push(2) // Air Sensor #2
+            if (sensorBitfield & 0x04) enabledSensors.push(3) // Air Sensor #3
+            if (sensorBitfield & 0x08) enabledSensors.push(4) // Mechanical Sensor #1
+            if (sensorBitfield & 0x10) enabledSensors.push(5) // Mechanical Sensor #2
+            if (sensorBitfield & 0x20) enabledSensors.push(6) // Mechanical Sensor #3
+            if (sensorBitfield & 0x40) enabledSensors.push(7) // Mechanical Sensor #4
+            console.log(`[CharacteristicManager] Axle group ${groupNumber} enabled sensors: [${enabledSensors.join(', ')}]`)
+
+            // Read sensor diagnostics for each enabled sensor
+            const sensors: import("../../types/Device").SensorDiagnostics[] = []
+            console.log(`[CharacteristicManager] Reading diagnostics for ${enabledSensors.length} enabled sensors in group ${groupNumber}`)
+            for (const sensorNumber of enabledSensors) {
+              try {
+                console.log(`[CharacteristicManager] Reading diagnostics for sensor ${sensorNumber} in group ${groupNumber}`)
+                const sensorDiag = await this.readSensorDiagnostics(device, sensorNumber)
+                sensors.push(sensorDiag)
+                console.log(`[CharacteristicManager] Successfully read diagnostics for sensor ${sensorNumber}:`, {
+                  currentAdc: sensorDiag.currentAdc,
+                  heavyCalWeight: sensorDiag.heavyCalWeight,
+                  emptyCalWeight: sensorDiag.emptyCalWeight,
+                  heavyAdc: sensorDiag.heavyAdc,
+                  emptyAdc: sensorDiag.emptyAdc,
+                  ratio: sensorDiag.ratio,
+                  offset: sensorDiag.offset
+                })
+              } catch (error) {
+                console.warn(`[CharacteristicManager] Failed to read sensor ${sensorNumber} diagnostics:`, error)
+              }
+            }
+
+            axleGroups.push({
+              groupNumber,
+              name: axleName,
+              weight,
+              ratio,
+              offset,
+              enabledSensors,
+              sensors,
+            })
+
+            console.log(`[CharacteristicManager] Loaded diagnostics for group ${groupNumber}: ${axleName} with ${enabledSensors.length} sensors`)
+          } catch (error) {
+            console.warn(`[CharacteristicManager] Failed to read diagnostics for group ${groupNumber}:`, error)
+          }
+        }
+
+        const diagnosticsData: import("../../types/Device").DeviceDiagnostics = {
+          serialNumber: deviceSerialNumber,
+          firmwareVersion,
+          signalStrength: deviceRssi,
+          vin: deviceVin || "",
+          axleGroups,
+        }
+
+        console.log(`[CharacteristicManager] Successfully loaded diagnostics for ${axleGroups.length} axle groups`)
+        return diagnosticsData
+      },
+      `read device diagnostics for ${deviceId}`,
+      onProgress
+    )
+  }
+
+  /**
+   * Read diagnostics for a specific sensor
+   */
+  private async readSensorDiagnostics(device: Device, sensorNumber: number): Promise<import("../../types/Device").SensorDiagnostics> {
+    console.log(`[CharacteristicManager] Starting to read diagnostics for sensor ${sensorNumber}`)
+    
+    // Read current ADC value
+    let currentAdc = 0
+    try {
+      const currentAdcUuid = BleConstants.getCurrentAdcUuid(sensorNumber)
+      console.log(`[CharacteristicManager] Reading current ADC for sensor ${sensorNumber} from UUID: ${currentAdcUuid}`)
+      const currentAdcChar = await device.readCharacteristicForService(
+        BleConstants.IWEIGH_SERVICE_UUID,
+        currentAdcUuid
+      )
+      console.log(`[CharacteristicManager] Sensor ${sensorNumber} current ADC characteristic read result:`, {
+        hasValue: !!currentAdcChar.value,
+        rawValue: currentAdcChar.value,
+        base64Length: currentAdcChar.value?.length || 0
+      })
+      if (currentAdcChar.value) {
+        const bytes = this.decodeBase64ToBytes(currentAdcChar.value)
+        console.log(`[CharacteristicManager] Sensor ${sensorNumber} current ADC raw bytes:`, bytes)
+        if (bytes.length >= 4) {
+          currentAdc = new DataView(new Uint8Array(bytes).buffer).getUint32(0, true)
+        }
+        console.log(`[CharacteristicManager] Sensor ${sensorNumber} current ADC decoded: ${currentAdc}`)
+      } else {
+        console.warn(`[CharacteristicManager] Sensor ${sensorNumber} current ADC characteristic returned null value`)
+      }
+    } catch (error) {
+      console.warn(`[CharacteristicManager] Failed to read current ADC for sensor ${sensorNumber}:`, error)
+    }
+
+    // Read heavy calibration weight and ADC
+    let heavyCalWeight = 0
+    let heavyAdc = 0
+    try {
+      const heavyCalUuid = BleConstants.getAxleGroupHeavyCalUuid(sensorNumber)
+      console.log(`[CharacteristicManager] Reading heavy calibration weight for sensor ${sensorNumber} from UUID: ${heavyCalUuid}`)
+      const heavyCalChar = await device.readCharacteristicForService(
+        BleConstants.IWEIGH_SERVICE_UUID,
+        heavyCalUuid
+      )
+      console.log(`[CharacteristicManager] Sensor ${sensorNumber} heavy cal weight characteristic read result:`, {
+        hasValue: !!heavyCalChar.value,
+        rawValue: heavyCalChar.value,
+        base64Length: heavyCalChar.value?.length || 0
+      })
+      if (heavyCalChar.value) {
+        const bytes = this.decodeBase64ToBytes(heavyCalChar.value)
+        console.log(`[CharacteristicManager] Sensor ${sensorNumber} heavy cal weight raw bytes:`, bytes)
+        if (bytes.length >= 4) {
+          heavyCalWeight = new DataView(new Uint8Array(bytes).buffer).getFloat32(0, true)
+        }
+        console.log(`[CharacteristicManager] Sensor ${sensorNumber} heavy cal weight decoded: ${heavyCalWeight}`)
+      } else {
+        console.warn(`[CharacteristicManager] Sensor ${sensorNumber} heavy cal weight characteristic returned null value`)
+      }
+
+      const heavyAdcUuid = BleConstants.getHeavyCalAdcUuid(sensorNumber)
+      console.log(`[CharacteristicManager] Reading heavy ADC for sensor ${sensorNumber} from UUID: ${heavyAdcUuid}`)
+      const heavyAdcChar = await device.readCharacteristicForService(
+        BleConstants.IWEIGH_SERVICE_UUID,
+        heavyAdcUuid
+      )
+      console.log(`[CharacteristicManager] Sensor ${sensorNumber} heavy ADC characteristic read result:`, {
+        hasValue: !!heavyAdcChar.value,
+        rawValue: heavyAdcChar.value,
+        base64Length: heavyAdcChar.value?.length || 0
+      })
+      if (heavyAdcChar.value) {
+        const bytes = this.decodeBase64ToBytes(heavyAdcChar.value)
+        console.log(`[CharacteristicManager] Sensor ${sensorNumber} heavy ADC raw bytes:`, bytes)
+        if (bytes.length >= 4) {
+          heavyAdc = new DataView(new Uint8Array(bytes).buffer).getUint32(0, true)
+        }
+        console.log(`[CharacteristicManager] Sensor ${sensorNumber} heavy ADC decoded: ${heavyAdc}`)
+      } else {
+        console.warn(`[CharacteristicManager] Sensor ${sensorNumber} heavy ADC characteristic returned null value`)
+      }
+    } catch (error) {
+      console.warn(`[CharacteristicManager] Failed to read heavy calibration for sensor ${sensorNumber}:`, error)
+    }
+
+    // Read empty calibration weight and ADC
+    let emptyCalWeight = 0
+    let emptyAdc = 0
+    try {
+      const emptyCalUuid = BleConstants.getAxleGroupEmptyCalUuid(sensorNumber)
+      console.log(`[CharacteristicManager] Reading empty calibration weight for sensor ${sensorNumber} from UUID: ${emptyCalUuid}`)
+      const emptyCalChar = await device.readCharacteristicForService(
+        BleConstants.IWEIGH_SERVICE_UUID,
+        emptyCalUuid
+      )
+      console.log(`[CharacteristicManager] Sensor ${sensorNumber} empty cal weight characteristic read result:`, {
+        hasValue: !!emptyCalChar.value,
+        rawValue: emptyCalChar.value,
+        base64Length: emptyCalChar.value?.length || 0
+      })
+      if (emptyCalChar.value) {
+        const bytes = this.decodeBase64ToBytes(emptyCalChar.value)
+        console.log(`[CharacteristicManager] Sensor ${sensorNumber} empty cal weight raw bytes:`, bytes)
+        if (bytes.length >= 4) {
+          emptyCalWeight = new DataView(new Uint8Array(bytes).buffer).getFloat32(0, true)
+        }
+        console.log(`[CharacteristicManager] Sensor ${sensorNumber} empty cal weight decoded: ${emptyCalWeight}`)
+      } else {
+        console.warn(`[CharacteristicManager] Sensor ${sensorNumber} empty cal weight characteristic returned null value`)
+      }
+
+      const emptyAdcUuid = BleConstants.getEmptyCalAdcUuid(sensorNumber)
+      console.log(`[CharacteristicManager] Reading empty ADC for sensor ${sensorNumber} from UUID: ${emptyAdcUuid}`)
+      const emptyAdcChar = await device.readCharacteristicForService(
+        BleConstants.IWEIGH_SERVICE_UUID,
+        emptyAdcUuid
+      )
+      console.log(`[CharacteristicManager] Sensor ${sensorNumber} empty ADC characteristic read result:`, {
+        hasValue: !!emptyAdcChar.value,
+        rawValue: emptyAdcChar.value,
+        base64Length: emptyAdcChar.value?.length || 0
+      })
+      if (emptyAdcChar.value) {
+        const bytes = this.decodeBase64ToBytes(emptyAdcChar.value)
+        console.log(`[CharacteristicManager] Sensor ${sensorNumber} empty ADC raw bytes:`, bytes)
+        if (bytes.length >= 4) {
+          emptyAdc = new DataView(new Uint8Array(bytes).buffer).getUint32(0, true)
+        }
+        console.log(`[CharacteristicManager] Sensor ${sensorNumber} empty ADC decoded: ${emptyAdc}`)
+      } else {
+        console.warn(`[CharacteristicManager] Sensor ${sensorNumber} empty ADC characteristic returned null value`)
+      }
+    } catch (error) {
+      console.warn(`[CharacteristicManager] Failed to read empty calibration for sensor ${sensorNumber}:`, error)
+    }
+
+    // Read calibration ratio and offset
+    let ratio = 0
+    let offset = 0
+    try {
+      const ratioUuid = BleConstants.getCalRatioUuid(sensorNumber)
+      console.log(`[CharacteristicManager] Reading calibration ratio for sensor ${sensorNumber} from UUID: ${ratioUuid}`)
+      const ratioChar = await device.readCharacteristicForService(
+        BleConstants.IWEIGH_SERVICE_UUID,
+        ratioUuid
+      )
+      console.log(`[CharacteristicManager] Sensor ${sensorNumber} calibration ratio characteristic read result:`, {
+        hasValue: !!ratioChar.value,
+        rawValue: ratioChar.value,
+        base64Length: ratioChar.value?.length || 0
+      })
+      if (ratioChar.value) {
+        const bytes = this.decodeBase64ToBytes(ratioChar.value)
+        console.log(`[CharacteristicManager] Sensor ${sensorNumber} calibration ratio raw bytes:`, bytes)
+        if (bytes.length >= 4) {
+          ratio = new DataView(new Uint8Array(bytes).buffer).getFloat32(0, true)
+        }
+        console.log(`[CharacteristicManager] Sensor ${sensorNumber} calibration ratio decoded: ${ratio}`)
+      } else {
+        console.warn(`[CharacteristicManager] Sensor ${sensorNumber} calibration ratio characteristic returned null value`)
+      }
+
+      const offsetUuid = BleConstants.getCalOffsetUuid(sensorNumber)
+      console.log(`[CharacteristicManager] Reading calibration offset for sensor ${sensorNumber} from UUID: ${offsetUuid}`)
+      const offsetChar = await device.readCharacteristicForService(
+        BleConstants.IWEIGH_SERVICE_UUID,
+        offsetUuid
+      )
+      console.log(`[CharacteristicManager] Sensor ${sensorNumber} calibration offset characteristic read result:`, {
+        hasValue: !!offsetChar.value,
+        rawValue: offsetChar.value,
+        base64Length: offsetChar.value?.length || 0
+      })
+      if (offsetChar.value) {
+        const bytes = this.decodeBase64ToBytes(offsetChar.value)
+        console.log(`[CharacteristicManager] Sensor ${sensorNumber} calibration offset raw bytes:`, bytes)
+        if (bytes.length >= 4) {
+          offset = new DataView(new Uint8Array(bytes).buffer).getFloat32(0, true)
+        }
+        console.log(`[CharacteristicManager] Sensor ${sensorNumber} calibration offset decoded: ${offset}`)
+      } else {
+        console.warn(`[CharacteristicManager] Sensor ${sensorNumber} calibration offset characteristic returned null value`)
+      }
+    } catch (error) {
+      console.warn(`[CharacteristicManager] Failed to read calibration data for sensor ${sensorNumber}:`, error)
+    }
+
+    return {
+      sensorNumber,
+      currentAdc,
+      heavyCalWeight,
+      emptyCalWeight,
+      heavyAdc,
+      emptyAdc,
+      ratio,
+      offset,
+    }
+  }
 }

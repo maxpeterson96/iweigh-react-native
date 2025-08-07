@@ -9,6 +9,7 @@ import SensorSetupScreen from "./src/screens/SensorSetupScreen"
 import CalibrationScreen from "./src/screens/CalibrationScreen"
 import SettingsScreen from "./src/screens/SettingsScreen"
 import SystemInfoScreen from "./src/screens/SystemInfoScreen"
+import DiagnosticsScreen from "./src/screens/DiagnosticsScreen"
 import type { IWeighDevice } from "./src/types/Device"
 import LinkedVehiclesScreen from "./src/screens/LinkedVehiclesScreen"
 import SignInScreen from "./src/screens/SignInScreen"
@@ -32,6 +33,7 @@ export type RootStackParamList = {
   Calibration: { device: IWeighDevice }
   Settings: { device: IWeighDevice }
   SystemInfo: { device: IWeighDevice }
+  Diagnostics: { device: IWeighDevice }
   LinkedVehicles: { device: IWeighDevice }
   AppSettings: undefined
 }
@@ -221,6 +223,18 @@ const App = () => {
               component={SystemInfoScreen}
               options={{
                 title: "System Information",
+                headerTitleStyle: {
+                  fontWeight: "600",
+                  fontSize: 18,
+                  color: "#FFFFFF",
+                },
+              }}
+            />
+            <Stack.Screen
+              name="Diagnostics"
+              component={DiagnosticsScreen}
+              options={{
+                title: "Diagnostics",
                 headerTitleStyle: {
                   fontWeight: "600",
                   fontSize: 18,

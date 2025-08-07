@@ -228,6 +228,31 @@ export const styles = StyleSheet.create({
     shadowRadius: 3,
     elevation: 1,
   },
+  primaryButton: {
+    backgroundColor: "#F0F4FF",
+    borderWidth: 2,
+    borderColor: "#1D4185",
+    borderRadius: 8,
+    padding: 16,
+    marginBottom: 16,
+  },
+  primaryButtonContent: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  primaryButtonTextContainer: {
+    flex: 1,
+  },
+  primaryButtonTitle: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#1D4185",
+    marginBottom: 2,
+  },
+  primaryButtonSubtitle: {
+    fontSize: 14,
+    color: "#3B4A6B",
+  },
   dangerButton: {
     backgroundColor: "#FEF2F2",
     borderWidth: 2,
