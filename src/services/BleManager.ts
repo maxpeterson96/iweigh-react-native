@@ -236,6 +236,27 @@ class BleManagerService {
     return this.characteristicManager.readWeightDataOnly(deviceId)
   }
 
+  async readDiagnosticsPollingData(
+    deviceId: string,
+    deviceRssi: number,
+    configuredAxleGroups: { groupNumber: number; enabledSensors: number[] }[]
+  ): Promise<{
+    signalStrength: number;
+    axleGroups: {
+      groupNumber: number;
+      weight: number;
+      ratio: number;
+      offset: number;
+      sensors: {
+        sensorNumber: number;
+        currentAdc: number;
+        ratio: number;
+      }[];
+    }[];
+  }> {
+    return this.characteristicManager.readDiagnosticsPollingData(deviceId, deviceRssi, configuredAxleGroups)
+  }
+
   async readDeviceDiagnostics(
     deviceId: string,
     deviceSerialNumber: string,

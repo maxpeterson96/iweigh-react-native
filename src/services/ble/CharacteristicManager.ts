@@ -53,6 +53,38 @@ export class CharacteristicManager {
     return 0
   }
 
+  private decodeCalibrationRatio(base64: string): number {
+    try {
+      // Ratio is stored as a string in format "XXX.XXX" (e.g., "001.500" for 1.500)
+      const ratioString = this.decodeBase64ToString(base64).trim()
+      console.log(`[CharacteristicManager] Raw ratio string: "${ratioString}"`)
+      
+      if (!ratioString || ratioString.length === 0) {
+        return 0
+      }
+      
+      // Parse the string as a float
+      const ratioValue = parseFloat(ratioString)
+      return isNaN(ratioValue) ? 0 : ratioValue
+    } catch (error) {
+      console.error("Decode calibration ratio error:", error)
+      return 0
+    }
+  }
+
+  private decode4ByteOffset(base64: string): number {
+    try {
+      const bytes = this.decodeBase64ToBytes(base64)
+      if (bytes.length >= 4) {
+        return new DataView(new Uint8Array(bytes).buffer).getFloat32(0, false)
+      }
+      return 0
+    } catch (error) {
+      console.error("Decode 4-byte offset error:", error)
+      return 0
+    }
+  }
+
   private serialNumberToBcd(serialNumber: string): number[] {
     // Convert serial number string to BCD format (4 bytes, big-endian)
     // Remove any non-numeric characters
@@ -1748,6 +1780,173 @@ export class CharacteristicManager {
   }
 
   /**
+   * Read lightweight diagnostics data for polling (only weights, ADC values, ratio, offset, signal strength)
+   * This is optimized for 1-second polling on the diagnostics screen
+   */
+  async readDiagnosticsPollingData(
+    deviceId: string,
+    deviceRssi: number,
+    configuredAxleGroups: { groupNumber: number; enabledSensors: number[] }[]
+  ): Promise<{
+    signalStrength: number;
+    axleGroups: {
+      groupNumber: number;
+      weight: number;
+      ratio: number;
+      offset: number;
+      sensors: {
+        sensorNumber: number;
+        currentAdc: number;
+        ratio: number;
+      }[];
+    }[];
+  }> {
+    const connectedDevices = await this.connectionManager
+      .getBleManager()
+      .connectedDevices([BleConstants.IWEIGH_SERVICE_UUID])
+    const device = connectedDevices.find((d) => d.id === deviceId)
+    if (!device) {
+      throw new Error("Device not found or not connected")
+    }
+
+    const pollingData = {
+      signalStrength: deviceRssi,
+      axleGroups: [] as {
+        groupNumber: number;
+        weight: number;
+        ratio: number;
+        offset: number;
+        sensors: {
+          sensorNumber: number;
+          currentAdc: number;
+          ratio: number;
+        }[];
+      }[],
+    }
+
+    // Only read data for configured axle groups (passed from initial diagnostics read)
+    for (const axleGroupConfig of configuredAxleGroups) {
+      const { groupNumber, enabledSensors } = axleGroupConfig
+
+      try {
+        // Read axle group weight
+        let weight = 0
+        try {
+          const weightUuid = BleConstants.getAxleGroupWeightUuid(groupNumber)
+          const weightChar = await device.readCharacteristicForService(
+            BleConstants.IWEIGH_SERVICE_UUID,
+            weightUuid
+          )
+          if (weightChar.value) {
+            weight = this.decode3ByteWeight(weightChar.value)
+          }
+        } catch (error) {
+          console.warn(`Failed to read weight for group ${groupNumber} during polling:`, error)
+        }
+
+        // Read calibration ratio and offset
+        let ratio = 0
+        let offset = 0
+        try {
+          const ratioUuid = BleConstants.getCalRatioUuid(groupNumber)
+          const ratioChar = await device.readCharacteristicForService(
+            BleConstants.IWEIGH_SERVICE_UUID,
+            ratioUuid
+          )
+          if (ratioChar.value) {
+            ratio = this.decodeCalibrationRatio(ratioChar.value)
+          }
+
+          const offsetUuid = BleConstants.getCalOffsetUuid(groupNumber)
+          const offsetChar = await device.readCharacteristicForService(
+            BleConstants.IWEIGH_SERVICE_UUID,
+            offsetUuid
+          )
+          if (offsetChar.value) {
+            offset = this.decode4ByteOffset(offsetChar.value)
+          }
+        } catch (error) {
+          console.warn(`Failed to read calibration data for group ${groupNumber} during polling:`, error)
+        }
+
+        // Read current ADC and ratio for each enabled sensor
+        const sensors: { sensorNumber: number; currentAdc: number; ratio: number }[] = []
+        for (const sensorNumber of enabledSensors) {
+          try {
+            let currentAdc = 0
+            let sensorRatio = 0
+
+            // Read current ADC value
+            try {
+              const currentAdcUuid = BleConstants.getCurrentAdcUuid(sensorNumber)
+              const currentAdcChar = await device.readCharacteristicForService(
+                BleConstants.IWEIGH_SERVICE_UUID,
+                currentAdcUuid
+              )
+              if (currentAdcChar.value) {
+                currentAdc = this.decode3ByteWeight(currentAdcChar.value)
+              }
+            } catch (error) {
+              console.warn(`Failed to read current ADC for sensor ${sensorNumber} during polling:`, error)
+            }
+
+            // Calculate sensor ratio from heavy and empty ADC
+            try {
+              let heavyAdc = 0
+              let emptyAdc = 0
+
+              const heavyAdcUuid = BleConstants.getHeavyCalAdcUuid(sensorNumber)
+              const heavyAdcChar = await device.readCharacteristicForService(
+                BleConstants.IWEIGH_SERVICE_UUID,
+                heavyAdcUuid
+              )
+              if (heavyAdcChar.value) {
+                heavyAdc = this.decode3ByteWeight(heavyAdcChar.value)
+              }
+
+              const emptyAdcUuid = BleConstants.getEmptyCalAdcUuid(sensorNumber)
+              const emptyAdcChar = await device.readCharacteristicForService(
+                BleConstants.IWEIGH_SERVICE_UUID,
+                emptyAdcUuid
+              )
+              if (emptyAdcChar.value) {
+                emptyAdc = this.decode3ByteWeight(emptyAdcChar.value)
+              }
+
+              // Calculate ratio
+              if (heavyAdc !== emptyAdc) {
+                sensorRatio = (currentAdc - emptyAdc) / (heavyAdc - emptyAdc)
+              }
+            } catch (error) {
+              console.warn(`Failed to calculate ratio for sensor ${sensorNumber} during polling:`, error)
+            }
+
+            sensors.push({
+              sensorNumber,
+              currentAdc,
+              ratio: sensorRatio,
+            })
+          } catch (error) {
+            console.warn(`Failed to read sensor ${sensorNumber} data during polling:`, error)
+          }
+        }
+
+        pollingData.axleGroups.push({
+          groupNumber,
+          weight,
+          ratio,
+          offset,
+          sensors,
+        })
+      } catch (error) {
+        console.warn(`Failed to read axle group ${groupNumber} data during polling:`, error)
+      }
+    }
+
+    return pollingData
+  }
+
+  /**
    * Read comprehensive diagnostics data for the device
    * This includes device info, axle groups, and sensor diagnostics
    */
@@ -1877,9 +2076,7 @@ export class CharacteristicManager {
               if (weightChar.value) {
                 const bytes = this.decodeBase64ToBytes(weightChar.value)
                 console.log(`[CharacteristicManager] Axle group ${groupNumber} weight raw bytes:`, bytes)
-                if (bytes.length >= 4) {
-                  weight = new DataView(new Uint8Array(bytes).buffer).getFloat32(0, true)
-                }
+                weight = this.decode3ByteWeight(weightChar.value)
                 console.log(`[CharacteristicManager] Axle group ${groupNumber} weight decoded: ${weight}`)
               } else {
                 console.warn(`[CharacteristicManager] Axle group ${groupNumber} weight characteristic returned null value`)
@@ -1906,9 +2103,7 @@ export class CharacteristicManager {
               if (ratioChar.value) {
                 const bytes = this.decodeBase64ToBytes(ratioChar.value)
                 console.log(`[CharacteristicManager] Axle group ${groupNumber} ratio raw bytes:`, bytes)
-                if (bytes.length >= 4) {
-                  ratio = new DataView(new Uint8Array(bytes).buffer).getFloat32(0, true)
-                }
+                ratio = this.decodeCalibrationRatio(ratioChar.value)
                 console.log(`[CharacteristicManager] Axle group ${groupNumber} ratio decoded: ${ratio}`)
               } else {
                 console.warn(`[CharacteristicManager] Axle group ${groupNumber} ratio characteristic returned null value`)
@@ -1928,9 +2123,7 @@ export class CharacteristicManager {
               if (offsetChar.value) {
                 const bytes = this.decodeBase64ToBytes(offsetChar.value)
                 console.log(`[CharacteristicManager] Axle group ${groupNumber} offset raw bytes:`, bytes)
-                if (bytes.length >= 4) {
-                  offset = new DataView(new Uint8Array(bytes).buffer).getFloat32(0, true)
-                }
+                offset = this.decode4ByteOffset(offsetChar.value)
                 console.log(`[CharacteristicManager] Axle group ${groupNumber} offset decoded: ${offset}`)
               } else {
                 console.warn(`[CharacteristicManager] Axle group ${groupNumber} offset characteristic returned null value`)
@@ -2027,9 +2220,7 @@ export class CharacteristicManager {
       if (currentAdcChar.value) {
         const bytes = this.decodeBase64ToBytes(currentAdcChar.value)
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} current ADC raw bytes:`, bytes)
-        if (bytes.length >= 4) {
-          currentAdc = new DataView(new Uint8Array(bytes).buffer).getUint32(0, true)
-        }
+        currentAdc = this.decode3ByteWeight(currentAdcChar.value)
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} current ADC decoded: ${currentAdc}`)
       } else {
         console.warn(`[CharacteristicManager] Sensor ${sensorNumber} current ADC characteristic returned null value`)
@@ -2056,9 +2247,7 @@ export class CharacteristicManager {
       if (heavyCalChar.value) {
         const bytes = this.decodeBase64ToBytes(heavyCalChar.value)
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} heavy cal weight raw bytes:`, bytes)
-        if (bytes.length >= 4) {
-          heavyCalWeight = new DataView(new Uint8Array(bytes).buffer).getFloat32(0, true)
-        }
+        heavyCalWeight = this.decode3ByteWeight(heavyCalChar.value)
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} heavy cal weight decoded: ${heavyCalWeight}`)
       } else {
         console.warn(`[CharacteristicManager] Sensor ${sensorNumber} heavy cal weight characteristic returned null value`)
@@ -2078,9 +2267,7 @@ export class CharacteristicManager {
       if (heavyAdcChar.value) {
         const bytes = this.decodeBase64ToBytes(heavyAdcChar.value)
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} heavy ADC raw bytes:`, bytes)
-        if (bytes.length >= 4) {
-          heavyAdc = new DataView(new Uint8Array(bytes).buffer).getUint32(0, true)
-        }
+        heavyAdc = this.decode3ByteWeight(heavyAdcChar.value)
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} heavy ADC decoded: ${heavyAdc}`)
       } else {
         console.warn(`[CharacteristicManager] Sensor ${sensorNumber} heavy ADC characteristic returned null value`)
@@ -2107,9 +2294,7 @@ export class CharacteristicManager {
       if (emptyCalChar.value) {
         const bytes = this.decodeBase64ToBytes(emptyCalChar.value)
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} empty cal weight raw bytes:`, bytes)
-        if (bytes.length >= 4) {
-          emptyCalWeight = new DataView(new Uint8Array(bytes).buffer).getFloat32(0, true)
-        }
+        emptyCalWeight = this.decode3ByteWeight(emptyCalChar.value)
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} empty cal weight decoded: ${emptyCalWeight}`)
       } else {
         console.warn(`[CharacteristicManager] Sensor ${sensorNumber} empty cal weight characteristic returned null value`)
@@ -2129,9 +2314,7 @@ export class CharacteristicManager {
       if (emptyAdcChar.value) {
         const bytes = this.decodeBase64ToBytes(emptyAdcChar.value)
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} empty ADC raw bytes:`, bytes)
-        if (bytes.length >= 4) {
-          emptyAdc = new DataView(new Uint8Array(bytes).buffer).getUint32(0, true)
-        }
+        emptyAdc = this.decode3ByteWeight(emptyAdcChar.value)
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} empty ADC decoded: ${emptyAdc}`)
       } else {
         console.warn(`[CharacteristicManager] Sensor ${sensorNumber} empty ADC characteristic returned null value`)
@@ -2158,9 +2341,7 @@ export class CharacteristicManager {
       if (ratioChar.value) {
         const bytes = this.decodeBase64ToBytes(ratioChar.value)
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} calibration ratio raw bytes:`, bytes)
-        if (bytes.length >= 4) {
-          ratio = new DataView(new Uint8Array(bytes).buffer).getFloat32(0, true)
-        }
+        ratio = this.decodeCalibrationRatio(ratioChar.value)
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} calibration ratio decoded: ${ratio}`)
       } else {
         console.warn(`[CharacteristicManager] Sensor ${sensorNumber} calibration ratio characteristic returned null value`)
@@ -2180,9 +2361,7 @@ export class CharacteristicManager {
       if (offsetChar.value) {
         const bytes = this.decodeBase64ToBytes(offsetChar.value)
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} calibration offset raw bytes:`, bytes)
-        if (bytes.length >= 4) {
-          offset = new DataView(new Uint8Array(bytes).buffer).getFloat32(0, true)
-        }
+        offset = this.decode4ByteOffset(offsetChar.value)
         console.log(`[CharacteristicManager] Sensor ${sensorNumber} calibration offset decoded: ${offset}`)
       } else {
         console.warn(`[CharacteristicManager] Sensor ${sensorNumber} calibration offset characteristic returned null value`)
