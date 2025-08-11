@@ -1814,7 +1814,7 @@ export class CharacteristicManager {
     }
 
     const pollingData = {
-      signalStrength: deviceRssi,
+      signalStrength: device.rssi || deviceRssi, // Use current device RSSI, fallback to passed value
       axleGroups: [] as {
         groupNumber: number;
         weight: number;
