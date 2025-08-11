@@ -31,6 +31,7 @@ const DiagnosticsScreen = () => {
   const isMountedRef = useRef(true)
   const pollingIntervalRef = useRef<NodeJS.Timeout | null>(null)
   const configuredAxleGroupsRef = useRef<{ groupNumber: number; enabledSensors: number[] }[]>([])
+  const diagnosticsRef = useRef<DeviceDiagnostics | null>(null)
   const { formatWeight } = useWeightFormatter()
 
   // Use shared device connection (not as owner - DeviceDetailsScreen owns it)
@@ -58,6 +59,16 @@ const DiagnosticsScreen = () => {
   const [isLoading, setIsLoading] = useState(true)
   const [isPolling, setIsPolling] = useState(false)
   const [configuredAxleGroups, setConfiguredAxleGroups] = useState<{ groupNumber: number; enabledSensors: number[] }[]>([])
+
+  // Keep latest diagnostics state in a ref for polling access
+  useEffect(() => {
+    diagnosticsRef.current = diagnostics
+    
+    // Start polling when diagnostics data becomes available for the first time
+    if (diagnostics && configuredAxleGroupsRef.current.length > 0 && !pollingIntervalRef.current) {
+      startPolling()
+    }
+  }, [diagnostics])
 
   // Focus/unfocus handling with polling management
   useFocusEffect(
@@ -88,23 +99,21 @@ const DiagnosticsScreen = () => {
 
   const startPolling = (configuredGroupsOverride?: { groupNumber: number; enabledSensors: number[] }[]) => {
     const groupsToUse = configuredGroupsOverride || configuredAxleGroups
-    console.log("[DiagnosticsScreen] startPolling called - configuredAxleGroups.length:", configuredAxleGroups.length)
-    console.log("[DiagnosticsScreen] startPolling called - groupsToUse.length:", groupsToUse.length)
-    console.log("[DiagnosticsScreen] startPolling called - pollingIntervalRef.current:", !!pollingIntervalRef.current)
-    console.log("[DiagnosticsScreen] startPolling called - groupsToUse:", groupsToUse)
     
     if (pollingIntervalRef.current || groupsToUse.length === 0) {
-      console.log("[DiagnosticsScreen] startPolling exiting early - already polling or no configured axle groups")
       return // Already polling or no configured axle groups
     }
 
-    console.log("[DiagnosticsScreen] Starting 1-second lightweight polling for diagnostics data")
+    if (!diagnosticsRef.current) {
+      return // Don't start polling until diagnostics data is loaded
+    }
+
+    console.log("[DiagnosticsScreen] Starting lightweight polling for diagnostics data")
     setIsPolling(true)
     
     pollingIntervalRef.current = setInterval(() => {
       // Use ref to get latest connection state, avoiding stale closure
       if (isMountedRef.current && isConnectedRef.current) {
-        console.log("[DiagnosticsScreen] Polling lightweight diagnostics data...")
         pollLightweightDiagnostics()
       }
     }, 1000) as unknown as NodeJS.Timeout
@@ -112,32 +121,29 @@ const DiagnosticsScreen = () => {
 
   const pollLightweightDiagnostics = async () => {
     try {
-      const pollingData = await BleManager.readDiagnosticsPollingData(
+      const pollingData = await BleManager.readMinimalDiagnosticsPollingData(
         activeDevice.id,
         activeDevice.rssi || -100,
         configuredAxleGroupsRef.current
       )
 
       // Update only the polled values in the existing diagnostics data
-      if (diagnostics) {
+      if (diagnosticsRef.current) {
         const updatedDiagnostics = {
-          ...diagnostics,
+          ...diagnosticsRef.current,
           signalStrength: pollingData.signalStrength,
-          axleGroups: diagnostics.axleGroups.map(existingGroup => {
+          axleGroups: diagnosticsRef.current.axleGroups.map(existingGroup => {
             const polledGroup = pollingData.axleGroups.find(g => g.groupNumber === existingGroup.groupNumber)
             if (polledGroup) {
               return {
                 ...existingGroup,
                 weight: polledGroup.weight,
-                ratio: polledGroup.ratio,
-                offset: polledGroup.offset,
                 sensors: existingGroup.sensors.map(existingSensor => {
                   const polledSensor = polledGroup.sensors.find(s => s.sensorNumber === existingSensor.sensorNumber)
                   if (polledSensor) {
                     return {
                       ...existingSensor,
                       currentAdc: polledSensor.currentAdc,
-                      ratio: polledSensor.ratio,
                     }
                   }
                   return existingSensor
@@ -147,7 +153,10 @@ const DiagnosticsScreen = () => {
             return existingGroup
           })
         }
+        
         setDiagnostics(updatedDiagnostics)
+      } else {
+        stopPolling() // Stop polling if no diagnostics data is available
       }
     } catch (error) {
       console.warn("[DiagnosticsScreen] Failed to poll lightweight diagnostics:", error)
@@ -157,7 +166,6 @@ const DiagnosticsScreen = () => {
 
   const stopPolling = () => {
     if (pollingIntervalRef.current) {
-      console.log("[DiagnosticsScreen] Stopping diagnostics polling")
       clearInterval(pollingIntervalRef.current)
       pollingIntervalRef.current = null
       setIsPolling(false)
@@ -262,24 +270,15 @@ const DiagnosticsScreen = () => {
           groupNumber: group.groupNumber,
           enabledSensors: group.enabledSensors
         }))
-        console.log(`[DiagnosticsScreen] Raw diagnosticsData.axleGroups:`, diagnosticsData.axleGroups)
-        console.log(`[DiagnosticsScreen] Mapped configuredGroups:`, configuredGroups)
         setConfiguredAxleGroups(configuredGroups)
         configuredAxleGroupsRef.current = configuredGroups // Update ref for immediate access in polling
-        console.log(`[DiagnosticsScreen] Stored configuration for ${configuredGroups.length} axle groups for polling`)
         
-        // Start polling after configuredAxleGroups is set (but state update is async, so pass configuredGroups directly)
-        if (configuredGroups.length > 0 && !pollingIntervalRef.current) {
-          console.log(`[DiagnosticsScreen] Starting polling with ${configuredGroups.length} configured axle groups`)
-          startPolling(configuredGroups)
-        }
+        // Note: Polling will be started by the useEffect when diagnostics state is updated
       }
       
       if (!isPollingUpdate) {
         setConnectionProgress("Diagnostics data loaded successfully")
       }
-
-      console.log(`[DiagnosticsScreen] Successfully loaded diagnostics for ${diagnosticsData.axleGroups.length} axle groups`)
     } catch (error) {
       console.error("[DiagnosticsScreen] Failed to load diagnostics information:", error)
       if (!isPollingUpdate && isMountedRef.current) {
@@ -332,7 +331,7 @@ const DiagnosticsScreen = () => {
           connectionState={connectionState}
           deviceName={activeDevice.name}
           deviceSerial={activeDevice.serialNumber}
-          connectionProgress={isPolling ? "Polling weights, ADC values, ratio & offset..." : connectionProgress}
+          connectionProgress={isPolling ? "Polling weights & ADC values..." : connectionProgress}
           styles={styles}
         />
 
@@ -448,10 +447,6 @@ const DiagnosticsScreen = () => {
                           <View style={styles.sensorDataItem}>
                             <Text style={styles.sensorDataLabel}>Empty ADC</Text>
                             <Text style={styles.sensorDataValue}>{sensor.emptyAdc}</Text>
-                          </View>
-                          <View style={styles.sensorDataItem}>
-                            <Text style={styles.sensorDataLabel}>Ratio</Text>
-                            <Text style={styles.sensorDataValue}>{sensor.ratio.toFixed(6)}</Text>
                           </View>
                         </View>
                       </View>

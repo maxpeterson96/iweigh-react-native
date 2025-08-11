@@ -82,7 +82,8 @@ export class CharacteristicManager {
     try {
       const bytes = this.decodeBase64ToBytes(base64)
       if (bytes.length >= 4) {
-        return new DataView(new Uint8Array(bytes).buffer).getFloat32(0, false)
+        // Interpret as signed 32-bit integer (little-endian)
+        return new DataView(new Uint8Array(bytes).buffer).getInt32(0, true)
       }
       return 0
     } catch (error) {
@@ -1786,10 +1787,10 @@ export class CharacteristicManager {
   }
 
   /**
-   * Read lightweight diagnostics data for polling (only weights, current ADC values, ratio, offset, signal strength)
-   * This is optimized for 1-second polling on the diagnostics screen
+   * Read minimal diagnostics data for lightweight polling (only signal strength, weights, and current ADC values)
+   * This is optimized for frequent polling with minimal BLE operations
    */
-  async readDiagnosticsPollingData(
+  async readMinimalDiagnosticsPollingData(
     deviceId: string,
     deviceRssi: number,
     configuredAxleGroups: { groupNumber: number; enabledSensors: number[] }[]
@@ -1798,12 +1799,9 @@ export class CharacteristicManager {
     axleGroups: {
       groupNumber: number;
       weight: number;
-      ratio: number;
-      offset: number;
       sensors: {
         sensorNumber: number;
         currentAdc: number;
-        ratio: number;
       }[];
     }[];
   }> {
@@ -1820,12 +1818,9 @@ export class CharacteristicManager {
       axleGroups: [] as {
         groupNumber: number;
         weight: number;
-        ratio: number;
-        offset: number;
         sensors: {
           sensorNumber: number;
           currentAdc: number;
-          ratio: number;
         }[];
       }[],
     }
@@ -1835,135 +1830,57 @@ export class CharacteristicManager {
       const { groupNumber, enabledSensors } = axleGroupConfig
 
       try {
-        // Read axle group weight
+        // Read axle group weight only
         let weight = 0
         try {
           const weightUuid = BleConstants.getAxleGroupWeightUuid(groupNumber)
-          console.log(`[DiagnosticsPolling] Reading axle group ${groupNumber} weight from UUID: ${weightUuid}`)
           const weightChar = await device.readCharacteristicForService(
             BleConstants.IWEIGH_SERVICE_UUID,
             weightUuid
           )
-          console.log(`[DiagnosticsPolling] Axle group ${groupNumber} weight characteristic read result:`, {
-            hasValue: !!weightChar.value,
-            rawValue: weightChar.value,
-            base64Length: weightChar.value?.length || 0
-          })
           if (weightChar.value) {
             weight = this.decode3ByteWeight(weightChar.value)
-            console.log(`[DiagnosticsPolling] Axle group ${groupNumber} weight decoded: ${weight}`)
           }
         } catch (error) {
-          console.warn(`Failed to read weight for group ${groupNumber} during polling:`, error)
+          console.warn(`Failed to read weight for group ${groupNumber} during minimal polling:`, error)
         }
 
-        // Read calibration ratio and offset
-        let ratio = 0
-        let offset = 0
-        try {
-          const ratioUuid = BleConstants.getCalRatioUuid(groupNumber)
-          console.log(`[DiagnosticsPolling] Reading axle group ${groupNumber} ratio from UUID: ${ratioUuid}`)
-          const ratioChar = await device.readCharacteristicForService(
-            BleConstants.IWEIGH_SERVICE_UUID,
-            ratioUuid
-          )
-          console.log(`[DiagnosticsPolling] Axle group ${groupNumber} ratio characteristic read result:`, {
-            hasValue: !!ratioChar.value,
-            rawValue: ratioChar.value,
-            base64Length: ratioChar.value?.length || 0
-          })
-          if (ratioChar.value) {
-            ratio = this.decodeCalibrationRatio(ratioChar.value)
-            console.log(`[DiagnosticsPolling] Axle group ${groupNumber} ratio decoded: ${ratio}`)
-          }
-
-          const offsetUuid = BleConstants.getCalOffsetUuid(groupNumber)
-          console.log(`[DiagnosticsPolling] Reading axle group ${groupNumber} offset from UUID: ${offsetUuid}`)
-          const offsetChar = await device.readCharacteristicForService(
-            BleConstants.IWEIGH_SERVICE_UUID,
-            offsetUuid
-          )
-          console.log(`[DiagnosticsPolling] Axle group ${groupNumber} offset characteristic read result:`, {
-            hasValue: !!offsetChar.value,
-            rawValue: offsetChar.value,
-            base64Length: offsetChar.value?.length || 0
-          })
-          if (offsetChar.value) {
-            offset = this.decode4ByteOffset(offsetChar.value)
-            console.log(`[DiagnosticsPolling] Axle group ${groupNumber} offset decoded: ${offset}`)
-          }
-        } catch (error) {
-          console.warn(`Failed to read calibration data for group ${groupNumber} during polling:`, error)
-        }
-
-        // Read current ADC and ratio for each enabled sensor
-        const sensors: { sensorNumber: number; currentAdc: number; ratio: number }[] = []
+        // Read current ADC for each enabled sensor only
+        const sensors: { sensorNumber: number; currentAdc: number }[] = []
         for (const sensorNumber of enabledSensors) {
           try {
             let currentAdc = 0
-            let sensorRatio = 0
 
-            // Read current ADC value
+            // Read current ADC value only
             try {
               const currentAdcUuid = BleConstants.getCurrentAdcUuid(sensorNumber)
-              console.log(`[DiagnosticsPolling] Reading current ADC for sensor ${sensorNumber} from UUID: ${currentAdcUuid}`)
               const currentAdcChar = await device.readCharacteristicForService(
                 BleConstants.IWEIGH_SERVICE_UUID,
                 currentAdcUuid
               )
-              console.log(`[DiagnosticsPolling] Sensor ${sensorNumber} current ADC characteristic read result:`, {
-                hasValue: !!currentAdcChar.value,
-                rawValue: currentAdcChar.value,
-                base64Length: currentAdcChar.value?.length || 0
-              })
               if (currentAdcChar.value) {
                 currentAdc = this.decode3ByteWeight(currentAdcChar.value)
-                console.log(`[DiagnosticsPolling] Sensor ${sensorNumber} current ADC decoded: ${currentAdc}`)
               }
             } catch (error) {
-              console.warn(`Failed to read current ADC for sensor ${sensorNumber} during polling:`, error)
-            }
-
-            // Read sensor ratio from calibration characteristics
-            try {
-              const ratioUuid = BleConstants.getCalRatioUuid(sensorNumber)
-              console.log(`[DiagnosticsPolling] Reading ratio for sensor ${sensorNumber} from UUID: ${ratioUuid}`)
-              const ratioChar = await device.readCharacteristicForService(
-                BleConstants.IWEIGH_SERVICE_UUID,
-                ratioUuid
-              )
-              console.log(`[DiagnosticsPolling] Sensor ${sensorNumber} ratio characteristic read result:`, {
-                hasValue: !!ratioChar.value,
-                rawValue: ratioChar.value,
-                base64Length: ratioChar.value?.length || 0
-              })
-              if (ratioChar.value) {
-                sensorRatio = this.decodeCalibrationRatio(ratioChar.value)
-                console.log(`[DiagnosticsPolling] Sensor ${sensorNumber} ratio decoded: ${sensorRatio}`)
-              }
-            } catch (error) {
-              console.warn(`Failed to read ratio for sensor ${sensorNumber} during polling:`, error)
+              console.warn(`Failed to read current ADC for sensor ${sensorNumber} during minimal polling:`, error)
             }
 
             sensors.push({
               sensorNumber,
               currentAdc,
-              ratio: sensorRatio,
             })
           } catch (error) {
-            console.warn(`Failed to read sensor ${sensorNumber} data during polling:`, error)
+            console.warn(`Failed to read sensor ${sensorNumber} data during minimal polling:`, error)
           }
         }
 
         pollingData.axleGroups.push({
           groupNumber,
           weight,
-          ratio,
-          offset,
           sensors,
         })
       } catch (error) {
-        console.warn(`Failed to read axle group ${groupNumber} data during polling:`, error)
+        console.warn(`Failed to read axle group ${groupNumber} data during minimal polling:`, error)
       }
     }
 
@@ -2109,7 +2026,7 @@ export class CharacteristicManager {
               console.warn(`[CharacteristicManager] Failed to read weight for group ${groupNumber}:`, error)
             }
 
-            // Read calibration ratio and offset
+            // Read group-specific calibration ratio and offset
             let ratio = 0
             let offset = 0
             try {
@@ -2173,7 +2090,7 @@ export class CharacteristicManager {
             for (const sensorNumber of enabledSensors) {
               try {
                 console.log(`[CharacteristicManager] Reading diagnostics for sensor ${sensorNumber} in group ${groupNumber}`)
-                const sensorDiag = await this.readSensorDiagnostics(device, sensorNumber)
+                const sensorDiag = await this.readSensorDiagnostics(device, sensorNumber, groupNumber)
                 sensors.push(sensorDiag)
                 console.log(`[CharacteristicManager] Successfully read diagnostics for sensor ${sensorNumber}:`, {
                   currentAdc: sensorDiag.currentAdc,
@@ -2224,10 +2141,10 @@ export class CharacteristicManager {
   /**
    * Read diagnostics for a specific sensor
    */
-  private async readSensorDiagnostics(device: Device, sensorNumber: number): Promise<import("../../types/Device").SensorDiagnostics> {
-    console.log(`[CharacteristicManager] Starting to read diagnostics for sensor ${sensorNumber}`)
-    
-    // Read current ADC value
+  private async readSensorDiagnostics(device: Device, sensorNumber: number, groupNumber: number): Promise<import("../../types/Device").SensorDiagnostics> {
+    console.log(`[CharacteristicManager] Starting to read diagnostics for sensor ${sensorNumber} in group ${groupNumber}`)
+
+    // Read current ADC value(sensor-specific)
     let currentAdc = 0
     try {
       const currentAdcUuid = BleConstants.getCurrentAdcUuid(sensorNumber)
@@ -2253,11 +2170,11 @@ export class CharacteristicManager {
       console.warn(`[CharacteristicManager] Failed to read current ADC for sensor ${sensorNumber}:`, error)
     }
 
-    // Read heavy calibration weight and ADC
+    // Read heavy calibration weight(group-specific) and ADC(sensor-specific)
     let heavyCalWeight = 0
     let heavyAdc = 0
     try {
-      const heavyCalUuid = BleConstants.getAxleGroupHeavyCalUuid(sensorNumber)
+      const heavyCalUuid = BleConstants.getAxleGroupHeavyCalUuid(groupNumber)
       console.log(`[CharacteristicManager] Reading heavy calibration weight for sensor ${sensorNumber} from UUID: ${heavyCalUuid}`)
       const heavyCalChar = await device.readCharacteristicForService(
         BleConstants.IWEIGH_SERVICE_UUID,
@@ -2300,11 +2217,11 @@ export class CharacteristicManager {
       console.warn(`[CharacteristicManager] Failed to read heavy calibration for sensor ${sensorNumber}:`, error)
     }
 
-    // Read empty calibration weight and ADC
+    // Read empty calibration weight(group-specific) and ADC(sensor-specific)
     let emptyCalWeight = 0
     let emptyAdc = 0
     try {
-      const emptyCalUuid = BleConstants.getAxleGroupEmptyCalUuid(sensorNumber)
+      const emptyCalUuid = BleConstants.getAxleGroupEmptyCalUuid(groupNumber)
       console.log(`[CharacteristicManager] Reading empty calibration weight for sensor ${sensorNumber} from UUID: ${emptyCalUuid}`)
       const emptyCalChar = await device.readCharacteristicForService(
         BleConstants.IWEIGH_SERVICE_UUID,
@@ -2347,30 +2264,9 @@ export class CharacteristicManager {
       console.warn(`[CharacteristicManager] Failed to read empty calibration for sensor ${sensorNumber}:`, error)
     }
 
-    // Read calibration ratio and offset
-    let ratio = 0
+    // Read calibration offset (ratio is now group-specific, not sensor-specific)
     let offset = 0
     try {
-      const ratioUuid = BleConstants.getCalRatioUuid(sensorNumber)
-      console.log(`[CharacteristicManager] Reading calibration ratio for sensor ${sensorNumber} from UUID: ${ratioUuid}`)
-      const ratioChar = await device.readCharacteristicForService(
-        BleConstants.IWEIGH_SERVICE_UUID,
-        ratioUuid
-      )
-      console.log(`[CharacteristicManager] Sensor ${sensorNumber} calibration ratio characteristic read result:`, {
-        hasValue: !!ratioChar.value,
-        rawValue: ratioChar.value,
-        base64Length: ratioChar.value?.length || 0
-      })
-      if (ratioChar.value) {
-        const bytes = this.decodeBase64ToBytes(ratioChar.value)
-        console.log(`[CharacteristicManager] Sensor ${sensorNumber} calibration ratio raw bytes:`, bytes)
-        ratio = this.decodeCalibrationRatio(ratioChar.value)
-        console.log(`[CharacteristicManager] Sensor ${sensorNumber} calibration ratio decoded: ${ratio}`)
-      } else {
-        console.warn(`[CharacteristicManager] Sensor ${sensorNumber} calibration ratio characteristic returned null value`)
-      }
-
       const offsetUuid = BleConstants.getCalOffsetUuid(sensorNumber)
       console.log(`[CharacteristicManager] Reading calibration offset for sensor ${sensorNumber} from UUID: ${offsetUuid}`)
       const offsetChar = await device.readCharacteristicForService(
@@ -2401,7 +2297,7 @@ export class CharacteristicManager {
       emptyCalWeight,
       heavyAdc,
       emptyAdc,
-      ratio,
+      ratio: 0, // Ratio is now group-specific, not sensor-specific
       offset,
     }
   }
