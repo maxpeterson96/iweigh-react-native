@@ -469,8 +469,17 @@ const SensorSetupScreen = () => {
         throw new Error("Device connection not available. Please ensure device is connected from Device Details screen.")
       }
       
-      const details = await BleManager.readDeviceDetails(activeDevice.id)
+      // Use deviceDetails from shared connection instead of making another BLE call
+      // This reuses VIN and other basic device data already loaded by DeviceDetailsScreen
+      if (!deviceDetails) {
+        throw new Error("Device details not available. Please ensure device details are loaded from Device Details screen.")
+      }
+      
+      console.log("Using cached device details from shared connection (VIN, etc.)")
       const existingAxleGroups: AxleGroupConfig[] = []
+      
+      // Note: We still need to read axle group configuration data (sensor bitfields, etc.)
+      // as this is different from the weight data in deviceDetails.axleGroups
       for (let groupNumber = 1; groupNumber <= 7; groupNumber++) {
         try {
           const configUuid = BleConstants.getAxleGroupConfigUuid(groupNumber)
@@ -520,7 +529,7 @@ const SensorSetupScreen = () => {
       }
       setSetupData((prev) => ({
         ...prev,
-        vin: prev.vin || details.vin || activeDevice.vin || "",
+        vin: prev.vin || deviceDetails.vin || activeDevice.vin || "",
         axleGroups: existingAxleGroups,
       }))
       setHasLoadedDeviceData(true
