@@ -236,7 +236,7 @@ class BleManagerService {
     return this.characteristicManager.readWeightDataOnly(deviceId)
   }
 
-  async readDiagnosticsPollingData(
+  async readMinimalDiagnosticsPollingData(
     deviceId: string,
     deviceRssi: number,
     configuredAxleGroups: { groupNumber: number; enabledSensors: number[] }[]
@@ -245,16 +245,13 @@ class BleManagerService {
     axleGroups: {
       groupNumber: number;
       weight: number;
-      ratio: number;
-      offset: number;
       sensors: {
         sensorNumber: number;
         currentAdc: number;
-        ratio: number;
       }[];
     }[];
   }> {
-    return this.characteristicManager.readDiagnosticsPollingData(deviceId, deviceRssi, configuredAxleGroups)
+    return this.characteristicManager.readMinimalDiagnosticsPollingData(deviceId, deviceRssi, configuredAxleGroups)
   }
 
   async readDeviceDiagnostics(
