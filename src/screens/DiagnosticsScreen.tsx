@@ -30,6 +30,7 @@ const DiagnosticsScreen = () => {
   const { device: initialDevice } = route.params
   const isMountedRef = useRef(true)
   const pollingIntervalRef = useRef<NodeJS.Timeout | null>(null)
+  const configuredAxleGroupsRef = useRef<{ groupNumber: number; enabledSensors: number[] }[]>([])
   const { formatWeight } = useWeightFormatter()
 
   // Use shared device connection (not as owner - DeviceDetailsScreen owns it)
@@ -41,6 +42,12 @@ const DiagnosticsScreen = () => {
     autoConnect: false,
     autoDisconnect: false,
   })
+
+  // Keep latest connection state in a ref to avoid stale closure in setInterval
+  const isConnectedRef = useRef<boolean>(isConnected)
+  useEffect(() => {
+    isConnectedRef.current = isConnected
+  }, [isConnected])
 
   // Use the connected device or fallback to initial device
   const activeDevice = device || initialDevice
@@ -79,8 +86,15 @@ const DiagnosticsScreen = () => {
     }
   }, [activeDevice?.id])
 
-  const startPolling = () => {
-    if (pollingIntervalRef.current || configuredAxleGroups.length === 0) {
+  const startPolling = (configuredGroupsOverride?: { groupNumber: number; enabledSensors: number[] }[]) => {
+    const groupsToUse = configuredGroupsOverride || configuredAxleGroups
+    console.log("[DiagnosticsScreen] startPolling called - configuredAxleGroups.length:", configuredAxleGroups.length)
+    console.log("[DiagnosticsScreen] startPolling called - groupsToUse.length:", groupsToUse.length)
+    console.log("[DiagnosticsScreen] startPolling called - pollingIntervalRef.current:", !!pollingIntervalRef.current)
+    console.log("[DiagnosticsScreen] startPolling called - groupsToUse:", groupsToUse)
+    
+    if (pollingIntervalRef.current || groupsToUse.length === 0) {
+      console.log("[DiagnosticsScreen] startPolling exiting early - already polling or no configured axle groups")
       return // Already polling or no configured axle groups
     }
 
@@ -88,11 +102,12 @@ const DiagnosticsScreen = () => {
     setIsPolling(true)
     
     pollingIntervalRef.current = setInterval(() => {
-      if (isMountedRef.current && connectionState === "connected") {
+      // Use ref to get latest connection state, avoiding stale closure
+      if (isMountedRef.current && isConnectedRef.current) {
         console.log("[DiagnosticsScreen] Polling lightweight diagnostics data...")
         pollLightweightDiagnostics()
       }
-    }, 1000)
+    }, 1000) as unknown as NodeJS.Timeout
   }
 
   const pollLightweightDiagnostics = async () => {
@@ -100,7 +115,7 @@ const DiagnosticsScreen = () => {
       const pollingData = await BleManager.readDiagnosticsPollingData(
         activeDevice.id,
         activeDevice.rssi || -100,
-        configuredAxleGroups
+        configuredAxleGroupsRef.current
       )
 
       // Update only the polled values in the existing diagnostics data
@@ -184,10 +199,7 @@ const DiagnosticsScreen = () => {
 
       await loadDiagnosticsInformation(isPollingUpdate)
       
-      // Start polling after first successful load
-      if (!isPollingUpdate && !pollingIntervalRef.current) {
-        startPolling()
-      }
+      // Note: startPolling() is now called from within loadDiagnosticsInformation() after configuredAxleGroups is set
     } catch (error) {
       console.error("[DiagnosticsScreen] Connection error:", error)
       setConnectionState("failed")
@@ -250,8 +262,17 @@ const DiagnosticsScreen = () => {
           groupNumber: group.groupNumber,
           enabledSensors: group.enabledSensors
         }))
+        console.log(`[DiagnosticsScreen] Raw diagnosticsData.axleGroups:`, diagnosticsData.axleGroups)
+        console.log(`[DiagnosticsScreen] Mapped configuredGroups:`, configuredGroups)
         setConfiguredAxleGroups(configuredGroups)
+        configuredAxleGroupsRef.current = configuredGroups // Update ref for immediate access in polling
         console.log(`[DiagnosticsScreen] Stored configuration for ${configuredGroups.length} axle groups for polling`)
+        
+        // Start polling after configuredAxleGroups is set (but state update is async, so pass configuredGroups directly)
+        if (configuredGroups.length > 0 && !pollingIntervalRef.current) {
+          console.log(`[DiagnosticsScreen] Starting polling with ${configuredGroups.length} configured axle groups`)
+          startPolling(configuredGroups)
+        }
       }
       
       if (!isPollingUpdate) {
