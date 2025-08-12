@@ -405,13 +405,6 @@ const DiagnosticsScreen = () => {
                     labelStyle={styles.infoLabel} 
                     valueStyle={styles.infoValue} 
                   />
-                  <InfoRow 
-                    label="Enabled Sensors" 
-                    value={axleGroup.enabledSensors.map(s => getSensorTypeName(s)).join(", ")} 
-                    rowStyle={styles.infoRow} 
-                    labelStyle={styles.infoLabel} 
-                    valueStyle={styles.infoValue} 
-                  />
 
                   {axleGroup.sensors.map((sensor) => (
                     <View key={sensor.sensorNumber} style={styles.sensorCard}>
@@ -420,8 +413,8 @@ const DiagnosticsScreen = () => {
                       <View style={styles.sensorDataGrid}>
                         <View style={styles.sensorDataRow}>
                           <View style={styles.sensorDataItem}>
-                            <Text style={styles.sensorDataLabel}>Current ADC</Text>
-                            <Text style={styles.sensorDataValue}>{sensor.currentAdc}</Text>
+                            <Text style={styles.sensorDataLabel}>Heavy ADC</Text>
+                            <Text style={styles.sensorDataValue}>{sensor.heavyAdc}</Text>
                           </View>
                           <View style={styles.sensorDataItem}>
                             <Text style={styles.sensorDataLabel}>Heavy Cal</Text>
@@ -431,19 +424,19 @@ const DiagnosticsScreen = () => {
                         
                         <View style={styles.sensorDataRow}>
                           <View style={styles.sensorDataItem}>
-                            <Text style={styles.sensorDataLabel}>Empty Cal</Text>
-                            <Text style={styles.sensorDataValue}>{formatWeight(sensor.emptyCalWeight)}</Text>
+                            <Text style={styles.sensorDataLabel}>Empty ADC</Text>
+                            <Text style={styles.sensorDataValue}>{sensor.emptyAdc}</Text>
                           </View>
                           <View style={styles.sensorDataItem}>
-                            <Text style={styles.sensorDataLabel}>Heavy ADC</Text>
-                            <Text style={styles.sensorDataValue}>{sensor.heavyAdc}</Text>
+                            <Text style={styles.sensorDataLabel}>Empty Cal</Text>
+                            <Text style={styles.sensorDataValue}>{formatWeight(sensor.emptyCalWeight)}</Text>
                           </View>
                         </View>
                         
                         <View style={styles.sensorDataRow}>
                           <View style={styles.sensorDataItem}>
-                            <Text style={styles.sensorDataLabel}>Empty ADC</Text>
-                            <Text style={styles.sensorDataValue}>{sensor.emptyAdc}</Text>
+                            <Text style={styles.sensorDataLabel}>Current ADC</Text>
+                            <Text style={styles.sensorDataValue}>{sensor.currentAdc}</Text>
                           </View>
                         </View>
                       </View>

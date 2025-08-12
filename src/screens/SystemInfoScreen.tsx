@@ -492,7 +492,7 @@ const SystemInfoScreen = () => {
             <View style={styles.infoCard}>
               <Text style={styles.cardTitle}>Device Information</Text>
 
-              <InfoRow label="Device Name" value={activeDevice.name} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
+              <InfoRow label="Asset ID" value={systemInfo?.friendlyName || activeDevice.name} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               <InfoRow label="Serial Number" value={activeDevice.serialNumber} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               <InfoRow label="Scale Type" value={systemInfo?.scaleType?.toUpperCase() || "UNKNOWN"} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               {systemInfo?.firmwareVersion && (
@@ -500,63 +500,6 @@ const SystemInfoScreen = () => {
               )}
               {systemInfo?.vin && (
                 <InfoRow label="VIN" value={systemInfo.vin} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
-              )}
-              {systemInfo?.friendlyName && (
-                <InfoRow label="Asset ID" value={systemInfo.friendlyName} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
-              )}
-              <InfoRow
-                label="Configuration Status"
-                value={
-                  <View style={styles.statusBadgeContainer}>
-                    <View
-                      style={[
-                        styles.statusBadge,
-                        systemInfo?.isConfigured ? styles.configuredBadge : styles.unconfiguredBadge,
-                      ]}
-                    >
-                      <Text style={styles.statusBadgeText}>{systemInfo?.isConfigured ? "CONFIGURED" : "SETUP REQUIRED"}</Text>
-                    </View>
-                  </View>
-                }
-                rowStyle={styles.infoRow}
-                labelStyle={styles.infoLabel}
-                valueStyle={styles.infoValue}
-              />
-              <InfoRow
-                label="Weight Broadcast"
-                value={systemInfo?.weightBroadcast === false ? "Disabled" : "Enabled"}
-                rowStyle={styles.infoRow}
-                labelStyle={styles.infoLabel}
-                valueStyle={styles.infoValue}
-              />
-            </View>
-
-            <View style={styles.infoCard}>
-              <Text style={styles.cardTitle}>Sensor Configuration</Text>
-
-              {sensorInfo.length === 0 ? (
-                <View style={styles.emptyState}>
-                  <Text style={styles.emptyStateText}>No sensors configured</Text>
-                  <Text style={styles.emptyStateSubtext}>
-                    Use the sensor setup screen to configure axle groups and sensors
-                  </Text>
-                </View>
-              ) : (
-                <>
-                  <Text style={styles.sensorSummary}>
-                    {sensorInfo.length} axle group{sensorInfo.length === 1 ? "" : "s"} configured
-                  </Text>
-
-                  {sensorInfo.map((sensor) => (
-                    <SensorCard
-                      key={sensor.groupNumber}
-                      groupNumber={sensor.groupNumber}
-                      name={sensor.name}
-                      sensors={sensor.sensors}
-                      styles={styles}
-                    />
-                  ))}
-                </>
               )}
             </View>
 
@@ -581,12 +524,6 @@ const SystemInfoScreen = () => {
                 </View>
               </TouchableOpacity>
 
-              <View style={styles.warningBox}>
-                <Text style={styles.warningText}>
-                  Factory reset will permanently erase all device configuration, calibration data, and settings. This
-                  action cannot be undone.
-                </Text>
-              </View>
             </View>
           </>
         )}

@@ -589,7 +589,7 @@ const SensorSetupScreen = () => {
       case "type":
         return !!setupData.deviceType
       case "vin":
-        return setupData.vin.length > 0 && validateVIN(setupData.vin)
+        return setupData.vin.length > 0 && validateVIN(setupData.vin) && setupData.assetId.trim().length > 0
       case "fsk":
         return !isLoading // FSK step should wait for loading to complete
       case "axleGroups":
@@ -1014,15 +1014,7 @@ const SensorSetupScreen = () => {
               <Text style={styles.selectionButtonArrow}>▼</Text>
             </View>
           </TouchableOpacity>
-          {setupData.deviceType && (
-            <View style={styles.infoBox}>
-              <Text style={styles.infoBoxText}>
-                {setupData.deviceType === "truck" && "Truck: Single vehicle configuration"}
-                {setupData.deviceType === "trailer" && "Trailer: Can be linked to tractor units"}
-                {setupData.deviceType === "tractor" && "Tractor: Can pull multiple trailers"}
-              </Text>
-            </View>
-          )}
+
         </>,
       )}
       <AppModal
@@ -1093,15 +1085,17 @@ const SensorSetupScreen = () => {
           )}
           <Text style={styles.fieldLabel}>Asset Identifier</Text>
           <TextInput
-            style={styles.textInput}
+            style={[
+              styles.textInput,
+              setupData.assetId.length > 0 && setupData.assetId.trim().length === 0 && styles.textInputError,
+            ]}
             value={setupData.assetId}
             onChangeText={(text) => setSetupData((prev: SensorSetupData) => ({ ...prev, assetId: text }))}
-            placeholder="Enter friendly name..."
+            placeholder="Enter asset identifier..."
             placeholderTextColor="#6A7283"
             maxLength={20}
             autoCorrect={false}
           />
-          <Text style={styles.fieldHelper}>Optional friendly name to help identify this vehicle in the app</Text>
         </>,
       )}
     </ScrollView>
@@ -1150,8 +1144,7 @@ const SensorSetupScreen = () => {
         "Axle Groups Configuration",
         <>
           <Text style={styles.cardDescription}>
-            Configure axle groups and their associated sensors. Each group represents a set of axles with similar
-            characteristics.
+            Configure axle groups and their associated sensors.
           </Text>
           {isLoading && !hasLoadedDeviceData && (
             <View style={styles.loadingContainer}>
@@ -1333,9 +1326,6 @@ const SensorSetupScreen = () => {
                               {sensor.label}
                             </Text>
                           </View>
-                          <Text style={styles.sensorBitfieldText}>
-                            (0x{sensor.bitfield.toString(16).padStart(2, "0")})
-                          </Text>
                         </View>
                       </TouchableOpacity>
                     ))}
@@ -1368,7 +1358,7 @@ const SensorSetupScreen = () => {
   )
 
   const renderConfirmStep = () => (
-    <ScrollView style={styles.stepContainer} showsVerticalScrollIndicator={false}>
+    <ScrollView style={styles.stepContainer} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
       {renderCard(
         "Configuration Summary",
         <>
@@ -1410,29 +1400,13 @@ const SensorSetupScreen = () => {
                       Group {axleGroup.groupNumber}: {AxleGroupsService.getDisplayForValue(axleGroup.name) || axleGroup.name}
                     </Text>
                     <Text style={styles.summaryAxleSensors}>
-                      {getSensorDisplayText(axleGroup.sensors)} (0x
-                      {axleGroup.sensorBitfield.toString(16).padStart(2, "0")})
+                      {getSensorDisplayText(axleGroup.sensors)}
                     </Text>
                   </View>
                 ))
             )}
           </View>
-          <View style={styles.summarySection}>
-            <Text style={styles.summaryLabel}>Sensor Configuration</Text>
-            <Text style={styles.summaryValue}>
-              {sensorDataSource === "api"
-                ? `Device-specific sensors (${availableSensorOptions.length - 1} available)`
-                : "Default sensor configuration"}
-            </Text>
-          </View>
         </>,
-      )}
-      {device && (
-        <View style={styles.deviceInfo}>
-          <Text style={styles.deviceInfoTitle}>Target Device</Text>
-          <Text style={styles.deviceInfoText}>{device.name}</Text>
-          <Text style={styles.deviceInfoSerial}>S/N: {device.serialNumber}</Text>
-        </View>
       )}
     </ScrollView>
   )

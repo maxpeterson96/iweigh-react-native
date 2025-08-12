@@ -617,20 +617,6 @@ const CalibrationScreen = () => {
                   {/* Calibration controls for heavy and empty weights */}
                   <View style={styles.calibrationControls}>
                     <CalibrationCard
-                      title="Heavy Weight"
-                      value={selectedAxleGroup.heavyWeight > 0 ? formatWeight(selectedAxleGroup.heavyWeight, { showUnit: true }) : "Not Set"}
-                      onPress={() => startCalibration("heavy")}
-                      disabled={activeCalibrationType === "empty" || selectedAxleGroup.isCalibrating}
-                      buttonText={selectedAxleGroup.heavyWeight > 0 ? "Recalibrate" : "Calibrate"}
-                      buttonStyle={[
-                        styles.calibrateButton,
-                        (activeCalibrationType === "empty" || selectedAxleGroup.isCalibrating) && styles.calibrateButtonDisabled,
-                      ]}
-                      buttonTextStyle={styles.calibrateButtonText}
-                      isCalibrating={selectedAxleGroup.isCalibrating && activeCalibrationType === "heavy"}
-                      styles={styles}
-                    />
-                    <CalibrationCard
                       title="Empty Weight"
                       value={selectedAxleGroup.emptyWeight > 0 ? formatWeight(selectedAxleGroup.emptyWeight, { showUnit: true }) : "Not Set"}
                       onPress={() => startCalibration("empty")}
@@ -642,6 +628,20 @@ const CalibrationScreen = () => {
                       ]}
                       buttonTextStyle={styles.calibrateButtonText}
                       isCalibrating={selectedAxleGroup.isCalibrating && activeCalibrationType === "empty"}
+                      styles={styles}
+                    />
+                    <CalibrationCard
+                      title="Heavy Weight"
+                      value={selectedAxleGroup.heavyWeight > 0 ? formatWeight(selectedAxleGroup.heavyWeight, { showUnit: true }) : "Not Set"}
+                      onPress={() => startCalibration("heavy")}
+                      disabled={activeCalibrationType === "empty" || selectedAxleGroup.isCalibrating}
+                      buttonText={selectedAxleGroup.heavyWeight > 0 ? "Recalibrate" : "Calibrate"}
+                      buttonStyle={[
+                        styles.calibrateButton,
+                        (activeCalibrationType === "empty" || selectedAxleGroup.isCalibrating) && styles.calibrateButtonDisabled,
+                      ]}
+                      buttonTextStyle={styles.calibrateButtonText}
+                      isCalibrating={selectedAxleGroup.isCalibrating && activeCalibrationType === "heavy"}
                       styles={styles}
                     />
                   </View>
