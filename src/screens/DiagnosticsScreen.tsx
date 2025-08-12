@@ -1,6 +1,6 @@
 "use client"
 import { useState, useEffect, useCallback, useRef } from "react"
-import { View, Text, ScrollView, TouchableOpacity, Dimensions, Alert } from "react-native"
+import { View, Text, ScrollView, TouchableOpacity, Alert } from "react-native"
 import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
@@ -19,9 +19,6 @@ type DiagnosticsScreenRouteProp = RouteProp<RootStackParamList, "Diagnostics">
 type DiagnosticsNavigationProp = StackNavigationProp<RootStackParamList, "Diagnostics">
 
 type ConnectionState = "disconnected" | "connecting" | "connected" | "failed"
-
-const { width: screenWidth } = Dimensions.get("window")
-const isSmallScreen = screenWidth < 600
 
 const DiagnosticsScreen = () => {
   const route = useRoute<DiagnosticsScreenRouteProp>()

@@ -1,7 +1,4 @@
-import { StyleSheet, Dimensions } from "react-native"
-
-const { width: screenWidth } = Dimensions.get("window")
-const isSmallScreen = screenWidth < 600
+import { StyleSheet } from "react-native"
 
 export const styles = StyleSheet.create({
   container: {
@@ -52,9 +49,9 @@ export const styles = StyleSheet.create({
     marginBottom: 16,
   },
   infoRow: {
-    flexDirection: isSmallScreen ? "column" : "row",
-    justifyContent: isSmallScreen ? "flex-start" : "space-between",
-    alignItems: isSmallScreen ? "flex-start" : "center",
+    flexDirection: "column",
+    justifyContent: "flex-start",
+    alignItems: "flex-start",
     paddingVertical: 12,
     borderBottomWidth: 1,
     borderBottomColor: "#F5F5F5",
@@ -63,15 +60,13 @@ export const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "500",
     color: "#6A7283",
-    marginBottom: isSmallScreen ? 4 : 0,
-    minWidth: isSmallScreen ? "auto" : 120,
+    marginBottom: 4,
   },
   infoValue: {
     fontSize: 16,
     fontWeight: "500",
     color: "#1D4185",
-    flex: isSmallScreen ? 0 : 1,
-    textAlign: isSmallScreen ? "left" : "right",
+    textAlign: "left",
   },
   sensorCard: {
     backgroundColor: "#F8FAFC",
