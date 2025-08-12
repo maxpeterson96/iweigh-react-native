@@ -218,124 +218,15 @@ const CalibrationScreen = () => {
       setConnectionProgress("Connection ready")
       setConnectionProgress("Loading calibration data...")
 
-      const configuredAxleGroups: AxleGroupCalibration[] = []
+      // Use the optimized calibration screen data function
+      const calibrationData = await BleManager.readCalibrationScreenData(
+        activeDevice.id,
+        (message, attempt) => {
+          setConnectionProgress(`${message}`)
+        },
+      )
 
-      for (let groupNumber = 1; groupNumber <= 7; groupNumber++) {
-        try {
-          setConnectionProgress(`Reading axle group ${groupNumber} configuration...`)
-          
-          // Read sensor bitfield to check if group is configured
-          const configUuid = BleConstants.getAxleGroupConfigUuid(groupNumber)
-          const configValue = await BleManager.readCharacteristic(
-            activeDevice.id,
-            BleConstants.IWEIGH_SERVICE_UUID,
-            configUuid,
-            (message, attempt) => {
-              setConnectionProgress(`${message}`)
-            },
-          )
-
-          let sensorBitfield = 0
-          if (configValue) {
-            const bytes = BleManager.decodeBase64ToBytes(configValue)
-            if (bytes.length > 0) {
-              sensorBitfield = bytes[0]
-            }
-          }
-
-          const isConfigured = sensorBitfield !== 0
-          if (!isConfigured) continue
-
-          // Read axle group name
-          const nameUuid = BleConstants.getAxleGroupNameUuid(groupNumber)
-          const nameValue = await BleManager.readCharacteristic(
-            activeDevice.id,
-            BleConstants.IWEIGH_SERVICE_UUID,
-            nameUuid,
-            (message, attempt) => {
-              setConnectionProgress(`${message}`)
-            },
-          )
-
-          let axleName = `Axle ${groupNumber}`
-          if (nameValue) {
-            const bytes = BleManager.decodeBase64ToBytes(nameValue)
-            const rawName = String.fromCharCode(...bytes.filter((b) => b > 0 && b < 127)).trim()
-            if (rawName && rawName.length > 0) {
-              // First try to get display name from AxleGroupsService using the raw name
-              const displayName = AxleGroupsService.getDisplayForValue(rawName)
-              if (displayName) {
-                axleName = displayName
-              } else {
-                // Fall back to the existing logic for backward compatibility
-                const cleanName = rawName.replace(/\d+$/, "").trim()
-                if (cleanName && cleanName !== "axle" && !cleanName.match(/^axle #\d*$/i)) {
-                  axleName = cleanName.charAt(0).toUpperCase() + cleanName.slice(1).toLowerCase()
-                }
-              }
-            }
-          }
-
-          // Read calibration data
-          let heavyWeight = 0
-          let emptyWeight = 0
-
-          try {
-            setConnectionProgress(`Reading calibration data for ${axleName}...`)
-            
-            const heavyCalUuid = BleConstants.getAxleGroupHeavyCalUuid(groupNumber)
-            const heavyCalValue = await BleManager.readCharacteristic(
-              activeDevice.id,
-              BleConstants.IWEIGH_SERVICE_UUID,
-              heavyCalUuid,
-              (message, attempt) => {
-                setConnectionProgress(`${message}`)
-              },
-            )
-
-            if (heavyCalValue) {
-              const bytes = BleManager.decodeBase64ToBytes(heavyCalValue)
-              if (bytes.length >= 3) {
-                heavyWeight = (bytes[0] << 16) | (bytes[1] << 8) | bytes[2]
-              }
-            }
-
-            const emptyCalUuid = BleConstants.getAxleGroupEmptyCalUuid(groupNumber)
-            const emptyCalValue = await BleManager.readCharacteristic(
-              activeDevice.id,
-              BleConstants.IWEIGH_SERVICE_UUID,
-              emptyCalUuid,
-              (message, attempt) => {
-                setConnectionProgress(`${message}`)
-              },
-            )
-
-            if (emptyCalValue) {
-              const bytes = BleManager.decodeBase64ToBytes(emptyCalValue)
-              if (bytes.length >= 3) {
-                emptyWeight = (bytes[0] << 16) | (bytes[1] << 8) | bytes[2]
-              }
-            }
-          } catch (error) {
-            console.warn(`Failed to read calibration for axle group ${groupNumber}:`, error)
-          }
-
-          configuredAxleGroups.push({
-            groupNumber,
-            name: axleName,
-            heavyWeight,
-            emptyWeight,
-            isCalibrating: false,
-            isConfigured: true,
-          })
-
-          console.log(`Loaded axle group ${groupNumber}: ${axleName} - heavy=${heavyWeight}kg, empty=${emptyWeight}kg`)
-        } catch (error) {
-          console.warn(`Failed to read axle group ${groupNumber}:`, error)
-        }
-      }
-
-      if (configuredAxleGroups.length === 0) {
+      if (calibrationData.axleGroups.length === 0) {
         setConnectionProgress("No axle groups configured")
         if (isMountedRef.current) {
           Alert.alert(
@@ -346,6 +237,27 @@ const CalibrationScreen = () => {
         }
         return
       }
+
+      // Convert the data to AxleGroupCalibration format
+      const configuredAxleGroups: AxleGroupCalibration[] = calibrationData.axleGroups.map(group => {
+        // Use AxleGroupsService to get proper display names
+        let displayName = group.name
+        if (group.name && group.name.trim() !== `Axle ${group.groupNumber}`) {
+          const serviceDisplayName = AxleGroupsService.getDisplayForValue(group.name.trim())
+          if (serviceDisplayName) {
+            displayName = serviceDisplayName
+          }
+        }
+
+        return {
+          groupNumber: group.groupNumber,
+          name: displayName,
+          heavyWeight: group.heavyWeight,
+          emptyWeight: group.emptyWeight,
+          isCalibrating: false,
+          isConfigured: group.isConfigured,
+        }
+      })
 
       setAxleGroups(configuredAxleGroups)
       setSelectedAxleGroup(configuredAxleGroups[0])

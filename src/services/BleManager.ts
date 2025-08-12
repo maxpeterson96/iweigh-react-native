@@ -220,9 +220,25 @@ class BleManagerService {
     fskEnabled?: boolean
     datastreamEnabled?: boolean
     datastreamMode?: "RES10" | "RES20" | "OBM10" | "OBM20"
-    weightUnits?: "kg" | "lb"
   }> {
     return this.characteristicManager.readSettingsScreenData(deviceId, onProgress)
+  }
+
+  async readSystemInfoData(
+    deviceId: string,
+    onProgress?: (message: string, attempt: number) => void,
+  ): Promise<{
+    firmwareVersion?: string
+    vin?: string
+    weightBroadcast?: boolean
+    isFskEnabled?: boolean
+    axleGroupConfigs: Array<{
+      groupNumber: number
+      name: string
+      sensorBitfield: number
+    }>
+  }> {
+    return this.characteristicManager.readSystemInfoData(deviceId, onProgress)
   }
 
   async readLinkedAssetsOnly(
@@ -230,6 +246,21 @@ class BleManagerService {
     onProgress?: (message: string, attempt: number) => void,
   ): Promise<import("../types/Device").LinkedAsset[]> {
     return this.characteristicManager.readLinkedAssetsOnly(deviceId, onProgress)
+  }
+
+  async readCalibrationScreenData(
+    deviceId: string,
+    onProgress?: (message: string, attempt: number) => void,
+  ): Promise<{
+    axleGroups: {
+      groupNumber: number
+      name: string
+      heavyWeight: number
+      emptyWeight: number
+      isConfigured: boolean
+    }[]
+  }> {
+    return this.characteristicManager.readCalibrationScreenData(deviceId, onProgress)
   }
 
   async readWeightDataOnly(deviceId: string): Promise<{ gvw: number; gcw?: number; axleGroups: AxleGroup[] }> {

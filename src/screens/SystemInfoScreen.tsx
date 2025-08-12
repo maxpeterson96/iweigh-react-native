@@ -167,13 +167,63 @@ const SystemInfoScreen = () => {
     try {
       setConnectionProgress("Loading system information...")
 
-      const details = await BleManager.readDeviceDetails(activeDevice.id, (message, attempt) => {
+      const systemInfo = await BleManager.readSystemInfoData(activeDevice.id, (message, attempt) => {
         setConnectionProgress(`${message}`)
       })
 
-      setDeviceDetails(details)
+      // Set device details with the retrieved system info
+      setDeviceDetails({
+        firmwareVersion: systemInfo.firmwareVersion || "",
+        vin: systemInfo.vin || "",
+        gvw: 0, // Not needed for SystemInfo display
+        gcw: 0, // Not needed for SystemInfo display
+        scaleStatus: 0, // Not needed for SystemInfo display
+        sequenceNumber: 0, // Not needed for SystemInfo display
+        uptime: 0, // Not needed for SystemInfo display
+        weightBroadcast: systemInfo.weightBroadcast || false,
+        axleGroups: [], // Not used in this context
+        linkedDevices: [], // Not needed for SystemInfo display
+      })
 
-      await loadSensorConfiguration()
+      // Process sensor configuration from the axle group configurations
+      const sensorConfigs: SensorInfo[] = []
+
+      for (const axleGroupConfig of systemInfo.axleGroupConfigs) {
+        if (axleGroupConfig.sensorBitfield === 0) {
+          continue
+        }
+
+        let axleName = `Axle ${axleGroupConfig.groupNumber}`
+        
+        // Get display name from AxleGroupsService using the raw name
+        if (axleGroupConfig.name && axleGroupConfig.name.trim()) {
+          const displayName = AxleGroupsService.getDisplayForValue(axleGroupConfig.name)
+          if (displayName) {
+            axleName = displayName
+          } else {
+            // Fall back to the existing logic for backward compatibility
+            const cleanName = axleGroupConfig.name.replace(/\d+$/, "").trim()
+            if (cleanName && cleanName !== "axle" && !cleanName.match(/^axle #\d*$/i)) {
+              axleName = cleanName.charAt(0).toUpperCase() + cleanName.slice(1).toLowerCase()
+            }
+          }
+        }
+
+        const sensors = decodeSensorBitfield(axleGroupConfig.sensorBitfield)
+
+        sensorConfigs.push({
+          groupNumber: axleGroupConfig.groupNumber,
+          name: axleName,
+          sensors,
+          sensorBitfield: axleGroupConfig.sensorBitfield,
+        })
+
+        console.log(
+          `Loaded sensor config for group ${axleGroupConfig.groupNumber}: ${axleName} with sensors: ${sensors.join(", ")} (bitfield: 0x${axleGroupConfig.sensorBitfield.toString(16).padStart(2, "0")})`,
+        )
+      }
+
+      setSensorInfo(sensorConfigs)
 
       setConnectionProgress("System information loaded successfully")
     } catch (error) {
@@ -181,78 +231,6 @@ const SystemInfoScreen = () => {
       if (isMountedRef.current) {
         Alert.alert("Error", "Failed to load system information")
       }
-    }
-  }
-
-  // Read and display sensor configuration
-  const loadSensorConfiguration = async () => {
-    try {
-      const sensorConfigs: SensorInfo[] = []
-
-      for (let groupNumber = 1; groupNumber <= 7; groupNumber++) {
-        try {
-          const configUuid = BleConstants.getAxleGroupConfigUuid(groupNumber)
-          const configValue = await BleManager.readCharacteristic(
-            activeDevice.id,
-            BleConstants.IWEIGH_SERVICE_UUID,
-            configUuid,
-          )
-
-          let sensorBitfield = 0
-          if (configValue) {
-            const bytes = BleManager.decodeBase64ToBytes(configValue)
-            if (bytes.length > 0) {
-              sensorBitfield = bytes[0]
-            }
-          }
-
-          if (sensorBitfield === 0) {
-            continue
-          }
-
-          const nameUuid = BleConstants.getAxleGroupNameUuid(groupNumber)
-          const nameValue = await BleManager.readCharacteristic(activeDevice.id, BleConstants.IWEIGH_SERVICE_UUID, nameUuid)
-
-          let axleName = `Axle ${groupNumber}`
-          if (nameValue) {
-            const bytes = BleManager.decodeBase64ToBytes(nameValue)
-            const rawName = String.fromCharCode(...bytes.filter((b) => b > 0 && b < 127)).trim()
-
-            if (rawName && rawName.length > 0) {
-              // First try to get display name from AxleGroupsService using the raw name
-              const displayName = AxleGroupsService.getDisplayForValue(rawName)
-              if (displayName) {
-                axleName = displayName
-              } else {
-                // Fall back to the existing logic for backward compatibility
-                const cleanName = rawName.replace(/\d+$/, "").trim()
-                if (cleanName && cleanName !== "axle" && !cleanName.match(/^axle #\d*$/i)) {
-                  axleName = cleanName.charAt(0).toUpperCase() + cleanName.slice(1).toLowerCase()
-                }
-              }
-            }
-          }
-
-          const sensors = decodeSensorBitfield(sensorBitfield)
-
-          sensorConfigs.push({
-            groupNumber,
-            name: axleName,
-            sensors,
-            sensorBitfield,
-          })
-
-          console.log(
-            `Loaded sensor config for group ${groupNumber}: ${axleName} with sensors: ${sensors.join(", ")} (bitfield: 0x${sensorBitfield.toString(16).padStart(2, "0")})`,
-          )
-        } catch (error) {
-          console.warn(`Failed to read sensor config for group ${groupNumber}:`, error)
-        }
-      }
-
-      setSensorInfo(sensorConfigs)
-    } catch (error) {
-      console.error("Failed to load sensor configuration:", error)
     }
   }
 
