@@ -49,6 +49,15 @@ const SystemInfoScreen = () => {
   const activeDevice = device || initialDevice
 
   const [deviceDetails, setDeviceDetails] = useState<DeviceDetails | null>(null)
+  const [systemInfo, setSystemInfo] = useState<{
+    firmwareVersion?: string
+    vin?: string
+    friendlyName?: string
+    scaleType?: string
+    weightBroadcast?: boolean
+    isFskEnabled?: boolean
+    isConfigured?: boolean
+  } | null>(null)
   const [connectionState, setConnectionState] = useState<ConnectionState>("disconnected")
   const [connectionProgress, setConnectionProgress] = useState<string>("")
   const [sensorInfo, setSensorInfo] = useState<SensorInfo[]>([])
@@ -167,20 +176,31 @@ const SystemInfoScreen = () => {
     try {
       setConnectionProgress("Loading system information...")
 
-      const systemInfo = await BleManager.readSystemInfoData(activeDevice.id, (message, attempt) => {
+      const systemInfoData = await BleManager.readSystemInfoData(activeDevice.id, (message, attempt) => {
         setConnectionProgress(`${message}`)
       })
 
-      // Set device details with the retrieved system info
+      // Store the fresh system info data
+      setSystemInfo({
+        firmwareVersion: systemInfoData.firmwareVersion,
+        vin: systemInfoData.vin,
+        friendlyName: systemInfoData.friendlyName,
+        scaleType: systemInfoData.scaleType,
+        weightBroadcast: systemInfoData.weightBroadcast,
+        isFskEnabled: systemInfoData.isFskEnabled,
+        isConfigured: systemInfoData.isConfigured,
+      })
+
+      // Set device details with the retrieved system info (legacy compatibility)
       setDeviceDetails({
-        firmwareVersion: systemInfo.firmwareVersion || "",
-        vin: systemInfo.vin || "",
+        firmwareVersion: systemInfoData.firmwareVersion || "",
+        vin: systemInfoData.vin || "",
         gvw: 0, // Not needed for SystemInfo display
         gcw: 0, // Not needed for SystemInfo display
         scaleStatus: 0, // Not needed for SystemInfo display
         sequenceNumber: 0, // Not needed for SystemInfo display
         uptime: 0, // Not needed for SystemInfo display
-        weightBroadcast: systemInfo.weightBroadcast || false,
+        weightBroadcast: systemInfoData.weightBroadcast || false,
         axleGroups: [], // Not used in this context
         linkedDevices: [], // Not needed for SystemInfo display
       })
@@ -188,7 +208,7 @@ const SystemInfoScreen = () => {
       // Process sensor configuration from the axle group configurations
       const sensorConfigs: SensorInfo[] = []
 
-      for (const axleGroupConfig of systemInfo.axleGroupConfigs) {
+      for (const axleGroupConfig of systemInfoData.axleGroupConfigs) {
         if (axleGroupConfig.sensorBitfield === 0) {
           continue
         }
@@ -448,15 +468,15 @@ const SystemInfoScreen = () => {
 
               <InfoRow label="Device Name" value={activeDevice.name} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               <InfoRow label="Serial Number" value={activeDevice.serialNumber} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
-              <InfoRow label="Scale Type" value={activeDevice.scaleType.toUpperCase()} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
-              {deviceDetails?.firmwareVersion && (
-                <InfoRow label="Firmware Version" value={deviceDetails.firmwareVersion} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
+              <InfoRow label="Scale Type" value={systemInfo?.scaleType?.toUpperCase() || "UNKNOWN"} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
+              {systemInfo?.firmwareVersion && (
+                <InfoRow label="Firmware Version" value={systemInfo.firmwareVersion} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               )}
-              {(deviceDetails?.vin || activeDevice.vin) && (
-                <InfoRow label="VIN" value={deviceDetails?.vin || activeDevice.vin} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
+              {systemInfo?.vin && (
+                <InfoRow label="VIN" value={systemInfo.vin} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               )}
-              {activeDevice.friendlyName && (
-                <InfoRow label="Asset ID" value={activeDevice.friendlyName} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
+              {systemInfo?.friendlyName && (
+                <InfoRow label="Asset ID" value={systemInfo.friendlyName} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               )}
               <InfoRow
                 label="Configuration Status"
@@ -465,10 +485,10 @@ const SystemInfoScreen = () => {
                     <View
                       style={[
                         styles.statusBadge,
-                        activeDevice.isConfigured ? styles.configuredBadge : styles.unconfiguredBadge,
+                        systemInfo?.isConfigured ? styles.configuredBadge : styles.unconfiguredBadge,
                       ]}
                     >
-                      <Text style={styles.statusBadgeText}>{activeDevice.isConfigured ? "CONFIGURED" : "SETUP REQUIRED"}</Text>
+                      <Text style={styles.statusBadgeText}>{systemInfo?.isConfigured ? "CONFIGURED" : "SETUP REQUIRED"}</Text>
                     </View>
                   </View>
                 }
@@ -478,7 +498,7 @@ const SystemInfoScreen = () => {
               />
               <InfoRow
                 label="Weight Broadcast"
-                value={activeDevice.weightBroadcastEnabled === false ? "Disabled" : "Enabled"}
+                value={systemInfo?.weightBroadcast === false ? "Disabled" : "Enabled"}
                 rowStyle={styles.infoRow}
                 labelStyle={styles.infoLabel}
                 valueStyle={styles.infoValue}

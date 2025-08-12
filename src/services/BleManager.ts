@@ -213,6 +213,7 @@ class BleManagerService {
   async readSettingsScreenData(
     deviceId: string,
     onProgress?: (message: string, attempt: number) => void,
+    supportsFsk?: boolean,
   ): Promise<{
     assetId: string
     weightBroadcast: boolean
@@ -221,7 +222,7 @@ class BleManagerService {
     datastreamEnabled?: boolean
     datastreamMode?: "RES10" | "RES20" | "OBM10" | "OBM20"
   }> {
-    return this.characteristicManager.readSettingsScreenData(deviceId, onProgress)
+    return this.characteristicManager.readSettingsScreenData(deviceId, onProgress, supportsFsk)
   }
 
   async readSystemInfoData(
@@ -230,8 +231,11 @@ class BleManagerService {
   ): Promise<{
     firmwareVersion?: string
     vin?: string
+    friendlyName?: string
+    scaleType?: string
     weightBroadcast?: boolean
     isFskEnabled?: boolean
+    isConfigured?: boolean
     axleGroupConfigs: Array<{
       groupNumber: number
       name: string

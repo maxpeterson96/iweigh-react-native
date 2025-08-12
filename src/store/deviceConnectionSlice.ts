@@ -106,7 +106,7 @@ export const connectAndReadDevice = createAsyncThunk(
         weightBroadcastEnabled: gattData.weightBroadcast,
         axleGroups: gattData.axleGroups,
         isConfigured: (gattData.scaleStatus && (gattData.scaleStatus & 0x04) !== 0) || false,
-        supportsFsk: gattData.serialNumber?.startsWith("004") && (gattData.scaleType || "iWeigh") === "iWeigh",
+        supportsFsk: gattData.serialNumber?.startsWith("004"),
       }
 
       const deviceDetails: DeviceDetails = {
@@ -208,7 +208,7 @@ export const startAutoReconnect = createAsyncThunk(
             weightBroadcastEnabled: gattData.weightBroadcast,
             axleGroups: gattData.axleGroups,
             isConfigured: (gattData.scaleStatus && (gattData.scaleStatus & 0x04) !== 0) || false,
-            supportsFsk: gattData.serialNumber?.startsWith("004") && (gattData.scaleType || "iWeigh") === "iWeigh",
+            supportsFsk: gattData.serialNumber?.startsWith("004"),
           }
 
           const deviceDetails: DeviceDetails = {
@@ -304,7 +304,7 @@ export const refreshDeviceData = createAsyncThunk(
         weightBroadcastEnabled: gattData.weightBroadcast,
         axleGroups: gattData.axleGroups,
         isConfigured: (gattData.scaleStatus && (gattData.scaleStatus & 0x04) !== 0) || false,
-        supportsFsk: gattData.serialNumber?.startsWith("004") && (gattData.scaleType || "iWeigh") === "iWeigh",
+        supportsFsk: gattData.serialNumber?.startsWith("004"),
       }
 
       const updatedDetails: DeviceDetails = {

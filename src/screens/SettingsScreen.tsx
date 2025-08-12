@@ -196,7 +196,8 @@ const SettingsScreen = () => {
           } else {
             setConnectionProgress(message)
           }
-        }
+        },
+        activeDevice.supportsFsk // Pass FSK capability to avoid unnecessary reads
       )
 
       // Update settings state with GATT data
