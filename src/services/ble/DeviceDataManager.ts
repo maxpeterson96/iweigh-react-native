@@ -12,7 +12,6 @@ export class DeviceDataManager {
 
   private readonly DEVICE_CLEANUP_INTERVAL = 120000 // Remove devices not seen for 2 minutes (reduced from 5)
   private readonly DEVICE_OFFLINE_THRESHOLD = 15000 // Mark device offline after 15 seconds (reduced from 30)
-  private readonly UI_UPDATE_THROTTLE = 100 // Update UI every 100ms max for real-time updates
 
   getDiscoveredDevices(): IWeighDevice[] {
     return Array.from(this.discoveredDevices.values())
