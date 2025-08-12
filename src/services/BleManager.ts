@@ -44,10 +44,6 @@ class BleManagerService {
     return this.deviceMonitor.restartMonitoring()
   }
 
-  stopMonitoring(): void {
-    this.deviceMonitor.stopMonitoring()
-  }
-
   clearDevices(): void {
     this.dataManager.clearDevices()
   }
@@ -62,10 +58,6 @@ class BleManagerService {
     const allDevices = this.dataManager.getDiscoveredDevices()
     console.log(`Refreshing ${allDevices.length} devices`)
     this.dataManager.flushPendingUpdates()
-  }
-
-  async refreshDevice(deviceId: string): Promise<IWeighDevice | null> {
-    return this.dataManager.getDevice(deviceId) || null
   }
 
   getDiscoveredDevices(): IWeighDevice[] {
@@ -177,17 +169,6 @@ class BleManagerService {
     weightUnits: "kg" | "lb"
   } | null> {
     return this.characteristicManager.readFskSettings(deviceId, onProgress)
-  }
-
-  async readFskRanks(deviceId: string, onProgress?: (message: string, attempt: number) => void): Promise<number[]> {
-    return this.characteristicManager.readFskRanks(deviceId, onProgress)
-  }
-
-  async readDeviceDetails(
-    deviceId: string,
-    onProgress?: (message: string, attempt: number) => void,
-  ): Promise<DeviceDetails> {
-    return this.characteristicManager.readDeviceDetails(deviceId, onProgress)
   }
 
   async readDeviceDetailsScreenData(

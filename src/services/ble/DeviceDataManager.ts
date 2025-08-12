@@ -18,10 +18,6 @@ export class DeviceDataManager {
     return Array.from(this.discoveredDevices.values())
   }
 
-  getDevice(deviceId: string): IWeighDevice | undefined {
-    return this.discoveredDevices.get(deviceId)
-  }
-
   getStableDevice(deviceId: string): IWeighDevice | undefined {
     return this.deviceStableData.get(deviceId)
   }
@@ -33,12 +29,6 @@ export class DeviceDataManager {
 
   addPendingUpdate(deviceId: string, device: IWeighDevice): void {
     this.pendingUpdates.set(deviceId, device)
-  }
-
-  shouldUpdateUI(deviceId: string): boolean {
-    const now = Date.now()
-    const lastUpdate = this.lastUIUpdate.get(deviceId) || 0
-    return now - lastUpdate > this.UI_UPDATE_THROTTLE
   }
 
   flushPendingUpdates(): void {
@@ -73,14 +63,6 @@ export class DeviceDataManager {
     }
 
     this.pendingUpdates.clear()
-  }
-
-  scheduleThrottledUpdate(): void {
-    if (!this.updateThrottleTimer) {
-      this.updateThrottleTimer = setTimeout(() => {
-        this.flushPendingUpdates()
-      }, this.UI_UPDATE_THROTTLE)
-    }
   }
 
   clearPendingUpdates(): void {
