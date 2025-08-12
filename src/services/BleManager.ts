@@ -44,10 +44,6 @@ class BleManagerService {
     return this.deviceMonitor.restartMonitoring()
   }
 
-  stopMonitoring(): void {
-    this.deviceMonitor.stopMonitoring()
-  }
-
   clearDevices(): void {
     this.dataManager.clearDevices()
   }
@@ -62,10 +58,6 @@ class BleManagerService {
     const allDevices = this.dataManager.getDiscoveredDevices()
     console.log(`Refreshing ${allDevices.length} devices`)
     this.dataManager.flushPendingUpdates()
-  }
-
-  async refreshDevice(deviceId: string): Promise<IWeighDevice | null> {
-    return this.dataManager.getDevice(deviceId) || null
   }
 
   getDiscoveredDevices(): IWeighDevice[] {
@@ -179,17 +171,6 @@ class BleManagerService {
     return this.characteristicManager.readFskSettings(deviceId, onProgress)
   }
 
-  async readFskRanks(deviceId: string, onProgress?: (message: string, attempt: number) => void): Promise<number[]> {
-    return this.characteristicManager.readFskRanks(deviceId, onProgress)
-  }
-
-  async readDeviceDetails(
-    deviceId: string,
-    onProgress?: (message: string, attempt: number) => void,
-  ): Promise<DeviceDetails> {
-    return this.characteristicManager.readDeviceDetails(deviceId, onProgress)
-  }
-
   async readDeviceDetailsScreenData(
     deviceId: string,
     onProgress?: (message: string, attempt: number) => void,
@@ -213,6 +194,7 @@ class BleManagerService {
   async readSettingsScreenData(
     deviceId: string,
     onProgress?: (message: string, attempt: number) => void,
+    supportsFsk?: boolean,
   ): Promise<{
     assetId: string
     weightBroadcast: boolean
@@ -220,9 +202,28 @@ class BleManagerService {
     fskEnabled?: boolean
     datastreamEnabled?: boolean
     datastreamMode?: "RES10" | "RES20" | "OBM10" | "OBM20"
-    weightUnits?: "kg" | "lb"
   }> {
-    return this.characteristicManager.readSettingsScreenData(deviceId, onProgress)
+    return this.characteristicManager.readSettingsScreenData(deviceId, onProgress, supportsFsk)
+  }
+
+  async readSystemInfoData(
+    deviceId: string,
+    onProgress?: (message: string, attempt: number) => void,
+  ): Promise<{
+    firmwareVersion?: string
+    vin?: string
+    friendlyName?: string
+    scaleType?: string
+    weightBroadcast?: boolean
+    isFskEnabled?: boolean
+    isConfigured?: boolean
+    axleGroupConfigs: Array<{
+      groupNumber: number
+      name: string
+      sensorBitfield: number
+    }>
+  }> {
+    return this.characteristicManager.readSystemInfoData(deviceId, onProgress)
   }
 
   async readLinkedAssetsOnly(
@@ -230,6 +231,21 @@ class BleManagerService {
     onProgress?: (message: string, attempt: number) => void,
   ): Promise<import("../types/Device").LinkedAsset[]> {
     return this.characteristicManager.readLinkedAssetsOnly(deviceId, onProgress)
+  }
+
+  async readCalibrationScreenData(
+    deviceId: string,
+    onProgress?: (message: string, attempt: number) => void,
+  ): Promise<{
+    axleGroups: {
+      groupNumber: number
+      name: string
+      heavyWeight: number
+      emptyWeight: number
+      isConfigured: boolean
+    }[]
+  }> {
+    return this.characteristicManager.readCalibrationScreenData(deviceId, onProgress)
   }
 
   async readWeightDataOnly(deviceId: string): Promise<{ gvw: number; gcw?: number; axleGroups: AxleGroup[] }> {

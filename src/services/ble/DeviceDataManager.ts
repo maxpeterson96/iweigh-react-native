@@ -12,14 +12,9 @@ export class DeviceDataManager {
 
   private readonly DEVICE_CLEANUP_INTERVAL = 120000 // Remove devices not seen for 2 minutes (reduced from 5)
   private readonly DEVICE_OFFLINE_THRESHOLD = 15000 // Mark device offline after 15 seconds (reduced from 30)
-  private readonly UI_UPDATE_THROTTLE = 100 // Update UI every 100ms max for real-time updates
 
   getDiscoveredDevices(): IWeighDevice[] {
     return Array.from(this.discoveredDevices.values())
-  }
-
-  getDevice(deviceId: string): IWeighDevice | undefined {
-    return this.discoveredDevices.get(deviceId)
   }
 
   getStableDevice(deviceId: string): IWeighDevice | undefined {
@@ -33,12 +28,6 @@ export class DeviceDataManager {
 
   addPendingUpdate(deviceId: string, device: IWeighDevice): void {
     this.pendingUpdates.set(deviceId, device)
-  }
-
-  shouldUpdateUI(deviceId: string): boolean {
-    const now = Date.now()
-    const lastUpdate = this.lastUIUpdate.get(deviceId) || 0
-    return now - lastUpdate > this.UI_UPDATE_THROTTLE
   }
 
   flushPendingUpdates(): void {
@@ -73,14 +62,6 @@ export class DeviceDataManager {
     }
 
     this.pendingUpdates.clear()
-  }
-
-  scheduleThrottledUpdate(): void {
-    if (!this.updateThrottleTimer) {
-      this.updateThrottleTimer = setTimeout(() => {
-        this.flushPendingUpdates()
-      }, this.UI_UPDATE_THROTTLE)
-    }
   }
 
   clearPendingUpdates(): void {

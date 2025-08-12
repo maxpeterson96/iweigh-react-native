@@ -1,6 +1,4 @@
-import { StyleSheet, Dimensions } from "react-native"
-
-const { width: screenWidth, height: screenHeight } = Dimensions.get("window")
+import { StyleSheet } from "react-native"
 
 export const styles = StyleSheet.create({
   container: {
@@ -51,14 +49,7 @@ export const styles = StyleSheet.create({
     padding: 20,
   },
   mainContent: {
-    flexDirection: "row",
-    gap: 20,
-    minHeight: screenHeight - 200,
-  },
-  mainContentSmall: {
-    flexDirection: "column",
-    gap: 0,
-    minHeight: "auto",
+    flex: 1,
   },
   smallScreenLayout: {
     flex: 1,
@@ -171,106 +162,10 @@ export const styles = StyleSheet.create({
     shadowRadius: 3,
     elevation: 1,
   },
-  leftPanel: {
-    flex: 1,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 12,
-    padding: 20,
-    shadowColor: "#1D4185",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
-    elevation: 1,
-    maxHeight: screenHeight - 250,
-  },
-  panelTitle: {
-    fontSize: 18,
-    fontWeight: "600",
-    color: "#1D4185",
-    marginBottom: 20,
-  },
-  groupSection: {
-    flex: 1,
-  },
-  sectionTitle: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#6A7283",
-    marginBottom: 12,
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
-  },
-  groupList: {
-    flex: 1,
-  },
-  axleGroupItem: {
-    backgroundColor: "#F8FAFC",
-    borderRadius: 8,
-    padding: 12,
-    marginBottom: 8,
-    borderWidth: 2,
-    borderColor: "transparent",
-  },
-  axleGroupItemSelected: {
-    borderColor: "#1D4185",
-    backgroundColor: "#F0F4FF",
-  },
-  axleGroupItemHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 4,
-  },
-  axleGroupItemTitle: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: "#1D4185",
-  },
-  axleGroupItemName: {
-    fontSize: 14,
-    fontWeight: "500",
-    color: "#1D4185",
-    marginBottom: 2,
-  },
-  axleGroupItemStatus: {
-    fontSize: 10,
-    color: "#6A7283",
-    fontWeight: "500",
-  },
   statusDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
-  },
-  calibratingBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#E8F0FF",
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-    marginTop: 4,
-    alignSelf: "flex-start",
-  },
-  calibratingText: {
-    fontSize: 10,
-    color: "#1D4185",
-    fontWeight: "500",
-    marginLeft: 4,
-  },
-  rightPanel: {
-    flex: 2,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 12,
-    padding: 20,
-    shadowColor: "#1D4185",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
-    elevation: 1,
-  },
-  calibrationPanel: {
-    flex: 1,
   },
   calibrationHeader: {
     marginBottom: 24,
@@ -354,25 +249,6 @@ export const styles = StyleSheet.create({
     color: "#92400E",
     textAlign: "center",
     lineHeight: 16,
-  },
-  noSelectionPanel: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 40,
-  },
-  noSelectionTitle: {
-    fontSize: 18,
-    fontWeight: "600",
-    color: "#6A7283",
-    marginBottom: 8,
-    textAlign: "center",
-  },
-  noSelectionMessage: {
-    fontSize: 14,
-    color: "#6A7283",
-    textAlign: "center",
-    lineHeight: 20,
   },
   modalOverlay: {
     flex: 1,

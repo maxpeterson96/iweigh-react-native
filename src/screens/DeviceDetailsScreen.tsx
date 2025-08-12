@@ -959,7 +959,7 @@ const DeviceDetailsScreen = () => {
               <View style={styles.infoRow}>
                 <Text style={styles.infoLabel}>Asset Type:</Text>
                 <Text style={styles.infoValue}>
-                  {!deviceDetails ? "Loading..." : (displayDevice.scaleType ? displayDevice.scaleType.toUpperCase() : "UNCONFIGURED")}
+                  {!deviceDetails ? "Loading..." : (displayDevice.isConfigured && displayDevice.scaleType ? displayDevice.scaleType.toUpperCase() : "UNCONFIGURED")}
                 </Text>
               </View>
               <View style={styles.infoRow}>

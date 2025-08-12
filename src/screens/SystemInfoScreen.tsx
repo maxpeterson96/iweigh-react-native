@@ -39,6 +39,7 @@ const SystemInfoScreen = () => {
   const {
     device,
     isConnected,
+    refresh,
   } = useDeviceConnection(initialDevice, {
     isOwner: false,
     autoConnect: false,
@@ -49,6 +50,15 @@ const SystemInfoScreen = () => {
   const activeDevice = device || initialDevice
 
   const [deviceDetails, setDeviceDetails] = useState<DeviceDetails | null>(null)
+  const [systemInfo, setSystemInfo] = useState<{
+    firmwareVersion?: string
+    vin?: string
+    friendlyName?: string
+    scaleType?: string
+    weightBroadcast?: boolean
+    isFskEnabled?: boolean
+    isConfigured?: boolean
+  } | null>(null)
   const [connectionState, setConnectionState] = useState<ConnectionState>("disconnected")
   const [connectionProgress, setConnectionProgress] = useState<string>("")
   const [sensorInfo, setSensorInfo] = useState<SensorInfo[]>([])
@@ -167,13 +177,74 @@ const SystemInfoScreen = () => {
     try {
       setConnectionProgress("Loading system information...")
 
-      const details = await BleManager.readDeviceDetails(activeDevice.id, (message, attempt) => {
+      const systemInfoData = await BleManager.readSystemInfoData(activeDevice.id, (message, attempt) => {
         setConnectionProgress(`${message}`)
       })
 
-      setDeviceDetails(details)
+      // Store the fresh system info data
+      setSystemInfo({
+        firmwareVersion: systemInfoData.firmwareVersion,
+        vin: systemInfoData.vin,
+        friendlyName: systemInfoData.friendlyName,
+        scaleType: systemInfoData.scaleType,
+        weightBroadcast: systemInfoData.weightBroadcast,
+        isFskEnabled: systemInfoData.isFskEnabled,
+        isConfigured: systemInfoData.isConfigured,
+      })
 
-      await loadSensorConfiguration()
+      // Set device details with the retrieved system info (legacy compatibility)
+      setDeviceDetails({
+        firmwareVersion: systemInfoData.firmwareVersion || "",
+        vin: systemInfoData.vin || "",
+        gvw: 0, // Not needed for SystemInfo display
+        gcw: 0, // Not needed for SystemInfo display
+        scaleStatus: 0, // Not needed for SystemInfo display
+        sequenceNumber: 0, // Not needed for SystemInfo display
+        uptime: 0, // Not needed for SystemInfo display
+        weightBroadcast: systemInfoData.weightBroadcast || false,
+        axleGroups: [], // Not used in this context
+        linkedDevices: [], // Not needed for SystemInfo display
+      })
+
+      // Process sensor configuration from the axle group configurations
+      const sensorConfigs: SensorInfo[] = []
+
+      for (const axleGroupConfig of systemInfoData.axleGroupConfigs) {
+        if (axleGroupConfig.sensorBitfield === 0) {
+          continue
+        }
+
+        let axleName = `Axle ${axleGroupConfig.groupNumber}`
+        
+        // Get display name from AxleGroupsService using the raw name
+        if (axleGroupConfig.name && axleGroupConfig.name.trim()) {
+          const displayName = AxleGroupsService.getDisplayForValue(axleGroupConfig.name)
+          if (displayName) {
+            axleName = displayName
+          } else {
+            // Fall back to the existing logic for backward compatibility
+            const cleanName = axleGroupConfig.name.replace(/\d+$/, "").trim()
+            if (cleanName && cleanName !== "axle" && !cleanName.match(/^axle #\d*$/i)) {
+              axleName = cleanName.charAt(0).toUpperCase() + cleanName.slice(1).toLowerCase()
+            }
+          }
+        }
+
+        const sensors = decodeSensorBitfield(axleGroupConfig.sensorBitfield)
+
+        sensorConfigs.push({
+          groupNumber: axleGroupConfig.groupNumber,
+          name: axleName,
+          sensors,
+          sensorBitfield: axleGroupConfig.sensorBitfield,
+        })
+
+        console.log(
+          `Loaded sensor config for group ${axleGroupConfig.groupNumber}: ${axleName} with sensors: ${sensors.join(", ")} (bitfield: 0x${axleGroupConfig.sensorBitfield.toString(16).padStart(2, "0")})`,
+        )
+      }
+
+      setSensorInfo(sensorConfigs)
 
       setConnectionProgress("System information loaded successfully")
     } catch (error) {
@@ -181,78 +252,6 @@ const SystemInfoScreen = () => {
       if (isMountedRef.current) {
         Alert.alert("Error", "Failed to load system information")
       }
-    }
-  }
-
-  // Read and display sensor configuration
-  const loadSensorConfiguration = async () => {
-    try {
-      const sensorConfigs: SensorInfo[] = []
-
-      for (let groupNumber = 1; groupNumber <= 7; groupNumber++) {
-        try {
-          const configUuid = BleConstants.getAxleGroupConfigUuid(groupNumber)
-          const configValue = await BleManager.readCharacteristic(
-            activeDevice.id,
-            BleConstants.IWEIGH_SERVICE_UUID,
-            configUuid,
-          )
-
-          let sensorBitfield = 0
-          if (configValue) {
-            const bytes = BleManager.decodeBase64ToBytes(configValue)
-            if (bytes.length > 0) {
-              sensorBitfield = bytes[0]
-            }
-          }
-
-          if (sensorBitfield === 0) {
-            continue
-          }
-
-          const nameUuid = BleConstants.getAxleGroupNameUuid(groupNumber)
-          const nameValue = await BleManager.readCharacteristic(activeDevice.id, BleConstants.IWEIGH_SERVICE_UUID, nameUuid)
-
-          let axleName = `Axle ${groupNumber}`
-          if (nameValue) {
-            const bytes = BleManager.decodeBase64ToBytes(nameValue)
-            const rawName = String.fromCharCode(...bytes.filter((b) => b > 0 && b < 127)).trim()
-
-            if (rawName && rawName.length > 0) {
-              // First try to get display name from AxleGroupsService using the raw name
-              const displayName = AxleGroupsService.getDisplayForValue(rawName)
-              if (displayName) {
-                axleName = displayName
-              } else {
-                // Fall back to the existing logic for backward compatibility
-                const cleanName = rawName.replace(/\d+$/, "").trim()
-                if (cleanName && cleanName !== "axle" && !cleanName.match(/^axle #\d*$/i)) {
-                  axleName = cleanName.charAt(0).toUpperCase() + cleanName.slice(1).toLowerCase()
-                }
-              }
-            }
-          }
-
-          const sensors = decodeSensorBitfield(sensorBitfield)
-
-          sensorConfigs.push({
-            groupNumber,
-            name: axleName,
-            sensors,
-            sensorBitfield,
-          })
-
-          console.log(
-            `Loaded sensor config for group ${groupNumber}: ${axleName} with sensors: ${sensors.join(", ")} (bitfield: 0x${sensorBitfield.toString(16).padStart(2, "0")})`,
-          )
-        } catch (error) {
-          console.warn(`Failed to read sensor config for group ${groupNumber}:`, error)
-        }
-      }
-
-      setSensorInfo(sensorConfigs)
-    } catch (error) {
-      console.error("Failed to load sensor configuration:", error)
     }
   }
 
@@ -321,14 +320,39 @@ const SystemInfoScreen = () => {
 
       console.log(`Starting factory reset for device: ${activeDevice.name} (${activeDevice.id})`)
 
-      // Clear device-specific cache so changes are reflected immediately
-      // This ensures any cached device data is removed since the device will be reset
-      BleManager.clearDeviceFromCache(activeDevice.id)
-      console.log(`Cleared cache for device: ${activeDevice.name}`)
+      // Update device cache and refresh global device list
+      const updatedDevice = { 
+        ...activeDevice,
+        // Mark device as factory reset to indicate it needs reconfiguration
+        isFactoryReset: true,
+        lastFactoryReset: Date.now(),
+      }
+      
+      try {
+        await BleManager.updateDeviceInCache(activeDevice.id, updatedDevice)
+        
+        // Clear device-specific cache so changes are reflected immediately
+        // This ensures any cached device data is removed since the device will be reset
+        BleManager.clearDeviceFromCache(activeDevice.id)
+        console.log(`Cleared cache for device: ${activeDevice.name}`)
 
-      // Force refresh of all devices to ensure UI reflects the reset state
-      await BleManager.refreshDevices()
-      console.log(`Refreshed device list after factory reset`)
+        // Force refresh of all devices to ensure UI reflects the reset state
+        await BleManager.refreshDevices()
+        console.log(`Refreshed device list after factory reset`)
+      } catch (refreshError) {
+        console.warn("Failed to refresh device after factory reset:", refreshError)
+      }
+      
+      // Refresh the shared device connection before proceeding
+      // This ensures DeviceDetailsScreen has updated data when user navigates back
+      try {
+        if (refresh) {
+          await refresh()
+          console.log("Shared device connection refreshed after factory reset")
+        }
+      } catch (refreshError) {
+        console.warn("Failed to refresh shared connection:", refreshError)
+      }
 
       // Cancel any ongoing operations for this device
       BleManager.cancelDeviceOperations(activeDevice.id)
@@ -470,15 +494,15 @@ const SystemInfoScreen = () => {
 
               <InfoRow label="Device Name" value={activeDevice.name} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               <InfoRow label="Serial Number" value={activeDevice.serialNumber} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
-              <InfoRow label="Scale Type" value={activeDevice.scaleType.toUpperCase()} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
-              {deviceDetails?.firmwareVersion && (
-                <InfoRow label="Firmware Version" value={deviceDetails.firmwareVersion} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
+              <InfoRow label="Scale Type" value={systemInfo?.scaleType?.toUpperCase() || "UNKNOWN"} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
+              {systemInfo?.firmwareVersion && (
+                <InfoRow label="Firmware Version" value={systemInfo.firmwareVersion} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               )}
-              {(deviceDetails?.vin || activeDevice.vin) && (
-                <InfoRow label="VIN" value={deviceDetails?.vin || activeDevice.vin} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
+              {systemInfo?.vin && (
+                <InfoRow label="VIN" value={systemInfo.vin} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               )}
-              {activeDevice.friendlyName && (
-                <InfoRow label="Asset ID" value={activeDevice.friendlyName} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
+              {systemInfo?.friendlyName && (
+                <InfoRow label="Asset ID" value={systemInfo.friendlyName} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               )}
               <InfoRow
                 label="Configuration Status"
@@ -487,10 +511,10 @@ const SystemInfoScreen = () => {
                     <View
                       style={[
                         styles.statusBadge,
-                        activeDevice.isConfigured ? styles.configuredBadge : styles.unconfiguredBadge,
+                        systemInfo?.isConfigured ? styles.configuredBadge : styles.unconfiguredBadge,
                       ]}
                     >
-                      <Text style={styles.statusBadgeText}>{activeDevice.isConfigured ? "CONFIGURED" : "SETUP REQUIRED"}</Text>
+                      <Text style={styles.statusBadgeText}>{systemInfo?.isConfigured ? "CONFIGURED" : "SETUP REQUIRED"}</Text>
                     </View>
                   </View>
                 }
@@ -500,7 +524,7 @@ const SystemInfoScreen = () => {
               />
               <InfoRow
                 label="Weight Broadcast"
-                value={activeDevice.weightBroadcastEnabled === false ? "Disabled" : "Enabled"}
+                value={systemInfo?.weightBroadcast === false ? "Disabled" : "Enabled"}
                 rowStyle={styles.infoRow}
                 labelStyle={styles.infoLabel}
                 valueStyle={styles.infoValue}
