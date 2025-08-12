@@ -410,8 +410,16 @@ const CalibrationScreen = () => {
 
       console.log(`Saved ${activeCalibrationType} calibration for group ${calibratingGroupNumber}: ${weightInKg}kg`)
 
-      // Update device cache to ensure other screens get updated data
+      // Update device cache and refresh global device list
+      const updatedDevice = { 
+        ...activeDevice,
+        // Include any relevant device properties that might be affected by calibration
+        lastCalibrationUpdate: Date.now(),
+      }
+      
       try {
+        await BleManager.updateDeviceInCache(activeDevice.id, updatedDevice)
+        
         // Also refresh the global device list for scan screen
         await BleManager.refreshDevices()
         console.log("Device cache updated after calibration save")

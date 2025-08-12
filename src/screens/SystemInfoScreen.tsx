@@ -39,6 +39,7 @@ const SystemInfoScreen = () => {
   const {
     device,
     isConnected,
+    refresh,
   } = useDeviceConnection(initialDevice, {
     isOwner: false,
     autoConnect: false,
@@ -319,14 +320,39 @@ const SystemInfoScreen = () => {
 
       console.log(`Starting factory reset for device: ${activeDevice.name} (${activeDevice.id})`)
 
-      // Clear device-specific cache so changes are reflected immediately
-      // This ensures any cached device data is removed since the device will be reset
-      BleManager.clearDeviceFromCache(activeDevice.id)
-      console.log(`Cleared cache for device: ${activeDevice.name}`)
+      // Update device cache and refresh global device list
+      const updatedDevice = { 
+        ...activeDevice,
+        // Mark device as factory reset to indicate it needs reconfiguration
+        isFactoryReset: true,
+        lastFactoryReset: Date.now(),
+      }
+      
+      try {
+        await BleManager.updateDeviceInCache(activeDevice.id, updatedDevice)
+        
+        // Clear device-specific cache so changes are reflected immediately
+        // This ensures any cached device data is removed since the device will be reset
+        BleManager.clearDeviceFromCache(activeDevice.id)
+        console.log(`Cleared cache for device: ${activeDevice.name}`)
 
-      // Force refresh of all devices to ensure UI reflects the reset state
-      await BleManager.refreshDevices()
-      console.log(`Refreshed device list after factory reset`)
+        // Force refresh of all devices to ensure UI reflects the reset state
+        await BleManager.refreshDevices()
+        console.log(`Refreshed device list after factory reset`)
+      } catch (refreshError) {
+        console.warn("Failed to refresh device after factory reset:", refreshError)
+      }
+      
+      // Refresh the shared device connection before proceeding
+      // This ensures DeviceDetailsScreen has updated data when user navigates back
+      try {
+        if (refresh) {
+          await refresh()
+          console.log("Shared device connection refreshed after factory reset")
+        }
+      } catch (refreshError) {
+        console.warn("Failed to refresh shared connection:", refreshError)
+      }
 
       // Cancel any ongoing operations for this device
       BleManager.cancelDeviceOperations(activeDevice.id)
