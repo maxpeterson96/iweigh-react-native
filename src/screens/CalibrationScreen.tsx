@@ -5,7 +5,6 @@ import {
   Text,
   ScrollView,
   TouchableOpacity,
-  Alert,
   ActivityIndicator,
   TextInput,
   Modal,
@@ -27,6 +26,7 @@ import { useConnection } from "../context/ConnectionContext"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
 import { useWeightFormatter } from "../hooks/useWeightFormatter"
 import AxleGroupsService from "../services/AxleGroupsService"
+import CustomAlert from "../components/CustomAlert"
 
 // CalibrationScreen: Handles calibration of axle groups for a device
 // NOTE: This screen relies on the shared device connection from DeviceDetailsScreen
@@ -77,6 +77,23 @@ const CalibrationScreen = () => {
   const [isSaving, setIsSaving] = useState(false)
   const [showGroupDropdown, setShowGroupDropdown] = useState(false)
   
+  // Custom alert state
+  const [alertConfig, setAlertConfig] = useState<{
+    visible: boolean
+    title: string
+    message?: string
+    buttons?: Array<{
+      text: string
+      onPress?: () => void
+      style?: "default" | "cancel" | "destructive"
+    }>
+  }>({
+    visible: false,
+    title: "",
+    message: "",
+    buttons: []
+  })
+  
   // Permissions using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
 
@@ -93,6 +110,29 @@ const CalibrationScreen = () => {
 
   // Use the connected device or fallback to initial device
   const activeDevice = device || initialDevice
+
+  // Helper function to show custom alerts
+  const showCustomAlert = (
+    title: string,
+    message?: string,
+    buttons?: Array<{
+      text: string
+      onPress?: () => void
+      style?: "default" | "cancel" | "destructive"
+    }>
+  ) => {
+    setAlertConfig({
+      visible: true,
+      title,
+      message,
+      buttons: buttons || [{ text: "OK" }]
+    })
+  }
+
+  // Helper function to hide custom alert
+  const hideCustomAlert = () => {
+    setAlertConfig(prev => ({ ...prev, visible: false }))
+  }
 
   // Helper function to get display name for axle group using shared AxleGroupsService
   const getAxleGroupDisplayName = (axleGroup: AxleGroupCalibration): string => {
@@ -139,7 +179,7 @@ const CalibrationScreen = () => {
           setLocalConnectionState("failed")
           setConnectionProgress("Connection failed")
           setIsLoading(false) // Stop loading to show main screen behind alert
-          Alert.alert(
+          showCustomAlert(
             "Connection Error", 
             "Unable to access device connection. Please return to the Device Details screen and ensure the device is connected, then try again.",
             [
@@ -177,7 +217,7 @@ const CalibrationScreen = () => {
   useEffect(() => {
     // Check permissions and redirect if no read access
     if (!permissionsLoading && !permissions.calibrationRead) {
-      Alert.alert(
+      showCustomAlert(
         "Permission Denied",
         getPermissionErrorMessage("calibrationRead"),
         [
@@ -185,8 +225,7 @@ const CalibrationScreen = () => {
             text: "OK",
             onPress: () => navigation.goBack(),
           },
-        ],
-        { cancelable: false }
+        ]
       )
     }
   }, [permissions.calibrationRead, permissionsLoading])
@@ -229,10 +268,10 @@ const CalibrationScreen = () => {
       if (calibrationData.axleGroups.length === 0) {
         setConnectionProgress("No axle groups configured")
         if (isMountedRef.current) {
-          Alert.alert(
+          showCustomAlert(
             "No Axle Groups Configured",
             "You need to configure axle groups before calibrating. Please set up axle groups first using the device configuration.",
-            [{ text: "OK", style: "cancel", onPress: () => navigation.goBack() }],
+            [{ text: "OK", style: "cancel", onPress: () => navigation.goBack() }]
           )
         }
         return
@@ -271,7 +310,7 @@ const CalibrationScreen = () => {
         const errorMessage = error instanceof Error ? error.message : "Unknown error"
         const isTimeoutError = errorMessage.includes("Device connection not available")
         
-        Alert.alert(
+        showCustomAlert(
           "Connection Error", 
           isTimeoutError 
             ? "Unable to access device connection. Please return to the Device Details screen and ensure the device is connected, then try again."
@@ -311,9 +350,9 @@ const CalibrationScreen = () => {
     if (!selectedAxleGroup) return
 
     if (activeCalibrationType && activeCalibrationType !== type) {
-      Alert.alert(
+      showCustomAlert(
         "Calibration in Progress",
-        `You are currently calibrating ${activeCalibrationType} weights. Please finish or cancel the current calibration before starting a new one.`,
+        `You are currently calibrating ${activeCalibrationType} weights. Please finish or cancel the current calibration before starting a new one.`
       )
       return
     }
@@ -351,21 +390,21 @@ const CalibrationScreen = () => {
 
     // Ensure we have a valid connection through shared connection
     if (!isConnected) {
-      Alert.alert("Connection Error", "Device is not connected. Please ensure the device is connected and try again.")
+      showCustomAlert("Connection Error", "Device is not connected. Please ensure the device is connected and try again.")
       return
     }
 
     // Parse user input and convert to kg for device storage
     const weightInUserUnit = Number.parseFloat(calibrationWeight)
     if (isNaN(weightInUserUnit) || weightInUserUnit < 0) {
-      Alert.alert("Invalid Weight", `Please enter a valid weight greater than or equal to 0 ${getUnitSymbol()}.`)
+      showCustomAlert("Invalid Weight", `Please enter a valid weight greater than or equal to 0 ${getUnitSymbol()}.`)
       return
     }
     
     // Convert from user's preferred unit to kg for device storage
     const weightInKg = Math.round(convertToKg(weightInUserUnit))
     if (weightInKg > 16777215) {
-      Alert.alert("Invalid Weight", `Weight is too large. Please enter a weight less than ${formatWeight(16777215, { showUnit: true })}.`)
+      showCustomAlert("Invalid Weight", `Weight is too large. Please enter a weight less than ${formatWeight(16777215, { showUnit: true })}.`)
       return
     }
 
@@ -443,16 +482,19 @@ const CalibrationScreen = () => {
       setCalibratingGroupNumber(null)
       setCalibrationWeight("")
 
-      Alert.alert("Calibration Saved", `${activeCalibrationType} weight calibration has been saved successfully.`)
+      showCustomAlert(
+        "Calibration Saved",
+        `${activeCalibrationType.charAt(0).toUpperCase() + activeCalibrationType.slice(1)} weight calibration has been saved successfully.`
+      )
     } catch (error) {
       console.error("Failed to save calibration:", error)
-      Alert.alert(
+      showCustomAlert(
         "Save Failed",
         `Failed to save calibration: ${error instanceof Error ? error.message : "Unknown error"}. Would you like to retry?`,
         [
           { text: "Cancel", style: "cancel" },
           { text: "Retry", onPress: () => saveCalibration() },
-        ],
+        ]
       )
     } finally {
       setIsSaving(false)
@@ -477,9 +519,9 @@ const CalibrationScreen = () => {
   // Handle selection of an axle group from the list
   const handleAxleGroupSelect = (group: AxleGroupCalibration) => {
     if (activeCalibrationType) {
-      Alert.alert(
+      showCustomAlert(
         "Calibration in Progress",
-        "Please finish or cancel the current calibration before selecting a different axle group.",
+        "Please finish or cancel the current calibration before selecting a different axle group."
       )
       return
     }
@@ -714,6 +756,15 @@ const CalibrationScreen = () => {
           </View>
         </View>
       </Modal>
+
+      {/* Custom Alert */}
+      <CustomAlert
+        visible={alertConfig.visible}
+        title={alertConfig.title}
+        message={alertConfig.message}
+        buttons={alertConfig.buttons}
+        onRequestClose={hideCustomAlert}
+      />
     </View>
   )
 }

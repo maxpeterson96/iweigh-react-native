@@ -1,6 +1,6 @@
 "use client"
 import { useState, useEffect, useCallback, useRef } from "react"
-import { View, Text, ScrollView, TouchableOpacity, Dimensions, Alert } from "react-native"
+import { View, Text, ScrollView, TouchableOpacity, Dimensions } from "react-native"
 import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
@@ -16,6 +16,7 @@ import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
 import InfoRow from "../components/InfoRow"
 import SensorCard from "../components/SensorCard"
+import CustomAlert from "../components/CustomAlert"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
 import AxleGroupsService from "../services/AxleGroupsService"
@@ -65,8 +66,47 @@ const SystemInfoScreen = () => {
   const [isLoading, setIsLoading] = useState(true)
   const [isResetting, setIsResetting] = useState(false)
 
+  // Custom alert state
+  const [alertConfig, setAlertConfig] = useState<{
+    visible: boolean
+    title: string
+    message?: string
+    buttons?: Array<{
+      text: string
+      onPress?: () => void
+      style?: "default" | "cancel" | "destructive"
+    }>
+  }>({
+    visible: false,
+    title: "",
+    message: "",
+    buttons: [],
+  })
+
   // Permissions using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
+
+  // Helper function to show custom alert
+  const showCustomAlert = (
+    title: string,
+    message?: string,
+    buttons?: Array<{
+      text: string
+      onPress?: () => void
+      style?: "default" | "cancel" | "destructive"
+    }>
+  ) => {
+    setAlertConfig({
+      visible: true,
+      title,
+      message,
+      buttons: buttons || [{ text: "OK" }],
+    })
+  }
+
+  const hideCustomAlert = () => {
+    setAlertConfig(prev => ({ ...prev, visible: false }))
+  }
 
   // Focus/unfocus handling
   useFocusEffect(
@@ -100,7 +140,7 @@ const SystemInfoScreen = () => {
     if (!permissionsLoading) {
       if (!permissions.configurationProfilesRead) {
         console.log("[SystemInfoScreen] Permission denied - showing alert")
-        Alert.alert(
+        showCustomAlert(
           "Permission Denied",
           getPermissionErrorMessage("configurationProfilesRead"),
           [
@@ -108,8 +148,7 @@ const SystemInfoScreen = () => {
               text: "OK",
               onPress: () => navigation.goBack(),
             },
-          ],
-          { cancelable: false },
+          ]
         )
       } else {
         console.log("[SystemInfoScreen] Permission granted - access allowed")
@@ -151,7 +190,7 @@ const SystemInfoScreen = () => {
         const errorMessage = error instanceof Error ? error.message : "Unknown error"
         const isTimeoutError = errorMessage.includes("Device connection not available")
         
-        Alert.alert(
+        showCustomAlert(
           "Connection Error", 
           isTimeoutError 
             ? "Unable to access device connection. Please return to the Device Details screen and ensure the device is connected, then try again."
@@ -250,7 +289,7 @@ const SystemInfoScreen = () => {
     } catch (error) {
       console.error("Failed to load system information:", error)
       if (isMountedRef.current) {
-        Alert.alert("Error", "Failed to load system information")
+        showCustomAlert("Error", "Failed to load system information")
       }
     }
   }
@@ -294,12 +333,12 @@ const SystemInfoScreen = () => {
   // Handle factory reset action and confirmation
   const handleFactoryReset = async () => {
     if (!permissions.configurationProfilesEdit) {
-      Alert.alert("Permission Denied", getPermissionErrorMessage("configurationProfilesEdit"))
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("configurationProfilesEdit"))
       return
     }
 
     if (connectionState !== "connected") {
-      Alert.alert("Error", "Device not connected. Please reconnect and try again.")
+      showCustomAlert("Error", "Device not connected. Please reconnect and try again.")
       return
     }
 
@@ -365,7 +404,7 @@ const SystemInfoScreen = () => {
         console.log(`Removed device ${activeDevice.name} from favorites after factory reset`)
       }
 
-      Alert.alert(
+      showCustomAlert(
         "Factory Reset Initiated",
         "The device has been reset to factory settings. The device will restart and all configuration will be lost.",
         [
@@ -373,17 +412,17 @@ const SystemInfoScreen = () => {
             text: "OK",
             onPress: () => navigation.navigate("Home"),
           },
-        ],
+        ]
       )
     } catch (error) {
       console.error("Factory reset error:", error)
-      Alert.alert(
+      showCustomAlert(
         "Reset Failed",
         `Failed to perform factory reset: ${error instanceof Error ? error.message : "Unknown error"}. Would you like to retry?`,
         [
           { text: "Cancel", style: "cancel" },
           { text: "Retry", onPress: () => handleFactoryReset() },
-        ],
+        ]
       )
     } finally {
       setIsResetting(false)
@@ -391,7 +430,7 @@ const SystemInfoScreen = () => {
   }
 
   const handleFinalFactoryResetConfirmation = () => {
-    Alert.alert(
+    showCustomAlert(
       "Final Confirmation",
       `You are about to perform a factory reset on:\n${activeDevice.name} (S/N: ${activeDevice.serialNumber})\n\nThis will permanently erase ALL data and cannot be undone.`,
       [
@@ -407,11 +446,11 @@ const SystemInfoScreen = () => {
 
   const confirmFactoryReset = () => {
     if (!permissions.configurationProfilesEdit) {
-      Alert.alert("Permission Denied", getPermissionErrorMessage("configurationProfilesEdit"))
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("configurationProfilesEdit"))
       return
     }
 
-    Alert.alert(
+    showCustomAlert(
       "Confirm Factory Reset",
       "This will reset the device to factory settings and erase ALL configuration data including:\n\n• Axle group configurations\n• Calibration data\n• Device settings\n• VIN and asset information\n\nThis action cannot be undone. Are you sure?",
       [
@@ -419,9 +458,13 @@ const SystemInfoScreen = () => {
         {
           text: "Reset Device",
           style: "destructive",
-          onPress: () => handleFinalFactoryResetConfirmation(),
+          onPress: () => {
+            // Close current alert first, then show final confirmation
+            hideCustomAlert()
+            setTimeout(() => handleFinalFactoryResetConfirmation(), 100)
+          },
         },
-      ],
+      ]
     )
   }
 
@@ -529,6 +572,13 @@ const SystemInfoScreen = () => {
         )}
 
       </ScrollView>
+      <CustomAlert
+        visible={alertConfig.visible}
+        title={alertConfig.title}
+        message={alertConfig.message}
+        buttons={alertConfig.buttons}
+        onRequestClose={hideCustomAlert}
+      />
     </View>
   )
 }
