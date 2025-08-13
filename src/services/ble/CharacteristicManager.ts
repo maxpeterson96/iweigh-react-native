@@ -1317,7 +1317,7 @@ export class CharacteristicManager {
 
         return diagnosticsData
       },
-      `read device diagnostics for ${deviceId}`,
+      "Reading Diagnostics Data",
       onProgress
     )
   }
@@ -1549,7 +1549,7 @@ export class CharacteristicManager {
 
         return systemInfo
       },
-      `Reading system info data`,
+      `Reading System Info Data`,
       onProgress,
       deviceId,
     )

@@ -4,7 +4,6 @@ import {
   View,
   Text,
   ScrollView,
-  Alert,
   TouchableOpacity,
   ActivityIndicator,
 } from "react-native"
@@ -23,6 +22,7 @@ import StatusCard from "../components/StatusCard"
 import SettingInput from "../components/SettingInput"
 import SettingSwitch from "../components/SettingSwitch"
 import SettingSelect from "../components/SettingSelect"
+import CustomAlert from "../components/CustomAlert"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
 import { useCreateDeviceConfigurationMutation } from "../store/apiSlice"
@@ -80,8 +80,30 @@ const SettingsScreen = () => {
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
 
+  // Custom Alert state
+  const [alertConfig, setAlertConfig] = useState({
+    visible: false,
+    title: "",
+    message: "",
+    buttons: [] as Array<{ text: string; onPress?: () => void; style?: "default" | "cancel" | "destructive" }>
+  })
+
   // Permissions using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
+
+  // Helper function to show custom alerts
+  const showCustomAlert = (
+    title: string, 
+    message: string, 
+    buttons: Array<{ text: string; onPress?: () => void; style?: "default" | "cancel" | "destructive" }> = [{ text: "OK" }]
+  ) => {
+    setAlertConfig({
+      visible: true,
+      title,
+      message,
+      buttons
+    })
+  }
 
   // API mutation hook
   const [createDeviceConfiguration] = useCreateDeviceConfigurationMutation()
@@ -115,7 +137,7 @@ const SettingsScreen = () => {
   // Check permissions on component mount
   useEffect(() => {
     if (!permissionsLoading && !permissions.preferencesRead) {
-      Alert.alert(
+      showCustomAlert(
         "Permission Denied",
         getPermissionErrorMessage("preferencesRead"),
         [
@@ -123,8 +145,7 @@ const SettingsScreen = () => {
             text: "OK",
             onPress: () => navigation.goBack(),
           },
-        ],
-        { cancelable: false },
+        ]
       )
     }
   }, [permissions.preferencesRead, permissionsLoading])
@@ -161,7 +182,7 @@ const SettingsScreen = () => {
         const errorMessage = error instanceof Error ? error.message : "Unknown error"
         const isTimeoutError = errorMessage.includes("Device connection not available")
         
-        Alert.alert(
+        showCustomAlert(
           "Connection Error", 
           isTimeoutError 
             ? "Unable to access device connection. Please return to the Device Details screen and ensure the device is connected, then try again."
@@ -222,7 +243,7 @@ const SettingsScreen = () => {
     } catch (error) {
       console.error("Failed to load settings:", error)
       if (isMountedRef.current) {
-        Alert.alert("Error", "Failed to load device settings")
+        showCustomAlert("Error", "Failed to load device settings")
       }
     }
   }
@@ -252,12 +273,12 @@ const SettingsScreen = () => {
   const handleSaveSettings = async () => {
     if (permissionsLoading) return // Wait for permissions to load
     if (!permissions.preferencesEdit) {
-      Alert.alert("Permission Denied", getPermissionErrorMessage("preferencesEdit"))
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("preferencesEdit"))
       return
     }
 
     if (connectionState !== "connected") {
-      Alert.alert("Error", "Device not connected. Please reconnect and try again.")
+      showCustomAlert("Error", "Device not connected. Please reconnect and try again.")
       return
     }
 
@@ -435,7 +456,7 @@ const SettingsScreen = () => {
         console.warn("Failed to refresh shared connection:", refreshError)
       }
 
-      Alert.alert("Success", "Device settings have been saved successfully.", [
+      showCustomAlert("Success", "Device settings have been saved successfully.", [
         {
           text: "OK",
           onPress: () => {
@@ -448,7 +469,7 @@ const SettingsScreen = () => {
       console.error("Save settings error:", error)
       setSaveState("error")
       setSaveProgress("Failed to save settings")
-      Alert.alert(
+      showCustomAlert(
         "Save Failed",
         `Failed to save settings to device: ${error instanceof Error ? error.message : "Unknown error"}. Would you like to retry?`,
         [
@@ -722,6 +743,15 @@ const SettingsScreen = () => {
           optionDescriptionStyle={styles.modalOptionDescription}
         />
       </AppModal>
+
+      {/* Custom Alert */}
+      <CustomAlert
+        visible={alertConfig.visible}
+        title={alertConfig.title}
+        message={alertConfig.message}
+        buttons={alertConfig.buttons}
+        onRequestClose={() => setAlertConfig(prev => ({ ...prev, visible: false }))}
+      />
     </ScrollView>
   )
 }

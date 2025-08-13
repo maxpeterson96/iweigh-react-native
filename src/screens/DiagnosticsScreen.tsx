@@ -1,6 +1,6 @@
 "use client"
 import { useState, useEffect, useCallback, useRef } from "react"
-import { View, Text, ScrollView, TouchableOpacity, Alert } from "react-native"
+import { View, Text, ScrollView, TouchableOpacity } from "react-native"
 import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
@@ -14,6 +14,7 @@ import { styles } from "./styles/DiagnosticsStyle"
 import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
 import InfoRow from "../components/InfoRow"
+import CustomAlert from "../components/CustomAlert"
 
 type DiagnosticsScreenRouteProp = RouteProp<RootStackParamList, "Diagnostics">
 type DiagnosticsNavigationProp = StackNavigationProp<RootStackParamList, "Diagnostics">
@@ -56,6 +57,45 @@ const DiagnosticsScreen = () => {
   const [isLoading, setIsLoading] = useState(true)
   const [isPolling, setIsPolling] = useState(false)
   const [configuredAxleGroups, setConfiguredAxleGroups] = useState<{ groupNumber: number; enabledSensors: number[] }[]>([])
+
+  // Custom alert state
+  const [alertConfig, setAlertConfig] = useState<{
+    visible: boolean
+    title: string
+    message?: string
+    buttons?: Array<{
+      text: string
+      onPress?: () => void
+      style?: "default" | "cancel" | "destructive"
+    }>
+  }>({
+    visible: false,
+    title: "",
+    message: "",
+    buttons: [],
+  })
+
+  // Helper function to show custom alert
+  const showCustomAlert = (
+    title: string,
+    message?: string,
+    buttons?: Array<{
+      text: string
+      onPress?: () => void
+      style?: "default" | "cancel" | "destructive"
+    }>
+  ) => {
+    setAlertConfig({
+      visible: true,
+      title,
+      message,
+      buttons: buttons || [{ text: "OK" }],
+    })
+  }
+
+  const hideCustomAlert = () => {
+    setAlertConfig(prev => ({ ...prev, visible: false }))
+  }
 
   // Keep latest diagnostics state in a ref for polling access
   useEffect(() => {
@@ -213,7 +253,7 @@ const DiagnosticsScreen = () => {
         const errorMessage = error instanceof Error ? error.message : "Unknown error"
         const isTimeoutError = errorMessage.includes("Device connection not available")
         
-        Alert.alert(
+        showCustomAlert(
           "Connection Error", 
           isTimeoutError 
             ? "Unable to access device connection. Please return to the Device Details screen and ensure the device is connected, then try again."
@@ -279,7 +319,7 @@ const DiagnosticsScreen = () => {
     } catch (error) {
       console.error("[DiagnosticsScreen] Failed to load diagnostics information:", error)
       if (!isPollingUpdate && isMountedRef.current) {
-        Alert.alert("Error", "Failed to load diagnostics information")
+        showCustomAlert("Error", "Failed to load diagnostics information")
       }
     }
   }
@@ -405,13 +445,6 @@ const DiagnosticsScreen = () => {
                     labelStyle={styles.infoLabel} 
                     valueStyle={styles.infoValue} 
                   />
-                  <InfoRow 
-                    label="Enabled Sensors" 
-                    value={axleGroup.enabledSensors.map(s => getSensorTypeName(s)).join(", ")} 
-                    rowStyle={styles.infoRow} 
-                    labelStyle={styles.infoLabel} 
-                    valueStyle={styles.infoValue} 
-                  />
 
                   {axleGroup.sensors.map((sensor) => (
                     <View key={sensor.sensorNumber} style={styles.sensorCard}>
@@ -420,8 +453,8 @@ const DiagnosticsScreen = () => {
                       <View style={styles.sensorDataGrid}>
                         <View style={styles.sensorDataRow}>
                           <View style={styles.sensorDataItem}>
-                            <Text style={styles.sensorDataLabel}>Current ADC</Text>
-                            <Text style={styles.sensorDataValue}>{sensor.currentAdc}</Text>
+                            <Text style={styles.sensorDataLabel}>Heavy ADC</Text>
+                            <Text style={styles.sensorDataValue}>{sensor.heavyAdc}</Text>
                           </View>
                           <View style={styles.sensorDataItem}>
                             <Text style={styles.sensorDataLabel}>Heavy Cal</Text>
@@ -431,19 +464,19 @@ const DiagnosticsScreen = () => {
                         
                         <View style={styles.sensorDataRow}>
                           <View style={styles.sensorDataItem}>
-                            <Text style={styles.sensorDataLabel}>Empty Cal</Text>
-                            <Text style={styles.sensorDataValue}>{formatWeight(sensor.emptyCalWeight)}</Text>
+                            <Text style={styles.sensorDataLabel}>Empty ADC</Text>
+                            <Text style={styles.sensorDataValue}>{sensor.emptyAdc}</Text>
                           </View>
                           <View style={styles.sensorDataItem}>
-                            <Text style={styles.sensorDataLabel}>Heavy ADC</Text>
-                            <Text style={styles.sensorDataValue}>{sensor.heavyAdc}</Text>
+                            <Text style={styles.sensorDataLabel}>Empty Cal</Text>
+                            <Text style={styles.sensorDataValue}>{formatWeight(sensor.emptyCalWeight)}</Text>
                           </View>
                         </View>
                         
                         <View style={styles.sensorDataRow}>
                           <View style={styles.sensorDataItem}>
-                            <Text style={styles.sensorDataLabel}>Empty ADC</Text>
-                            <Text style={styles.sensorDataValue}>{sensor.emptyAdc}</Text>
+                            <Text style={styles.sensorDataLabel}>Current ADC</Text>
+                            <Text style={styles.sensorDataValue}>{sensor.currentAdc}</Text>
                           </View>
                         </View>
                       </View>
@@ -455,6 +488,13 @@ const DiagnosticsScreen = () => {
           </>
         )}
       </ScrollView>
+      <CustomAlert
+        visible={alertConfig.visible}
+        title={alertConfig.title}
+        message={alertConfig.message}
+        buttons={alertConfig.buttons}
+        onRequestClose={hideCustomAlert}
+      />
     </View>
   )
 }

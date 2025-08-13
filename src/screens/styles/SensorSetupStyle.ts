@@ -450,6 +450,7 @@ export const styles = StyleSheet.create({
     borderTopRightRadius: 20,
     maxHeight: "85%",
     paddingBottom: 20,
+    flex: 1,
   },
   bottomSheetHeader: {
     flexDirection: "row",
@@ -473,7 +474,7 @@ export const styles = StyleSheet.create({
   },
   bottomSheetContent: {
     padding: 20,
-    maxHeight: 400,
+    flex: 1,
   },
   dropdownSection: {
     marginBottom: 24,
@@ -511,7 +512,6 @@ export const styles = StyleSheet.create({
     marginTop: 4,
     borderWidth: 1,
     borderColor: "#E5E5E5",
-    maxHeight: 150,
     overflow: "hidden",
     zIndex: 1000,
   },

@@ -950,7 +950,20 @@ const DeviceDetailsScreen = () => {
             <View style={styles.deviceHeaderLeft}>
               <View style={styles.infoRow}>
                 <Text style={styles.infoLabel}>Asset ID:</Text>
-                <Text style={styles.infoValue}>{displayDevice.friendlyName || displayDevice.name || "Loading..."}</Text>
+                <Text style={styles.infoValue}>
+                  {(() => {
+                    // Pattern to match MAC address-like formats (partial or full)
+                    const macAddressPattern = /([0-9A-Fa-f]{2}[:-]){2,5}([0-9A-Fa-f]{2})/;
+                    const friendlyName = displayDevice.friendlyName;
+                    
+                    // If friendlyName exists and contains MAC address pattern, use serialNumber instead
+                    if (friendlyName && macAddressPattern.test(friendlyName)) {
+                      return displayDevice.serialNumber || "Loading...";
+                    }
+                    
+                    return friendlyName || displayDevice.serialNumber || "Loading...";
+                  })()}
+                </Text>
               </View>
               <View style={styles.infoRow}>
                 <Text style={styles.infoLabel}>Device:</Text>
