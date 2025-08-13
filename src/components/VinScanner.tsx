@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet, Alert, Dimensions } from 'react-native'
 import { Camera, useCameraDevices, useCodeScanner } from 'react-native-vision-camera'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 interface VinScannerProps {
   isVisible: boolean
@@ -12,6 +13,7 @@ const VinScanner: React.FC<VinScannerProps> = ({ isVisible, onVinScanned, onClos
   const [hasPermission, setHasPermission] = useState(false)
   const devices = useCameraDevices()
   const device = devices.find(d => d.position === 'back')
+  const insets = useSafeAreaInsets()
 
   const codeScanner = useCodeScanner({
     codeTypes: ['code-128', 'code-39', 'pdf-417', 'data-matrix'],
@@ -128,7 +130,7 @@ const VinScanner: React.FC<VinScannerProps> = ({ isVisible, onVinScanned, onClos
         />
       )}
       <View style={styles.overlay}>
-        <View style={styles.header}>
+        <View style={[styles.header, { top: 50 + insets.top }]}>
           <TouchableOpacity style={styles.closeButton} onPress={onClose}>
             <Text style={styles.closeButtonText}>✕</Text>
           </TouchableOpacity>
@@ -141,7 +143,7 @@ const VinScanner: React.FC<VinScannerProps> = ({ isVisible, onVinScanned, onClos
             <View style={[styles.scanCorner, styles.scanCornerBottomRight]} />
           </View>
         </View>
-        <View style={styles.footer}>
+        <View style={[styles.footer, { paddingBottom: 24 + insets.bottom }]}>
           <View style={styles.instructionCard}>
             <Text style={styles.instructionTitle}>Scanning Tips</Text>
             <Text style={styles.instructionText}>
@@ -181,7 +183,6 @@ const styles = StyleSheet.create({
   },
   header: {
     position: 'absolute',
-    top: 50,
     right: 20,
     zIndex: 10,
   },
