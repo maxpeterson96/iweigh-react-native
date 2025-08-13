@@ -1,6 +1,7 @@
 import React from "react"
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs"
 import { View, Text, StyleSheet } from "react-native"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
 import ScanScreen from "./ScanScreen"
 import QRScannerScreen from "./QRScannerScreen"
 
@@ -27,6 +28,8 @@ const PreconfigScreen = () => {
 }
 
 const HomeScreen = () => {
+  const insets = useSafeAreaInsets()
+  
   return (
     <Tab.Navigator
       initialRouteName="ScanTab"
@@ -48,20 +51,20 @@ const HomeScreen = () => {
             <Text style={{ 
               fontSize: size - 4, 
               fontWeight: "600",
-              color: focused ? "#1D4185" : "#9CA3AF" 
+              color: focused ? "#FFFFFF" : "rgba(255, 255, 255, 0.6)" 
             }}>
               {iconText}
             </Text>
           )
         },
-        tabBarActiveTintColor: "#1D4185",
-        tabBarInactiveTintColor: "#9CA3AF",
+        tabBarActiveTintColor: "#FFFFFF",
+        tabBarInactiveTintColor: "rgba(255, 255, 255, 0.6)",
         tabBarStyle: {
-          backgroundColor: "#FFFFFF",
-          borderTopColor: "#E2E8F0",
+          backgroundColor: "#1D4185",
+          borderTopColor: "#2563EB",
           borderTopWidth: 1,
-          height: 60,
-          paddingBottom: 5,
+          height: 60 + insets.bottom,
+          paddingBottom: insets.bottom + 5,
           paddingTop: 5,
         },
         tabBarLabelStyle: {
