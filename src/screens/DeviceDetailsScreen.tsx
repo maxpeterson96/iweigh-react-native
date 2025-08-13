@@ -8,9 +8,6 @@ import { BleManager } from "../services/BleManager"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useConnection } from "../context/ConnectionContext"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
-import { useDispatch } from "react-redux"
-import { startAutoReconnect, handleUnexpectedDisconnection } from "../store/deviceConnectionSlice"
-import type { AppDispatch } from "../store/store"
 import ReconnectionIndicator from "../components/ReconnectionIndicator"
 import LinkedAssetItem from "../components/LinkedAssetItem"
 import type { AxleGroup } from "../types/Device"
@@ -35,7 +32,6 @@ const DeviceDetailsScreen = () => {
   const navigation = useNavigation<DeviceDetailsNavigationProp>()
   const insets = useSafeAreaInsets()
   const { device: initialDevice } = route.params
-  const dispatch = useDispatch<AppDispatch>()
   const { formatWeight } = useWeightFormatter()
 
   // Initialize device connection as owner with auto-connect and auto-disconnect
@@ -46,6 +42,8 @@ const DeviceDetailsScreen = () => {
     error,
     isInitialLoading,
     isConnected,
+    triggerAutoReconnect,
+    handleUnexpectedDisconnection,
   } = useDeviceConnection(initialDevice, {
     isOwner: true,
     autoConnect: true,
@@ -148,7 +146,7 @@ const DeviceDetailsScreen = () => {
     }
   }, [connectionState, device?.id, setReconnecting, clearReconnecting])
 
-  // Connection monitoring with automatic reconnection
+  // Connection monitoring - trigger auto-reconnection when disconnection is detected
   useEffect(() => {
     let connectionCheckInterval: NodeJS.Timeout | null = null
 
@@ -159,13 +157,28 @@ const DeviceDetailsScreen = () => {
           const isStillConnected = await BleManager.isDeviceConnected(device.id)
           
           if (!isStillConnected && connectionState === "connected") {
-            console.log(`Device ${device.name} disconnected unexpectedly, triggering auto-reconnection`)
+            console.log(`Device ${device.name} disconnected unexpectedly, stopping polling and triggering auto-reconnection`)
             
-            // Handle unexpected disconnection
-            dispatch(handleUnexpectedDisconnection())
+            // Stop all polling immediately to prevent further BLE errors
+            if (pollingIntervalRef.current) {
+              clearInterval(pollingIntervalRef.current)
+              pollingIntervalRef.current = null
+              setIsPollingLinkedAssets(false)
+            }
             
-            // Start auto-reconnection process
-            dispatch(startAutoReconnect())
+            if (weightPollingIntervalRef.current) {
+              clearInterval(weightPollingIntervalRef.current)
+              weightPollingIntervalRef.current = null
+              setIsPollingWeights(false)
+            }
+            
+            // First mark the connection as unexpectedly disconnected
+            handleUnexpectedDisconnection()
+            
+            // Wait a moment for state to update, then trigger auto-reconnection
+            setTimeout(() => {
+              triggerAutoReconnect()
+            }, 100)
           }
         } catch (error) {
           console.error("Error checking connection status:", error)
@@ -178,7 +191,7 @@ const DeviceDetailsScreen = () => {
         clearInterval(connectionCheckInterval)
       }
     }
-  }, [device?.id, connectionState, dispatch])
+  }, [device?.id, device?.name, connectionState, triggerAutoReconnect, handleUnexpectedDisconnection])
 
   // Handle screen focus/blur for polling management
   useFocusEffect(
@@ -518,7 +531,7 @@ const DeviceDetailsScreen = () => {
       setIsPollingLinkedAssets(false)
       setIsPollingWeights(false)
 
-      console.log("POLLING_CLEANUP", "Cleanup - stopping polling", {
+      console.log("POLLING_CLEANUP", "Cleanup - stopping polling and disconnecting device", {
         deviceId: device?.id,
         deviceName: device?.name,
       })
@@ -532,6 +545,9 @@ const DeviceDetailsScreen = () => {
         clearInterval(weightPollingIntervalRef.current)
         weightPollingIntervalRef.current = null
       }
+
+      // Always clear reconnection state/context on unmount
+      clearReconnecting()
     }
   }, [isConnected, device?.id, device?.name, isScreenFocused, startWeightPolling, startLinkedAssetsPolling])
 
@@ -727,25 +743,6 @@ const DeviceDetailsScreen = () => {
       ]}
       showsVerticalScrollIndicator={false}
     >
-      {/* DEPRECATED: Unconfigured warning card */}
-      {/* 
-      {!displayDevice.isConfigured && (
-        <TouchableOpacity style={styles.warningCard} onPress={handleSetupDevice}>
-          <View style={styles.warningIcon}>
-            <Text style={styles.warningIconText}>⚠️</Text>
-          </View>
-          <View style={styles.warningContent}>
-            <Text style={styles.warningTitle}>Device Not Configured</Text>
-            <Text style={styles.warningMessage}>
-              This device needs to be configured before it can provide accurate weight data. Tap to configure now.
-            </Text>
-          </View>
-          <View style={styles.warningArrow}>
-            <Text style={styles.warningArrowText}>→</Text>
-          </View>
-        </TouchableOpacity>
-      )}
-      */}
 
       {/* Main device card with header and axle weights */}
       <View style={[

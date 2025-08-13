@@ -12,6 +12,7 @@ import {
   clearConnection,
   clearError,
   startAutoReconnect,
+  handleUnexpectedDisconnection,
   ConnectionState,
 } from '../store/deviceConnectionSlice'
 
@@ -38,6 +39,7 @@ export interface UseDeviceConnectionReturn {
   disconnect: () => Promise<void>
   clearConnectionError: () => void
   triggerAutoReconnect: () => Promise<void>
+  handleUnexpectedDisconnection: () => void
   
   // Status helpers
   isConnected: boolean
@@ -61,6 +63,7 @@ export const useDeviceConnection = (
   } = options
 
   // Select state from Redux store
+  const deviceConnectionState = useSelector((state: RootState) => state.deviceConnection)
   const {
     device,
     deviceDetails,
@@ -70,7 +73,7 @@ export const useDeviceConnection = (
     isInitialLoading,
     isOwner: storeIsOwner,
     lastUpdated,
-  } = useSelector((state: RootState) => state.deviceConnection)
+  } = deviceConnectionState
 
   // Set ownership on mount
   useEffect(() => {
@@ -166,12 +169,18 @@ export const useDeviceConnection = (
   const triggerAutoReconnect = useCallback(async () => {
     if (!isMountedRef.current) return
 
+    console.log('[Hook] triggerAutoReconnect called')
     try {
-      await dispatch(startAutoReconnect()).unwrap()
-      console.log('Auto-reconnection completed successfully')
+      const result = await dispatch(startAutoReconnect()).unwrap()
+      console.log('Auto-reconnection completed successfully', result)
     } catch (error) {
       console.error("Auto-reconnection error:", error)
     }
+  }, [dispatch])
+
+  const handleUnexpectedDisconnectionAction = useCallback(() => {
+    console.log('[Hook] handleUnexpectedDisconnection called')
+    dispatch(handleUnexpectedDisconnection())
   }, [dispatch])
 
   // Status helpers
@@ -197,6 +206,7 @@ export const useDeviceConnection = (
     disconnect,
     clearConnectionError,
     triggerAutoReconnect,
+    handleUnexpectedDisconnection: handleUnexpectedDisconnectionAction,
     
     // Status helpers
     isConnected,
