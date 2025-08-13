@@ -1015,7 +1015,7 @@ export class CharacteristicManager {
 
         return { axleGroups }
       },
-      "Reading calibration screen data",
+      "Reading Calibration data",
       onProgress,
       deviceId,
     )
@@ -1549,7 +1549,7 @@ export class CharacteristicManager {
 
         return systemInfo
       },
-      `Reading System Info Data`,
+      `Reading System Information Data`,
       onProgress,
       deviceId,
     )
