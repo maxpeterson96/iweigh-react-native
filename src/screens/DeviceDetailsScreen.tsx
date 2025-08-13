@@ -1,6 +1,6 @@
 "use client"
 import { useState, useEffect, useRef, useCallback } from "react"
-import { View, Text, ScrollView, Alert, TouchableOpacity, Dimensions, Platform, Animated } from "react-native"
+import { View, Text, ScrollView, TouchableOpacity, Dimensions, Platform, Animated } from "react-native"
 import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import * as Progress from 'react-native-progress'
@@ -10,6 +10,7 @@ import { useConnection } from "../context/ConnectionContext"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
 import ReconnectionIndicator from "../components/ReconnectionIndicator"
 import LinkedAssetItem from "../components/LinkedAssetItem"
+import CustomAlert from "../components/CustomAlert"
 import type { AxleGroup } from "../types/Device"
 import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
@@ -80,6 +81,12 @@ const DeviceDetailsScreen = () => {
   const toastOpacity = useRef(new Animated.Value(0)).current
   const toastTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
+  // Custom alert state
+  const [alertVisible, setAlertVisible] = useState(false)
+  const [alertTitle, setAlertTitle] = useState("")
+  const [alertMessage, setAlertMessage] = useState("")
+  const [alertButtons, setAlertButtons] = useState<Array<{text: string, onPress?: () => void, style?: "default" | "cancel" | "destructive"}>>([])
+
   const POLLING_INTERVAL = 1000 // 1 second for linked assets
   const WEIGHT_POLLING_INTERVAL = 1000 // 1 second for GVW/GCW
   const BLE_TIMEOUT = 60000
@@ -113,12 +120,20 @@ const DeviceDetailsScreen = () => {
     showToast(message, toastState, toastActions)
   }
 
+  // Custom alert helper function
+  const showCustomAlert = (title: string, message: string, buttons: Array<{text: string, onPress?: () => void, style?: "default" | "cancel" | "destructive"}> = [{text: "OK"}]) => {
+    setAlertTitle(title)
+    setAlertMessage(message)
+    setAlertButtons(buttons)
+    setAlertVisible(true)
+  }
+
   // Handle connection errors by showing alert and navigating back
   useEffect(() => {
     if (error && connectionState === "failed") {
       const isConnectionError = error.includes("not connected") || error.includes("disconnected")
       
-      Alert.alert(
+      showCustomAlert(
         isConnectionError ? "Connection Failed" : "Reading Failed",
         isConnectionError 
           ? `Failed to connect to ${initialDevice.name || "device"}. Please try again.`
@@ -645,7 +660,7 @@ const DeviceDetailsScreen = () => {
     setShowDropdownMenu(false)
     if (permissionsLoading) return // Wait for permissions to load
     if (!permissions.sensorSetupRead) {
-      Alert.alert("Permission Denied", getPermissionErrorMessage("sensorSetupRead"))
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("sensorSetupRead"))
       return
     }
     navigation.navigate("SensorSetup", { device: displayDevice })
@@ -655,7 +670,7 @@ const DeviceDetailsScreen = () => {
     setShowDropdownMenu(false)
     if (permissionsLoading) return // Wait for permissions to load
     if (!permissions.sensorSetupRead) {
-      Alert.alert("Permission Denied", getPermissionErrorMessage("sensorSetupRead"))
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("sensorSetupRead"))
       return
     }
     navigation.navigate("SensorSetup", { device: displayDevice })
@@ -665,7 +680,7 @@ const DeviceDetailsScreen = () => {
     setShowDropdownMenu(false)
     if (permissionsLoading) return // Wait for permissions to load
     if (!permissions.calibrationRead) {
-      Alert.alert("Permission Denied", getPermissionErrorMessage("calibrationRead"))
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("calibrationRead"))
       return
     }
     navigation.navigate("Calibration", { device: displayDevice })
@@ -675,7 +690,7 @@ const DeviceDetailsScreen = () => {
     setShowDropdownMenu(false)
     if (permissionsLoading) return // Wait for permissions to load
     if (!permissions.preferencesRead) {
-      Alert.alert("Permission Denied", getPermissionErrorMessage("preferencesRead"))
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("preferencesRead"))
       return
     }
     navigation.navigate("Settings", { device: displayDevice })
@@ -685,7 +700,7 @@ const DeviceDetailsScreen = () => {
     setShowDropdownMenu(false)
     if (permissionsLoading) return // Wait for permissions to load
     if (!permissions.configurationProfilesRead) {
-      Alert.alert("Permission Denied", getPermissionErrorMessage("configurationProfilesRead"))
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("configurationProfilesRead"))
       return
     }
     navigation.navigate("SystemInfo", { device: displayDevice })
@@ -695,7 +710,7 @@ const DeviceDetailsScreen = () => {
     setShowDropdownMenu(false)
     if (permissionsLoading) return // Wait for permissions to load
     if (!permissions.linkedAssetsRead) {
-      Alert.alert("Permission Denied", getPermissionErrorMessage("linkedAssetsRead"))
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("linkedAssetsRead"))
       return
     }
     navigation.navigate("LinkedVehicles", { device: displayDevice })
@@ -1026,6 +1041,15 @@ const DeviceDetailsScreen = () => {
       message={toastMessage}
       visible={toastVisible}
       opacity={toastOpacity}
+    />
+    
+    {/* Custom Alert */}
+    <CustomAlert
+      visible={alertVisible}
+      title={alertTitle}
+      message={alertMessage}
+      buttons={alertButtons}
+      onRequestClose={() => setAlertVisible(false)}
     />
     </View>
   )
