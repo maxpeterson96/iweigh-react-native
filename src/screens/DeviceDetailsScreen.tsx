@@ -1,6 +1,6 @@
 "use client"
 import { useState, useEffect, useRef, useCallback } from "react"
-import { View, Text, ScrollView, Alert, TouchableOpacity, Dimensions, Platform, Animated } from "react-native"
+import { View, Text, ScrollView, TouchableOpacity, Dimensions, Platform, Animated } from "react-native"
 import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import * as Progress from 'react-native-progress'
@@ -8,11 +8,9 @@ import { BleManager } from "../services/BleManager"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useConnection } from "../context/ConnectionContext"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
-import { useDispatch } from "react-redux"
-import { startAutoReconnect, handleUnexpectedDisconnection } from "../store/deviceConnectionSlice"
-import type { AppDispatch } from "../store/store"
 import ReconnectionIndicator from "../components/ReconnectionIndicator"
 import LinkedAssetItem from "../components/LinkedAssetItem"
+import CustomAlert from "../components/CustomAlert"
 import type { AxleGroup } from "../types/Device"
 import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
@@ -37,7 +35,6 @@ const DeviceDetailsScreen = () => {
   const navigation = useNavigation<DeviceDetailsNavigationProp>()
   const insets = useSafeAreaInsets()
   const { device: initialDevice } = route.params
-  const dispatch = useDispatch<AppDispatch>()
   const { formatWeight } = useWeightFormatter()
 
   // Initialize device connection as owner with auto-connect and auto-disconnect
@@ -48,6 +45,8 @@ const DeviceDetailsScreen = () => {
     error,
     isInitialLoading,
     isConnected,
+    triggerAutoReconnect,
+    handleUnexpectedDisconnection,
   } = useDeviceConnection(initialDevice, {
     isOwner: true,
     autoConnect: true,
@@ -83,6 +82,12 @@ const DeviceDetailsScreen = () => {
   const [toastVisible, setToastVisible] = useState(false)
   const toastOpacity = useRef(new Animated.Value(0)).current
   const toastTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+
+  // Custom alert state
+  const [alertVisible, setAlertVisible] = useState(false)
+  const [alertTitle, setAlertTitle] = useState("")
+  const [alertMessage, setAlertMessage] = useState("")
+  const [alertButtons, setAlertButtons] = useState<Array<{text: string, onPress?: () => void, style?: "default" | "cancel" | "destructive"}>>([])
 
   const POLLING_INTERVAL = 1000 // 1 second for linked assets
   const WEIGHT_POLLING_INTERVAL = 1000 // 1 second for GVW/GCW
@@ -129,6 +134,14 @@ const DeviceDetailsScreen = () => {
   // Toast helper function using shared utility
   const displayToast = (message: string) => {
     showToast(message, toastState, toastActions)
+  }
+
+  // Custom alert helper function
+  const showCustomAlert = (title: string, message: string, buttons: Array<{text: string, onPress?: () => void, style?: "default" | "cancel" | "destructive"}> = [{text: "OK"}]) => {
+    setAlertTitle(title)
+    setAlertMessage(message)
+    setAlertButtons(buttons)
+    setAlertVisible(true)
   }
 
   // Registration check and alert functions
@@ -290,7 +303,7 @@ const DeviceDetailsScreen = () => {
     if (error && connectionState === "failed") {
       const isConnectionError = error.includes("not connected") || error.includes("disconnected")
       
-      Alert.alert(
+      showCustomAlert(
         isConnectionError ? "Connection Failed" : "Reading Failed",
         isConnectionError 
           ? `Failed to connect to ${initialDevice.name || "device"}. Please try again.`
@@ -318,7 +331,7 @@ const DeviceDetailsScreen = () => {
     }
   }, [connectionState, device?.id, setReconnecting, clearReconnecting])
 
-  // Connection monitoring with automatic reconnection
+  // Connection monitoring - trigger auto-reconnection when disconnection is detected
   useEffect(() => {
     let connectionCheckInterval: NodeJS.Timeout | null = null
 
@@ -329,13 +342,28 @@ const DeviceDetailsScreen = () => {
           const isStillConnected = await BleManager.isDeviceConnected(device.id)
           
           if (!isStillConnected && connectionState === "connected") {
-            console.log(`Device ${device.name} disconnected unexpectedly, triggering auto-reconnection`)
+            console.log(`Device ${device.name} disconnected unexpectedly, stopping polling and triggering auto-reconnection`)
             
-            // Handle unexpected disconnection
-            dispatch(handleUnexpectedDisconnection())
+            // Stop all polling immediately to prevent further BLE errors
+            if (pollingIntervalRef.current) {
+              clearInterval(pollingIntervalRef.current)
+              pollingIntervalRef.current = null
+              setIsPollingLinkedAssets(false)
+            }
             
-            // Start auto-reconnection process
-            dispatch(startAutoReconnect())
+            if (weightPollingIntervalRef.current) {
+              clearInterval(weightPollingIntervalRef.current)
+              weightPollingIntervalRef.current = null
+              setIsPollingWeights(false)
+            }
+            
+            // First mark the connection as unexpectedly disconnected
+            handleUnexpectedDisconnection()
+            
+            // Wait a moment for state to update, then trigger auto-reconnection
+            setTimeout(() => {
+              triggerAutoReconnect()
+            }, 100)
           }
         } catch (error) {
           console.error("Error checking connection status:", error)
@@ -348,7 +376,7 @@ const DeviceDetailsScreen = () => {
         clearInterval(connectionCheckInterval)
       }
     }
-  }, [device?.id, connectionState, dispatch])
+  }, [device?.id, device?.name, connectionState, triggerAutoReconnect, handleUnexpectedDisconnection])
 
   // Check device registration status as soon as we have device info (not waiting for connection)
   useEffect(() => {
@@ -710,7 +738,7 @@ const DeviceDetailsScreen = () => {
       setIsPollingLinkedAssets(false)
       setIsPollingWeights(false)
 
-      console.log("POLLING_CLEANUP", "Cleanup - stopping polling", {
+      console.log("POLLING_CLEANUP", "Cleanup - stopping polling and disconnecting device", {
         deviceId: device?.id,
         deviceName: device?.name,
       })
@@ -724,6 +752,9 @@ const DeviceDetailsScreen = () => {
         clearInterval(weightPollingIntervalRef.current)
         weightPollingIntervalRef.current = null
       }
+
+      // Always clear reconnection state/context on unmount
+      clearReconnecting()
     }
   }, [isConnected, device?.id, device?.name, isScreenFocused, startWeightPolling, startLinkedAssetsPolling])
 
@@ -821,7 +852,7 @@ const DeviceDetailsScreen = () => {
     setShowDropdownMenu(false)
     if (permissionsLoading) return // Wait for permissions to load
     if (!permissions.sensorSetupRead) {
-      Alert.alert("Permission Denied", getPermissionErrorMessage("sensorSetupRead"))
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("sensorSetupRead"))
       return
     }
     navigation.navigate("SensorSetup", { device: displayDevice })
@@ -831,7 +862,7 @@ const DeviceDetailsScreen = () => {
     setShowDropdownMenu(false)
     if (permissionsLoading) return // Wait for permissions to load
     if (!permissions.sensorSetupRead) {
-      Alert.alert("Permission Denied", getPermissionErrorMessage("sensorSetupRead"))
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("sensorSetupRead"))
       return
     }
     navigation.navigate("SensorSetup", { device: displayDevice })
@@ -841,7 +872,7 @@ const DeviceDetailsScreen = () => {
     setShowDropdownMenu(false)
     if (permissionsLoading) return // Wait for permissions to load
     if (!permissions.calibrationRead) {
-      Alert.alert("Permission Denied", getPermissionErrorMessage("calibrationRead"))
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("calibrationRead"))
       return
     }
     navigation.navigate("Calibration", { device: displayDevice })
@@ -851,7 +882,7 @@ const DeviceDetailsScreen = () => {
     setShowDropdownMenu(false)
     if (permissionsLoading) return // Wait for permissions to load
     if (!permissions.preferencesRead) {
-      Alert.alert("Permission Denied", getPermissionErrorMessage("preferencesRead"))
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("preferencesRead"))
       return
     }
     navigation.navigate("Settings", { device: displayDevice })
@@ -861,7 +892,7 @@ const DeviceDetailsScreen = () => {
     setShowDropdownMenu(false)
     if (permissionsLoading) return // Wait for permissions to load
     if (!permissions.configurationProfilesRead) {
-      Alert.alert("Permission Denied", getPermissionErrorMessage("configurationProfilesRead"))
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("configurationProfilesRead"))
       return
     }
     navigation.navigate("SystemInfo", { device: displayDevice })
@@ -871,7 +902,7 @@ const DeviceDetailsScreen = () => {
     setShowDropdownMenu(false)
     if (permissionsLoading) return // Wait for permissions to load
     if (!permissions.linkedAssetsRead) {
-      Alert.alert("Permission Denied", getPermissionErrorMessage("linkedAssetsRead"))
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("linkedAssetsRead"))
       return
     }
     navigation.navigate("LinkedVehicles", { device: displayDevice })
@@ -919,25 +950,6 @@ const DeviceDetailsScreen = () => {
       ]}
       showsVerticalScrollIndicator={false}
     >
-      {/* DEPRECATED: Unconfigured warning card */}
-      {/* 
-      {!displayDevice.isConfigured && (
-        <TouchableOpacity style={styles.warningCard} onPress={handleSetupDevice}>
-          <View style={styles.warningIcon}>
-            <Text style={styles.warningIconText}>⚠️</Text>
-          </View>
-          <View style={styles.warningContent}>
-            <Text style={styles.warningTitle}>Device Not Configured</Text>
-            <Text style={styles.warningMessage}>
-              This device needs to be configured before it can provide accurate weight data. Tap to configure now.
-            </Text>
-          </View>
-          <View style={styles.warningArrow}>
-            <Text style={styles.warningArrowText}>→</Text>
-          </View>
-        </TouchableOpacity>
-      )}
-      */}
 
       {/* Main device card with header and axle weights */}
       <View style={[
@@ -1226,6 +1238,15 @@ const DeviceDetailsScreen = () => {
       message={toastMessage}
       visible={toastVisible}
       opacity={toastOpacity}
+    />
+    
+    {/* Custom Alert */}
+    <CustomAlert
+      visible={alertVisible}
+      title={alertTitle}
+      message={alertMessage}
+      buttons={alertButtons}
+      onRequestClose={() => setAlertVisible(false)}
     />
     </View>
   )
