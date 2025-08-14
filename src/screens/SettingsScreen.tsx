@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
 } from "react-native"
 import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/native"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
 import { BleConstants } from "../constants/BleConstants"
 import type { DeviceSettings, IWeighDevice } from "../types/Device"
@@ -41,6 +42,7 @@ const SettingsScreen = () => {
   const navigation = useNavigation<SettingsNavigationProp>()
   const { device: initialDevice } = route.params
   const isMountedRef = useRef(true)
+  const insets = useSafeAreaInsets()
 
   // Use shared device connection (not as owner - DeviceDetailsScreen owns it)
   const {
@@ -617,7 +619,7 @@ const SettingsScreen = () => {
 
       {/* Save Button */}
       {connectionState === "connected" && (
-        <View style={styles.saveSection}>
+        <View style={[styles.saveSection, { paddingBottom: insets.bottom + 20 }]}>
           <TouchableOpacity
             style={[
               styles.saveButton,
