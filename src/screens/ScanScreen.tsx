@@ -1,4 +1,4 @@
-import React, { useLayoutEffect } from "react"
+import React from "react"
 import { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import {
   View,
@@ -10,7 +10,6 @@ import {
   ActivityIndicator,
   TextInput,
   Dimensions,
-  Platform,
 } from "react-native"
 import { useNavigation, useFocusEffect } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
@@ -27,6 +26,7 @@ import BottomSheetModal from "../components/BottomSheetModal"
 import FilterOption from "../components/FilterOption"
 import SignalBars from "../components/SignalBars"
 import DeviceCard from "../components/DeviceCard"
+import LinkedAssetsCard from "../components/LinkedAssetsCard"
 import AuthenticationService from "../services/AuthenticationService"
 import AxleGroupsService from "../services/AxleGroupsService"
 import SideModal from "../components/SideModal"
@@ -85,7 +85,7 @@ const BottomSheet = ({ visible, onClose, children }: any) => {
   )
 }
 
-const ScanScreen = (props: any) => {
+const ScanScreen = () => {
   const navigation = useNavigation<ScanScreenNavigationProp>()
   const insets = useSafeAreaInsets()
   const { formatWeight } = useWeightFormatter()
@@ -108,7 +108,7 @@ const ScanScreen = (props: any) => {
     quickWeigh: false,
   })
   const [showFilterModal, setShowFilterModal] = useState(false)
-  const [isRestarting, setIsRestarting] = useState(false)
+  const [_isRestarting, setIsRestarting] = useState(false)
   const [signedIn, setSignedIn] = useState<boolean>(false)
   const [showHeaderMenu, setShowHeaderMenu] = useState(false)
 
@@ -170,7 +170,7 @@ const ScanScreen = (props: any) => {
   };
 
   // Throttle device list updates to reduce flickering
-  const lastVisualUpdateRef = useRef<number>(0);
+  const _lastVisualUpdateRef = useRef<number>(0);
 
   const handleRealTimeUpdates = useCallback(
     (updatedDevices: IWeighDevice[]) => {
@@ -683,10 +683,66 @@ const ScanScreen = (props: any) => {
     }, 200)
   }, [])
 
+  // Process devices to create truck-trailer relationships
+  const processedDevicesWithLinkedAssets = useMemo(() => {
+    console.log("scan_screen", "Processing devices for linked asset relationships...")
+
+    // Create a map of all devices by serial number for quick lookup
+    const devicesBySerial = new Map<string, IWeighDevice>()
+    devices.forEach(device => {
+      if (device.serialNumber) {
+        devicesBySerial.set(device.serialNumber, device)
+      }
+    })
+
+    console.log("scan_screen", `devicesBySerial map has ${devicesBySerial.size} devices:`, Array.from(devicesBySerial.keys()))
+
+    // Find linked relationships
+    const linkedDeviceMap = new Map<string, IWeighDevice[]>() // parent serial -> linked devices
+    const linkedSerials = new Set<string>() // track which devices are linked to something
+
+        devices.forEach(device => {
+      console.log("scan_screen", `Processing device ${device.serialNumber}: linkedDevices =`, device.linkedDevices)
+
+      if (device.linkedDevices && device.linkedDevices.length > 0) {
+        const linkedDevices: IWeighDevice[] = []
+
+        device.linkedDevices.forEach(linkedSerial => {
+          console.log("scan_screen", `Looking for linked device ${linkedSerial} in devicesBySerial map`)
+          const linkedDevice = devicesBySerial.get(linkedSerial)
+          if (linkedDevice) {
+            linkedDevices.push(linkedDevice)
+            linkedSerials.add(linkedSerial)
+            console.log("scan_screen", `Found linked relationship: ${device.serialNumber} (${device.scaleType}) -> ${linkedSerial} (${linkedDevice.scaleType})`)
+          } else {
+            console.log("scan_screen", `Linked device ${linkedSerial} not found in devicesBySerial map`)
+          }
+        })
+
+        if (linkedDevices.length > 0) {
+          linkedDeviceMap.set(device.serialNumber, linkedDevices)
+          console.log("scan_screen", `Added ${linkedDevices.length} linked devices for parent ${device.serialNumber}`)
+        }
+      }
+    })
+
+    console.log("scan_screen", `Processed ${linkedDeviceMap.size} parent devices with linked assets, ${linkedSerials.size} devices are linked to parents`)
+
+    return { devicesBySerial, linkedDeviceMap, linkedSerials }
+  }, [devices])
+
   // Filter and sort devices for display
   const filteredAndSortedDevices = useMemo(() => {
+    const { linkedSerials } = processedDevicesWithLinkedAssets
+
     const filtered = devices.filter((device) => {
       if (!device?.id) {
+        return false
+      }
+
+      // Filter out devices that are linked to other devices (they'll be shown as linked assets)
+      if (linkedSerials.has(device.serialNumber)) {
+        console.log("scan_screen", `Filtering out linked device ${device.serialNumber} as it will be shown as linked asset`)
         return false
       }
 
@@ -740,7 +796,7 @@ const ScanScreen = (props: any) => {
 
       return 0
     })
-  }, [devices, searchQuery, getStableSortedDevices, favoriteDevices, filterOptions])
+  }, [devices, searchQuery, getStableSortedDevices, favoriteDevices, filterOptions, processedDevicesWithLinkedAssets])
 
   const hasWeightData = useCallback((device: IWeighDevice) => {
     if (!device) return false
@@ -899,6 +955,7 @@ const ScanScreen = (props: any) => {
   const DeviceItem = useCallback(
     ({ item }: { item: IWeighDevice }) => {
       const normalizedDevice = validateAndNormalizeDevice(item)
+      const { linkedDeviceMap } = processedDevicesWithLinkedAssets
 
       // Since validateAndNormalizeDevice always returns a complete device, we can proceed directly
       const deviceName = normalizedDevice.name || "Unknown Device"
@@ -925,6 +982,9 @@ const ScanScreen = (props: any) => {
             !axleGroup.name.match(/^axle #\d*$/i),
         ) || []
 
+      // Get linked devices for this device
+      const linkedDevices = linkedDeviceMap.get(normalizedDevice.serialNumber) || []
+
       // Compose ribbon text
       const ribbon = showFskRibbon
         ? `iWeigh® FSK ${normalizedDevice.isConfigured ? scaleType.toUpperCase() : ""}`
@@ -933,28 +993,32 @@ const ScanScreen = (props: any) => {
         : `iWeigh®${normalizedDevice.isConfigured ? ` ${scaleType.toUpperCase()}` : ""}`
 
       return (
-        <DeviceCard
-          device={normalizedDevice}
-          isFavorite={isFavorite}
-          isOnline={isOnline}
-          ribbon={ribbon}
-          ribbonWidth={ribbonWidth}
-          onPress={() => handleDevicePress(normalizedDevice)}
-          onToggleFavorite={(event) => toggleFavorite(normalizedDevice.id, event)}
-          styles={styles}
-          getSignalBars={getSignalBars}
-          getSignalColor={getSignalColor}
-          getWeightStatusColor={getWeightStatusColor}
-          getQualityColor={getQualityColor}
-          getTimeSinceLastSeen={getTimeSinceLastSeen}
-        >
+        <View style={[
+          // Add bottom margin to create spacing between truck-trailer groups
+          { marginBottom: 12 }
+        ]}>
+          <DeviceCard
+            device={normalizedDevice}
+            isFavorite={isFavorite}
+            isOnline={isOnline}
+            ribbon={ribbon}
+            ribbonWidth={ribbonWidth}
+            onPress={() => handleDevicePress(normalizedDevice)}
+            onToggleFavorite={(event) => toggleFavorite(normalizedDevice.id, event)}
+            styles={styles}
+            getSignalBars={getSignalBars}
+            getSignalColor={getSignalColor}
+            getWeightStatusColor={getWeightStatusColor}
+            getQualityColor={getQualityColor}
+            getTimeSinceLastSeen={getTimeSinceLastSeen}
+            hasLinkedDevices={linkedDevices.length > 0} // Pass linked device info
+          >
           {/* Header Row */}
           <View style={styles.deviceHeader}>
             <View style={styles.deviceTitleSection}>
               <Text style={[styles.deviceName, !isOnline && styles.deviceNameOffline]}>
                 {friendlyName || deviceName}
               </Text>
-              <Text style={[styles.deviceSerial, !isOnline && styles.deviceSerialOffline]}>S/N: {serialNumber}</Text>
             </View>
             <View style={styles.deviceHeaderRight}>
               <SignalBars bars={getSignalBars(rssi)} color={isOnline ? getSignalColor(rssi) : "#6A7283"} />
@@ -978,33 +1042,33 @@ const ScanScreen = (props: any) => {
             </View>
           ) : showWeightData && normalizedDevice.isConfigured && (
             <View style={styles.weightInfo}>
-              {/* GVW Display */}
-              {gvw !== undefined && gvw !== null && (
-                <View style={styles.gvwSection}>
-                  <Text style={styles.gvwLabel}>GVW: </Text>
-                  <Text style={[styles.gvwValue, { color: getWeightStatusColor(gvw) }]}>
-                    {formatWeight(gvw)}
-                  </Text>
-                </View>
-              )}
-
-              {/* GCW Display */}
+              {/* GCW Display - now first */}
               {gcw !== undefined && gcw !== null && (
-                <View style={styles.gcwSection}>
-                  <Text style={styles.gcwLabel}>GCW: </Text>
-                  <Text style={[styles.gcwValue, { color: getWeightStatusColor(gcw) }]}>
+                <View style={styles.weightRow}>
+                  <Text style={styles.weightLabel}>GCW: </Text>
+                  <Text style={[styles.weightValue, { color: getWeightStatusColor(gcw) }]}>
                     {formatWeight(gcw)}
                   </Text>
                 </View>
               )}
 
-              {/* Axle Weights */}
+              {/* GVW Display - now second */}
+              {gvw !== undefined && gvw !== null && (
+                <View style={styles.weightRow}>
+                  <Text style={styles.weightLabel}>GVW: </Text>
+                  <Text style={[styles.weightValue, { color: getWeightStatusColor(gvw) }]}>
+                    {formatWeight(gvw)}
+                  </Text>
+                </View>
+              )}
+
+              {/* Axle Weights - no quality indicators */}
               {configuredAxleGroups.length > 0 && (
                 <View style={styles.axleWeights}>
                   {configuredAxleGroups.slice(0, 3).map((axleGroup: any, index: number) => {
                     // Try to convert device value to display name using AxleGroupsService
                     let axleName = `Axle ${index + 1}` // fallback
-                    
+
                     if (axleGroup.name?.trim()) {
                       // First try to get display name from AxleGroupsService
                       const displayName = AxleGroupsService.getDisplayForValue(axleGroup.name.trim())
@@ -1015,13 +1079,9 @@ const ScanScreen = (props: any) => {
                         axleName = axleGroup.name.charAt(0).toUpperCase() + axleGroup.name.slice(1)
                       }
                     }
-                    
+
                     const axleWeight =
                       typeof axleGroup.weight === "number" && !isNaN(axleGroup.weight) ? axleGroup.weight : 0
-                    const axleQuality =
-                      typeof axleGroup.weightQuality === "number" && !isNaN(axleGroup.weightQuality)
-                        ? axleGroup.weightQuality
-                        : 0
 
                     return (
                       <View key={`${normalizedDevice.id}-axle-${index}`} style={styles.axleWeightItem}>
@@ -1029,7 +1089,6 @@ const ScanScreen = (props: any) => {
                         <Text style={styles.axleWeightValue}>
                           {axleWeight > 0 ? formatWeight(axleWeight) : formatWeight(0)}
                         </Text>
-                        <View style={[styles.qualityIndicator, { backgroundColor: getQualityColor(axleQuality) }]} />
                       </View>
                     )
                   })}
@@ -1043,23 +1102,33 @@ const ScanScreen = (props: any) => {
 
           {/* Status and Actions */}
           <View style={styles.deviceFooter}>
-            <View
-              style={[
-                styles.statusBadge,
-                normalizedDevice.isConfigured ? styles.configuredBadge : styles.unconfiguredBadge,
-                !isOnline && styles.statusBadgeOffline,
-              ]}
-            >
-              <Text style={styles.statusBadgeText}>
-                {normalizedDevice.isConfigured ? "CONFIGURED" : "SETUP REQUIRED"}
-              </Text>
-            </View>
+            {!normalizedDevice.isConfigured && (
+              <View style={[styles.statusBadge, styles.unconfiguredBadge, !isOnline && styles.statusBadgeOffline]}>
+                <Text style={styles.statusBadgeText}>SETUP REQUIRED</Text>
+              </View>
+            )}
 
             {!isOnline && (
               <Text style={styles.offlineText}>Offline - {getTimeSinceLastSeen(normalizedDevice.lastSeen)}</Text>
             )}
           </View>
         </DeviceCard>
+
+        {/* Render linked assets if this device has any */}
+        {linkedDevices.length > 0 && (
+          <LinkedAssetsCard
+            parentDevice={normalizedDevice}
+            linkedDevices={linkedDevices}
+            onDevicePress={handleDevicePress}
+            getSignalBars={getSignalBars}
+            getSignalColor={getSignalColor}
+            getWeightStatusColor={getWeightStatusColor}
+            getQualityColor={getQualityColor}
+            getTimeSinceLastSeen={getTimeSinceLastSeen}
+            ribbonWidth={ribbonWidth}
+          />
+        )}
+        </View>
       )
     },
     [
@@ -1074,6 +1143,7 @@ const ScanScreen = (props: any) => {
       getTimeSinceLastSeen,
       getQualityColor,
       formatWeight,
+      processedDevicesWithLinkedAssets,
     ],
   )
 

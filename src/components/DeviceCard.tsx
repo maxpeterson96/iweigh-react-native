@@ -17,6 +17,7 @@ interface DeviceCardProps {
   getQualityColor: (quality: number) => string
   getTimeSinceLastSeen: (lastSeen?: number) => string
   children?: React.ReactNode
+  hasLinkedDevices?: boolean
 }
 
 const DeviceCard: React.FC<DeviceCardProps> = ({
@@ -34,21 +35,28 @@ const DeviceCard: React.FC<DeviceCardProps> = ({
   getQualityColor,
   getTimeSinceLastSeen,
   children,
+  hasLinkedDevices = false,
 }) => {
-  // ...existing code for extracting device fields, weights, etc. (see ScanScreen)
-  // For brevity, this is a minimal shell. The actual ScanScreen will pass all props and logic.
 
   return (
     <TouchableOpacity
-      style={[styles.deviceCard, !isOnline && styles.deviceCardOffline, isFavorite && styles.deviceCardFavorite]}
+      style={[
+        styles.deviceCard,
+        !isOnline && styles.deviceCardOffline,
+        isFavorite && styles.deviceCardFavorite,
+        hasLinkedDevices && styles.deviceCardWithLinkedDevices
+      ]}
       onPress={onPress}
     >
       {/* Left Ribbon */}
-      <View style={[styles.deviceRibbon, { width: ribbonWidth }]}> 
+      <View style={[
+        styles.deviceRibbon,
+        { width: ribbonWidth },
+        hasLinkedDevices && styles.deviceRibbonWithLinkedDevices
+      ]}>
         <Text style={[styles.ribbonText, styles.ribbonBrand]}>{ribbon}</Text>
       </View>
-      {/* Main Content (children will be injected by ScanScreen) */}
-      <View style={[styles.deviceContent, { paddingLeft: ribbonWidth + 16 }]}> 
+      <View style={[styles.deviceContent, { paddingLeft: ribbonWidth + 16 }]}>
         {children}
       </View>
     </TouchableOpacity>

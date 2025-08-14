@@ -124,6 +124,10 @@ export const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: "#FFD700",
   },
+  deviceCardWithLinkedDevices: {
+    // Keep full border radius on truck card, just remove margin
+    marginBottom: 0, // Remove margin so linked cards attach directly
+  },
   deviceRibbon: {
     position: "absolute",
     left: 0,
@@ -137,6 +141,9 @@ export const styles = StyleSheet.create({
     paddingHorizontal: isSmallScreen ? 4 : 6,
     paddingVertical: 8,
     zIndex: 1,
+  },
+  deviceRibbonWithLinkedDevices: {
+    // Keep full border radius on truck ribbon
   },
   ribbonBrand: {
     color: "#FFFFFF",
@@ -169,8 +176,8 @@ export const styles = StyleSheet.create({
   deviceHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "flex-start",
-    marginBottom: 12,
+    alignItems: "center", // Center align to align with truck name
+    marginBottom: 4, // Further reduced margin between name and weights
   },
   deviceTitleSection: {
     flex: 1,
@@ -243,8 +250,24 @@ export const styles = StyleSheet.create({
     textShadowRadius: 2,
   },
   weightInfo: {
-    marginBottom: 12,
+    marginBottom: 8, // Reduced margin to compress spacing
   },
+  weightRow: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    marginBottom: 4,
+  },
+  weightLabel: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#1D4185",
+  },
+  weightValue: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#1D4185",
+  },
+  // Legacy styles for backward compatibility
   gvwSection: {
     flexDirection: "row",
     alignItems: "baseline",
@@ -293,12 +316,6 @@ export const styles = StyleSheet.create({
     color: "#1D4185",
     fontWeight: "600",
     flex: 1,
-  },
-  qualityIndicator: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    marginLeft: 8,
   },
   moreAxlesText: {
     fontSize: 12,

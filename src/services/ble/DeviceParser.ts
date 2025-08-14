@@ -17,7 +17,6 @@ export class DeviceParser {
   isAirWeighDevice(device: Device): boolean {
     const deviceName = device.name || device.localName || ""
 
-    // Check for both iWeigh and QuickWeigh device names
     if (
       deviceName.toLowerCase().includes("iweigh") ||
       deviceName.toLowerCase().includes("quickweigh") ||
@@ -79,12 +78,13 @@ export class DeviceParser {
           friendlyName: advertisementData.friendlyName,
           vin: advertisementData.vin,
           axleGroups: advertisementData.axleGroups,
-          scaleType: advertisementData.isConfigured 
+          scaleType: advertisementData.isConfigured
             ? (advertisementData.scaleType || "iWeigh")
             : (advertisementData.deviceType || "iWeigh"),
           isFskEnabled: advertisementData.isFskEnabled,
           fskCurrentlyConnected: advertisementData.fskCurrentlyConnected,
           trailerConnected: advertisementData.trailerConnected,
+          linkedDevices: advertisementData.linkedDevices || [],
           deviceType: advertisementData.deviceType || "iWeigh", // Set device type from advertisement
         }
 
@@ -289,6 +289,11 @@ export class DeviceParser {
     // Update VIN if available
     if (newDevice.vin && newDevice.vin.trim()) {
       result.vin = newDevice.vin.trim()
+    }
+
+    // Update linked devices if available
+    if (newDevice.linkedDevices && newDevice.linkedDevices.length > 0) {
+      result.linkedDevices = newDevice.linkedDevices
     }
 
     // Ensure supportsFsk is properly set (iWeigh only)
