@@ -1124,7 +1124,7 @@ const SensorSetupScreen = () => {
         "FSK Settings",
         <>
           <Text style={styles.cardDescription}>
-            Configure FSK (Frequency Shift Keying) settings for this iWeigh device. FSK enables wireless communication between tractor and trailer units.
+            Configure FSK (Frequency Shift Keying) settings for this iWeigh device.
           </Text>
           {isLoading ? (
             <View style={styles.loadingContainer}>
