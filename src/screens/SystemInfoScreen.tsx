@@ -359,22 +359,40 @@ const SystemInfoScreen = () => {
 
       console.log(`Starting factory reset for device: ${activeDevice.name} (${activeDevice.id})`)
 
-      // Update device cache and refresh global device list
-      const updatedDevice = { 
+      // COMPREHENSIVE CACHE CLEARING FOR FACTORY RESET
+      // Factory reset clears ALL device configuration, so we need to clear all cached data
+      
+      // First, clear all BLE-related device caches
+      BleManager.clearDeviceFromCache(activeDevice.id)
+      console.log(`Cleared BLE cache for device: ${activeDevice.name}`)
+      
+      // Cancel any ongoing operations for this device before proceeding
+      BleManager.cancelDeviceOperations(activeDevice.id)
+      console.log(`Cancelled ongoing operations for device: ${activeDevice.name}`)
+
+      // Update device cache with factory reset marker, then clear it
+      // This ensures the device is marked as reset before cache clearing
+      const factoryResetDevice = { 
         ...activeDevice,
         // Mark device as factory reset to indicate it needs reconfiguration
         isFactoryReset: true,
         lastFactoryReset: Date.now(),
+        // Clear all configuration-related properties since device will be reset
+        isConfigured: false,
+        friendlyName: undefined,
+        vin: undefined,
+        weightBroadcastEnabled: undefined,
+        isFskEnabled: undefined,
+        fskCurrentlyConnected: 0, // Number, not boolean
+        trailerConnected: false,
+        axleGroups: [],
+        linkedDevices: [],
       }
       
       try {
-        await BleManager.updateDeviceInCache(activeDevice.id, updatedDevice)
+        // Update device in cache with reset state
+        await BleManager.updateDeviceInCache(activeDevice.id, factoryResetDevice)
         
-        // Clear device-specific cache so changes are reflected immediately
-        // This ensures any cached device data is removed since the device will be reset
-        BleManager.clearDeviceFromCache(activeDevice.id)
-        console.log(`Cleared cache for device: ${activeDevice.name}`)
-
         // Force refresh of all devices to ensure UI reflects the reset state
         await BleManager.refreshDevices()
         console.log(`Refreshed device list after factory reset`)
