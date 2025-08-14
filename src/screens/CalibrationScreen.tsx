@@ -27,6 +27,8 @@ import { useDeviceConnection } from "../hooks/useDeviceConnection"
 import { useWeightFormatter } from "../hooks/useWeightFormatter"
 import AxleGroupsService from "../services/AxleGroupsService"
 import CustomAlert from "../components/CustomAlert"
+import { useSaveDeviceCalibrationMutation } from "../store/apiSlice"
+import { transformCalibrationDataToApiFormat } from "../utils/DeviceConfigurationUtils"
 
 // CalibrationScreen: Handles calibration of axle groups for a device
 // NOTE: This screen relies on the shared device connection from DeviceDetailsScreen
@@ -99,6 +101,9 @@ const CalibrationScreen = () => {
 
   // Weight formatting hook
   const { formatWeight, getUnitSymbol, convertFromKg, convertToKg } = useWeightFormatter()
+
+  // API mutation for saving calibration data
+  const [saveCalibrationToApi] = useSaveDeviceCalibrationMutation()
 
   // Connection context to check for ongoing reconnections
   const { 
@@ -384,6 +389,41 @@ const CalibrationScreen = () => {
     setSelectedAxleGroup((prev) => (prev ? { ...prev, isCalibrating: false } : null))
   }
 
+  // Collect calibration data for API submission
+  const collectCalibrationDataForApi = async (): Promise<Array<{
+    axle_group_name: string
+    axle_group_number: number
+    sensor_calibrations: Array<{
+      sensor_port: number
+      empty_weight?: number
+      empty_adc?: number
+      heavy_weight?: number
+      heavy_adc?: number
+    }>
+  }>> => {
+    if (!activeDevice) {
+      throw new Error("No active device")
+    }
+
+    try {
+      // Read calibration data with ADC values
+      const calibrationData = await BleManager.readCalibrationDataWithAdc(
+        activeDevice.id,
+        (message, attempt) => {
+          console.log(`Reading calibration data for API: ${message}`)
+        }
+      )
+
+      // Transform the data to match the API format using the shared utility
+      const apiData = transformCalibrationDataToApiFormat(calibrationData, activeDevice)
+
+      return apiData
+    } catch (error) {
+      console.error("Failed to collect calibration data for API:", error)
+      throw error
+    }
+  }
+
   // Save calibration value to device
   const saveCalibration = async () => {
     if (!activeDevice || !activeCalibrationType || calibratingGroupNumber === null) return
@@ -477,15 +517,46 @@ const CalibrationScreen = () => {
         console.warn("Failed to refresh shared connection:", refreshError)
       }
 
-      setShowCalibrationModal(false)
-      setActiveCalibrationType(null)
-      setCalibratingGroupNumber(null)
-      setCalibrationWeight("")
+      // Save calibration data to API
+      try {
+        console.log("Collecting calibration data for API submission...")
+        const apiCalibrationData = await collectCalibrationDataForApi()
+        
+        console.log("Submitting calibration data to API...")
+        await saveCalibrationToApi({
+          deviceId: activeDevice.serialNumber, // Use serial number as device ID for API
+          calibrationData: apiCalibrationData
+        }).unwrap()
+        
+        console.log("Calibration data successfully saved to API")
 
-      showCustomAlert(
-        "Calibration Saved",
-        `${activeCalibrationType.charAt(0).toUpperCase() + activeCalibrationType.slice(1)} weight calibration has been saved successfully.`
-      )
+        // Only show success alert if both device write and API call succeeded
+        setShowCalibrationModal(false)
+        setActiveCalibrationType(null)
+        setCalibratingGroupNumber(null)
+        setCalibrationWeight("")
+
+        showCustomAlert(
+          "Calibration Saved",
+          `${activeCalibrationType.charAt(0).toUpperCase() + activeCalibrationType.slice(1)} weight calibration has been saved successfully to device and cloud.`
+        )
+      } catch (apiError) {
+        console.error("Failed to save calibration data to API:", apiError)
+        
+        // Show partial success alert since device calibration succeeded but API failed
+        setShowCalibrationModal(false)
+        setActiveCalibrationType(null)
+        setCalibratingGroupNumber(null)
+        setCalibrationWeight("")
+
+        showCustomAlert(
+          "Calibration Partially Saved",
+          `${activeCalibrationType.charAt(0).toUpperCase() + activeCalibrationType.slice(1)} weight calibration has been saved to the device, but failed to sync to the cloud. The calibration is active on the device.`,
+          [
+            { text: "OK", style: "default" }
+          ]
+        )
+      }
     } catch (error) {
       console.error("Failed to save calibration:", error)
       showCustomAlert(

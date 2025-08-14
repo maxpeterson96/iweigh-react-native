@@ -259,17 +259,17 @@ const DeviceDetailsScreen = () => {
       }
       
       // Show error and allow retry for other errors
-      Alert.alert(
+      showCustomAlert(
         "Registration Check Failed",
         `Unable to check device registration status for ${deviceToCheck.serialNumber}.\n\nWould you like to retry?`,
         [
           { text: "Cancel", style: "cancel" },
           { 
-            text: "Retry", 
-            onPress: () => {
-              setRegistrationStatus(prev => ({ ...prev, hasChecked: false }))
-              checkDeviceRegistrationStatus()
-            }
+        text: "Retry", 
+        onPress: () => {
+          setRegistrationStatus(prev => ({ ...prev, hasChecked: false }))
+          checkDeviceRegistrationStatus()
+        }
           }
         ]
       )

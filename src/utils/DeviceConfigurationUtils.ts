@@ -359,3 +359,49 @@ export const transformSettingsToApiConfiguration = async (
 
   return { serial: deviceSerial, configuration }
 }
+
+/**
+ * Transforms calibration data from device format to API format
+ */
+export const transformCalibrationDataToApiFormat = (
+  calibrationData: any,
+  activeDevice: any
+): Array<{
+  axle_group_name: string
+  axle_group_number: number
+  sensor_calibrations: Array<{
+    sensor_port: number
+    empty_weight?: number
+    empty_adc?: number
+    heavy_weight?: number
+    heavy_adc?: number
+  }>
+}> => {
+  // Transform the data to match the API format
+  const apiData = calibrationData.axleGroups.map((group: any) => {
+    // Use AxleGroupsService to get the API format name
+    let axleGroupName = group.name
+    if (group.name && group.name !== `Axle ${group.groupNumber}`) {
+      // Default to 'truck' if scaleType is not available or unknown
+      const deviceType = (activeDevice.scaleType as 'truck' | 'trailer' | 'tractor') || 'truck'
+      const apiName = AxleGroupsService.getValueForDisplay(group.name, deviceType)
+      if (apiName) {
+        axleGroupName = apiName
+      }
+    }
+
+    return {
+      axle_group_name: axleGroupName,
+      axle_group_number: group.groupNumber - 1, // Convert from 1-indexed to 0-indexed for API
+      sensor_calibrations: group.sensors.map((sensor: any) => ({
+        sensor_port: sensor.sensorPort - 1, // Convert from 1-indexed to 0-indexed for API
+        empty_weight: sensor.emptyWeight,
+        empty_adc: sensor.emptyAdc,
+        heavy_weight: sensor.heavyWeight,
+        heavy_adc: sensor.heavyAdc,
+      }))
+    }
+  })
+
+  return apiData
+}

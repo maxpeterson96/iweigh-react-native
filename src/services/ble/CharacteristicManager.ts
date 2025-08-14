@@ -955,6 +955,161 @@ export class CharacteristicManager {
     )
   }
 
+  async readCalibrationDataWithAdc(
+    deviceId: string,
+    onProgress?: (message: string, attempt: number) => void,
+  ): Promise<{
+    axleGroups: {
+      groupNumber: number
+      name: string
+      heavyWeight: number
+      emptyWeight: number
+      isConfigured: boolean
+      sensors: {
+        sensorPort: number
+        emptyWeight?: number
+        emptyAdc?: number
+        heavyWeight?: number
+        heavyAdc?: number
+      }[]
+    }[]
+  }> {
+    return this.connectionManager.retryOperation(
+      async () => {
+        const connectedDevices = await this.connectionManager
+          .getBleManager()
+          .connectedDevices([BleConstants.IWEIGH_SERVICE_UUID])
+        const device = connectedDevices.find((d) => d.id === deviceId)
+        if (!device) {
+          throw new Error("Device not found or not connected")
+        }
+
+        const axleGroups: {
+          groupNumber: number
+          name: string
+          heavyWeight: number
+          emptyWeight: number
+          isConfigured: boolean
+          sensors: {
+            sensorPort: number
+            emptyWeight?: number
+            emptyAdc?: number
+            heavyWeight?: number
+            heavyAdc?: number
+          }[]
+        }[] = []
+
+        for (let groupNumber = 1; groupNumber <= 7; groupNumber++) {
+          try {
+            const configUuid = BleConstants.getAxleGroupConfigUuid(groupNumber)
+            const configChar = await device.readCharacteristicForService(BleConstants.IWEIGH_SERVICE_UUID, configUuid)
+
+            let sensorBitfield = 0
+            if (configChar.value) {
+              sensorBitfield = this.decodeBase64ToUint8(configChar.value)
+            }
+
+            const isConfigured = sensorBitfield !== 0
+
+            if (!isConfigured) {
+              continue
+            }
+
+            const nameUuid = BleConstants.getAxleGroupNameUuid(groupNumber)
+            const nameChar = await device.readCharacteristicForService(BleConstants.IWEIGH_SERVICE_UUID, nameUuid)
+
+            let axleName = `Axle ${groupNumber}`
+            if (nameChar.value) {
+              const rawName = this.decodeBase64ToString(nameChar.value).trim()
+              if (rawName && rawName !== "" && !rawName.match(/^(Axle \d+|axle #\d*)$/i)) {
+                axleName = rawName
+              }
+            }
+
+            let heavyWeight = 0
+            try {
+              const heavyCalUuid = BleConstants.getAxleGroupHeavyCalUuid(groupNumber)
+              const heavyCalChar = await device.readCharacteristicForService(BleConstants.IWEIGH_SERVICE_UUID, heavyCalUuid)
+              if (heavyCalChar.value) {
+                heavyWeight = this.decode3ByteWeight(heavyCalChar.value)
+              }
+            } catch (error) {}
+
+            let emptyWeight = 0
+            try {
+              const emptyCalUuid = BleConstants.getAxleGroupEmptyCalUuid(groupNumber)
+              const emptyCalChar = await device.readCharacteristicForService(BleConstants.IWEIGH_SERVICE_UUID, emptyCalUuid)
+              if (emptyCalChar.value) {
+                emptyWeight = this.decode3ByteWeight(emptyCalChar.value)
+              }
+            } catch (error) {}
+
+            // Read sensor-level calibration data
+            const sensors: {
+              sensorPort: number
+              emptyWeight?: number
+              emptyAdc?: number
+              heavyWeight?: number
+              heavyAdc?: number
+            }[] = []
+
+            // Extract sensor ports from bitfield
+            for (let sensorNumber = 1; sensorNumber <= 7; sensorNumber++) {
+              const sensorBit = 1 << (sensorNumber - 1)
+              if (sensorBitfield & sensorBit) {
+                const sensorData: {
+                  sensorPort: number
+                  emptyWeight?: number
+                  emptyAdc?: number
+                  heavyWeight?: number
+                  heavyAdc?: number
+                } = {
+                  sensorPort: sensorNumber,
+                }
+
+                // Read heavy calibration ADC
+                try {
+                  const heavyAdcUuid = BleConstants.getHeavyCalAdcUuid(sensorNumber)
+                  const heavyAdcChar = await device.readCharacteristicForService(BleConstants.IWEIGH_SERVICE_UUID, heavyAdcUuid)
+                  if (heavyAdcChar.value) {
+                    sensorData.heavyAdc = this.decode3ByteWeight(heavyAdcChar.value)
+                    sensorData.heavyWeight = heavyWeight // Use the axle group's heavy weight
+                  }
+                } catch (error) {}
+
+                // Read empty calibration ADC
+                try {
+                  const emptyAdcUuid = BleConstants.getEmptyCalAdcUuid(sensorNumber)
+                  const emptyAdcChar = await device.readCharacteristicForService(BleConstants.IWEIGH_SERVICE_UUID, emptyAdcUuid)
+                  if (emptyAdcChar.value) {
+                    sensorData.emptyAdc = this.decode3ByteWeight(emptyAdcChar.value)
+                    sensorData.emptyWeight = emptyWeight // Use the axle group's empty weight
+                  }
+                } catch (error) {}
+
+                sensors.push(sensorData)
+              }
+            }
+
+            axleGroups.push({
+              groupNumber,
+              name: axleName,
+              heavyWeight,
+              emptyWeight,
+              isConfigured: true,
+              sensors,
+            })
+          } catch (error) {}
+        }
+
+        return { axleGroups }
+      },
+      "Reading Calibration Data with ADC",
+      onProgress,
+      deviceId,
+    )
+  }
+
   async readWeightDataOnly(deviceId: string): Promise<{ gvw: number; gcw?: number; axleGroups: AxleGroup[] }> {
     const connectedDevices = await this.connectionManager
       .getBleManager()

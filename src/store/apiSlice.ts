@@ -77,6 +77,20 @@ interface DeviceRegistrationResponse {
   registration_status: boolean
 }
 
+interface IWCalibration {
+  sensor_port: number
+  empty_weight?: number
+  empty_adc?: number
+  heavy_weight?: number
+  heavy_adc?: number
+}
+
+interface IWDeviceCalibrationRequestItem {
+  axle_group_name: string
+  axle_group_number: number
+  sensor_calibrations?: IWCalibration[]
+}
+
 interface LoginRequest {
   username: string
   password: string
@@ -217,6 +231,13 @@ export const apiSlice = createApi({
         method: 'POST',
       }),
     }),
+    saveDeviceCalibration: builder.mutation<void, { deviceId: string; calibrationData: IWDeviceCalibrationRequestItem[] }>({
+      query: ({ deviceId, calibrationData }) => ({
+        url: `iweigh/device/${deviceId}/calibration`,
+        method: 'POST',
+        body: calibrationData,
+      }),
+    }),
   }),
 })
 
@@ -234,4 +255,5 @@ export const {
   useCheckDeviceRegistrationQuery,
   useLazyCheckDeviceRegistrationQuery,
   useRegisterDeviceMutation,
+  useSaveDeviceCalibrationMutation,
 } = apiSlice

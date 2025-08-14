@@ -248,6 +248,28 @@ class BleManagerService {
     return this.characteristicManager.readCalibrationScreenData(deviceId, onProgress)
   }
 
+  async readCalibrationDataWithAdc(
+    deviceId: string,
+    onProgress?: (message: string, attempt: number) => void,
+  ): Promise<{
+    axleGroups: {
+      groupNumber: number
+      name: string
+      heavyWeight: number
+      emptyWeight: number
+      isConfigured: boolean
+      sensors: {
+        sensorPort: number
+        emptyWeight?: number
+        emptyAdc?: number
+        heavyWeight?: number
+        heavyAdc?: number
+      }[]
+    }[]
+  }> {
+    return this.characteristicManager.readCalibrationDataWithAdc(deviceId, onProgress)
+  }
+
   async readWeightDataOnly(deviceId: string): Promise<{ gvw: number; gcw?: number; axleGroups: AxleGroup[] }> {
     return this.characteristicManager.readWeightDataOnly(deviceId)
   }
