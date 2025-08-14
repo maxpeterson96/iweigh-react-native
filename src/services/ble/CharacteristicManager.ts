@@ -342,72 +342,6 @@ export class CharacteristicManager {
     )
   }
 
-  private async readAxleGroups(device: Device): Promise<AxleGroup[]> {
-    const axleGroups: AxleGroup[] = []
-
-    for (let i = 1; i <= 7; i++) {
-      try {
-        const configUuid = BleConstants.getAxleGroupConfigUuid(i)
-        const configChar = await device.readCharacteristicForService(BleConstants.IWEIGH_SERVICE_UUID, configUuid)
-
-        if (configChar.value) {
-          const configBitfield = this.decodeBase64ToUint8(configChar.value)
-          if (configBitfield === 0) {
-            continue
-          }
-        }
-
-        const nameUuid = BleConstants.getAxleGroupNameUuid(i)
-        const nameChar = await device.readCharacteristicForService(BleConstants.IWEIGH_SERVICE_UUID, nameUuid)
-
-        if (nameChar.value) {
-          const rawName = this.decodeBase64ToString(nameChar.value).trim()
-          const cleanName = rawName.replace(/\d+$/, "").trim()
-          if (cleanName && cleanName !== "") {
-            const axleGroup: AxleGroup = {
-              name: cleanName,
-              weight: 0,
-              weightQuality: 0,
-            }
-
-            try {
-              const rankUuid = BleConstants.getFskRankUuid(i)
-              const rankChar = await device.readCharacteristicForService(BleConstants.IWEIGH_SERVICE_UUID, rankUuid)
-              if (rankChar.value) {
-                const rank = this.decodeBase64ToUint8(rankChar.value)
-                axleGroup.fskRank = rank & 0x1f
-              }
-            } catch (error) {}
-
-            axleGroups.push(axleGroup)
-          }
-        }
-      } catch (error) {}
-    }
-
-    return axleGroups
-  }
-
-  private async readLinkedDevices(device: Device, maxDevices = 5): Promise<string[]> {
-    const linkedDevices: string[] = []
-
-    for (let i = 1; i <= maxDevices; i++) {
-      try {
-        const linkedUuid = BleConstants.getLinkedDeviceUuid(i)
-        const linkedChar = await device.readCharacteristicForService(BleConstants.IWEIGH_SERVICE_UUID, linkedUuid)
-
-        if (linkedChar.value) {
-          const serialNumber = this.decodeBase64ToHex(linkedChar.value)
-          if (serialNumber && serialNumber !== "00000000") {
-            linkedDevices.push(serialNumber)
-          }
-        }
-      } catch (error) {}
-    }
-
-    return linkedDevices
-  }
-
   async readDeviceDetailsScreenData(
     deviceId: string,
     onProgress?: (message: string, attempt: number) => void,
@@ -1015,7 +949,7 @@ export class CharacteristicManager {
 
         return { axleGroups }
       },
-      "Reading Calibration data",
+      "Reading Calibration Data",
       onProgress,
       deviceId,
     )
