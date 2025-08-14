@@ -214,16 +214,7 @@ const SettingsScreen = () => {
       const settingsData = await BleManager.readSettingsScreenData(
         activeDevice.id,
         (message, attempt) => {
-          // Show more user-friendly messages for settings screen
-          if (message.includes("Reading settings screen data")) {
-            setConnectionProgress("Loading settings...")
-          } else if (message.includes("Almost there")) {
-            setConnectionProgress("Almost ready...")
-          } else if (message.includes("taking longer")) {
-            setConnectionProgress("Still loading settings...")
-          } else {
-            setConnectionProgress(message)
-          }
+          setConnectionProgress(`${message}`)
         },
         activeDevice.supportsFsk // Pass FSK capability to avoid unnecessary reads
       )

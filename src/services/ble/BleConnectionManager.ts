@@ -126,7 +126,7 @@ export class BleConnectionManager {
             throw error
           }
 
-          await new Promise((resolve) => setTimeout(resolve, 1000 * attempt))
+          await new Promise((resolve) => setTimeout(resolve, 1000))
         }
       }
 

@@ -939,7 +939,6 @@ const DeviceDetailsScreen = () => {
 
   return (
     <View style={styles.container}>
-      <ReconnectionIndicator />
       <ScrollView
         style={styles.container}
         contentContainerStyle={[
@@ -950,6 +949,8 @@ const DeviceDetailsScreen = () => {
       ]}
       showsVerticalScrollIndicator={false}
     >
+      {/* Reconnection indicator positioned above the device card */}
+      <ReconnectionIndicator />
 
       {/* Main device card with header and axle weights */}
       <View style={[

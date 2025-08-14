@@ -21,11 +21,8 @@ const ReconnectionIndicator: React.FC = () => {
 
 const styles = StyleSheet.create({
   container: {
-    position: 'absolute',
-    top: 60,
-    left: 16,
-    right: 16,
-    zIndex: 9999,
+    marginHorizontal: 16,
+    marginBottom: 12,
     pointerEvents: 'none',
   },
   indicator: {
