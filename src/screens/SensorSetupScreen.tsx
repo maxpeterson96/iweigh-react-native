@@ -344,10 +344,17 @@ const SensorSetupScreen = () => {
 
   useEffect(() => {
     if (activeDevice) {
+      // Pattern to match MAC address-like formats (partial or full)
+      const macAddressPattern = /([0-9A-Fa-f]{2}[:-]){2,5}([0-9A-Fa-f]{2})/;
+      const friendlyName = activeDevice.friendlyName || activeDevice.name || "";
+      
+      // If friendlyName matches MAC address pattern, use empty string for asset ID
+      const assetId = friendlyName && macAddressPattern.test(friendlyName) ? "" : friendlyName;
+      
       setSetupData((prev) => ({
         ...prev,
         deviceType: activeDevice.scaleType === "truck" ? "truck" : activeDevice.scaleType === "trailer" ? "trailer" : "tractor",
-        assetId: activeDevice.friendlyName || activeDevice.name || "",
+        assetId: assetId,
         vin: activeDevice.vin || "",
       }))
       // Reset loading flags when device changes
@@ -1130,7 +1137,7 @@ const SensorSetupScreen = () => {
             ]}
             value={setupData.assetId}
             onChangeText={(text) => setSetupData((prev: SensorSetupData) => ({ ...prev, assetId: text }))}
-            placeholder="Enter asset identifier..."
+            placeholder="Enter a friendly name to help identify this device..."
             placeholderTextColor="#6A7283"
             maxLength={20}
             autoCorrect={false}
