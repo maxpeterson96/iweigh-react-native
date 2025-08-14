@@ -738,7 +738,7 @@ const DeviceDetailsScreen = () => {
       setIsPollingLinkedAssets(false)
       setIsPollingWeights(false)
 
-      console.log("POLLING_CLEANUP", "Cleanup - stopping polling and disconnecting device", {
+      console.log("POLLING_CLEANUP", "Cleanup - stopping polling", {
         deviceId: device?.id,
         deviceName: device?.name,
       })
@@ -753,10 +753,18 @@ const DeviceDetailsScreen = () => {
         weightPollingIntervalRef.current = null
       }
 
-      // Always clear reconnection state/context on unmount
-      clearReconnecting()
+      // Note: Don't clear reconnection state here as this cleanup can be triggered by focus changes
+      // The reconnection state should only be cleared on actual unmount or successful connection
     }
   }, [isConnected, device?.id, device?.name, isScreenFocused, startWeightPolling, startLinkedAssetsPolling])
+
+  // Separate effect for clearing reconnection state only on actual unmount
+  useEffect(() => {
+    return () => {
+      // Clear reconnection state only when component actually unmounts
+      clearReconnecting()
+    }
+  }, [clearReconnecting])
 
   // Handle focus state changes for existing polling intervals
   useEffect(() => {
