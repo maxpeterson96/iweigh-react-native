@@ -5,6 +5,7 @@ import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/nativ
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
+import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useWeightFormatter } from "../hooks/useWeightFormatter"
 import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
@@ -41,6 +42,9 @@ const DiagnosticsScreen = () => {
     autoConnect: false,
     autoDisconnect: false,
   })
+
+  // Permissions hook
+  const { permissions, loading: permissionsLoading } = usePermissions()
 
   // Keep latest connection state in a ref to avoid stale closure in setInterval
   const isConnectedRef = useRef<boolean>(isConnected)
@@ -121,7 +125,24 @@ const DiagnosticsScreen = () => {
 
   useEffect(() => {
     console.log(`[DiagnosticsScreen] Component mounted for device: ${activeDevice.name}`)
-    loadDiagnosticsData()
+    
+    // Check permissions before loading diagnostics
+    if (!permissionsLoading) {
+      if (!permissions.configurationProfilesRead) {
+        showCustomAlert(
+          "Permission Denied",
+          getPermissionErrorMessage("configurationProfilesRead"),
+          [
+            {
+              text: "OK",
+              onPress: () => navigation.goBack(),
+            },
+          ]
+        )
+        return
+      }
+      loadDiagnosticsData()
+    }
 
     return () => {
       console.log(`[DiagnosticsScreen] Component unmounting for device: ${activeDevice.name}`)
@@ -132,7 +153,7 @@ const DiagnosticsScreen = () => {
         BleManager.cancelDeviceOperations(activeDevice.id)
       }
     }
-  }, [activeDevice?.id])
+  }, [activeDevice?.id, permissions.configurationProfilesRead, permissionsLoading])
 
   const startPolling = (configuredGroupsOverride?: { groupNumber: number; enabledSensors: number[] }[]) => {
     const groupsToUse = configuredGroupsOverride || configuredAxleGroups

@@ -8,6 +8,7 @@ import type { StackNavigationProp } from "@react-navigation/stack"
 import type { RouteProp } from "@react-navigation/native"
 import { styles } from "./styles/DeviceRegistrationStyle"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
+import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useLazyCheckDeviceRegistrationQuery, useRegisterDeviceMutation, useUnregisterDeviceMutation } from "../store/apiSlice"
 import { registerDeviceUtil } from "../utils/deviceRegistrationUtils"
 import { showToast, cleanupToast, type ToastState, type ToastActions } from "../utils/toastUtils"
@@ -37,6 +38,9 @@ const DeviceRegistrationScreen = () => {
 
   // Use the connected device or fallback to initial device
   const activeDevice = device || initialDevice
+
+  // Permissions hook
+  const { permissions, loading: permissionsLoading } = usePermissions()
 
   // Registration state and API hooks
   const [registrationStatus, setRegistrationStatus] = useState<{
@@ -217,6 +221,13 @@ const DeviceRegistrationScreen = () => {
 
   // Handle device registration
   const handleDeviceRegistration = useCallback(async () => {
+    // Check permissions before allowing registration
+    if (permissionsLoading) return
+    if (!permissions.deviceRegistration) {
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("deviceRegistration"))
+      return
+    }
+
     const success = await registerDeviceUtil(activeDevice, {
       registerDevice,
       displayToast,
@@ -233,10 +244,17 @@ const DeviceRegistrationScreen = () => {
         }, 1000)
       }
     })
-  }, [activeDevice, registerDevice, displayToast, showCustomAlert, checkDeviceRegistrationStatus])
+  }, [activeDevice, registerDevice, displayToast, showCustomAlert, checkDeviceRegistrationStatus, permissions.deviceRegistration, permissionsLoading])
 
   // Handle device unregistration
   const handleDeviceUnregistration = useCallback(async () => {
+    // Check permissions before allowing unregistration
+    if (permissionsLoading) return
+    if (!permissions.deviceUnregister) {
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("deviceUnregister"))
+      return
+    }
+
     if (!activeDevice?.serialNumber) {
       console.warn("REGISTRATION_SCREEN", "Cannot unregister device - no serial number")
       return
@@ -302,7 +320,7 @@ const DeviceRegistrationScreen = () => {
         }
       ]
     )
-  }, [activeDevice, unregisterDevice, displayToast, showCustomAlert])
+  }, [activeDevice, unregisterDevice, displayToast, showCustomAlert, permissions.deviceUnregister, permissionsLoading])
 
   // Check registration status on mount and when device changes
   useEffect(() => {

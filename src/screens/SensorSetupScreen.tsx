@@ -645,6 +645,13 @@ const SensorSetupScreen = () => {
 
   // Save configuration to device
   const handleSaveToDevice = async (dataToSave?: SensorSetupData) => {
+    // Check edit permissions before allowing sensor setup save
+    if (permissionsLoading) return
+    if (!permissions.sensorSetupEdit) {
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("sensorSetupEdit"))
+      return
+    }
+
     const data = dataToSave || setupData
     if (!activeDevice) {
       showCustomAlert("Error", "No device selected")

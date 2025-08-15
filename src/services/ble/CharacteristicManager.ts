@@ -651,7 +651,7 @@ export class CharacteristicManager {
 
         return settings
       },
-      "Reading settings screen data",
+      "Reading Settings Data",
       onProgress,
       deviceId,
     )

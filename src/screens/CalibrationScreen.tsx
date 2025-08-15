@@ -354,6 +354,13 @@ const CalibrationScreen = () => {
   const startCalibration = (type: CalibrationType) => {
     if (!selectedAxleGroup) return
 
+    // Check edit permissions before allowing calibration start
+    if (permissionsLoading) return
+    if (!permissions.calibrationEdit) {
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("calibrationEdit"))
+      return
+    }
+
     if (activeCalibrationType && activeCalibrationType !== type) {
       showCustomAlert(
         "Calibration in Progress",
@@ -427,6 +434,13 @@ const CalibrationScreen = () => {
   // Save calibration value to device
   const saveCalibration = async () => {
     if (!activeDevice || !activeCalibrationType || calibratingGroupNumber === null) return
+
+    // Check edit permissions before allowing calibration save
+    if (permissionsLoading) return
+    if (!permissions.calibrationEdit) {
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("calibrationEdit"))
+      return
+    }
 
     // Ensure we have a valid connection through shared connection
     if (!isConnected) {
@@ -733,11 +747,11 @@ const CalibrationScreen = () => {
                       title="Empty Weight"
                       value={selectedAxleGroup.emptyWeight > 0 ? formatWeight(selectedAxleGroup.emptyWeight, { showUnit: true }) : "Not Set"}
                       onPress={() => startCalibration("empty")}
-                      disabled={activeCalibrationType === "heavy" || selectedAxleGroup.isCalibrating}
-                      buttonText={selectedAxleGroup.emptyWeight > 0 ? "Recalibrate" : "Calibrate"}
+                      disabled={activeCalibrationType === "heavy" || selectedAxleGroup.isCalibrating || !permissions.calibrationEdit}
+                      buttonText={!permissions.calibrationEdit ? "Read Only" : (selectedAxleGroup.emptyWeight > 0 ? "Recalibrate" : "Calibrate")}
                       buttonStyle={[
                         styles.calibrateButton,
-                        (activeCalibrationType === "heavy" || selectedAxleGroup.isCalibrating) && styles.calibrateButtonDisabled,
+                        (activeCalibrationType === "heavy" || selectedAxleGroup.isCalibrating || !permissions.calibrationEdit) && styles.calibrateButtonDisabled,
                       ]}
                       buttonTextStyle={styles.calibrateButtonText}
                       isCalibrating={selectedAxleGroup.isCalibrating && activeCalibrationType === "empty"}
@@ -747,11 +761,11 @@ const CalibrationScreen = () => {
                       title="Heavy Weight"
                       value={selectedAxleGroup.heavyWeight > 0 ? formatWeight(selectedAxleGroup.heavyWeight, { showUnit: true }) : "Not Set"}
                       onPress={() => startCalibration("heavy")}
-                      disabled={activeCalibrationType === "empty" || selectedAxleGroup.isCalibrating}
-                      buttonText={selectedAxleGroup.heavyWeight > 0 ? "Recalibrate" : "Calibrate"}
+                      disabled={activeCalibrationType === "empty" || selectedAxleGroup.isCalibrating || !permissions.calibrationEdit}
+                      buttonText={!permissions.calibrationEdit ? "Read Only" : (selectedAxleGroup.heavyWeight > 0 ? "Recalibrate" : "Calibrate")}
                       buttonStyle={[
                         styles.calibrateButton,
-                        (activeCalibrationType === "empty" || selectedAxleGroup.isCalibrating) && styles.calibrateButtonDisabled,
+                        (activeCalibrationType === "empty" || selectedAxleGroup.isCalibrating || !permissions.calibrationEdit) && styles.calibrateButtonDisabled,
                       ]}
                       buttonTextStyle={styles.calibrateButtonText}
                       isCalibrating={selectedAxleGroup.isCalibrating && activeCalibrationType === "heavy"}

@@ -909,6 +909,11 @@ const DeviceDetailsScreen = () => {
 
   const handleRegistrationScreen = () => {
     setShowDropdownMenu(false)
+    if (permissionsLoading) return // Wait for permissions to load
+    if (!permissions.deviceRegistration && !permissions.deviceUnregister) {
+      showCustomAlert("Permission Denied", "You do not have permission to access device registration. Please contact your administrator.")
+      return
+    }
     navigation.navigate("DeviceRegistration", { device: displayDevice })
   }
 

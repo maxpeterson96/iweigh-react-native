@@ -10,6 +10,10 @@ export interface IWeighPermissions {
   configurationProfilesRead: boolean
   configurationProfilesEdit: boolean
   
+  // Device registration permissions
+  deviceRegistration: boolean
+  deviceUnregister: boolean
+  
   // Linked assets permissions
   linkedAssetsRead: boolean
   linkedAssetsEdit: boolean
@@ -29,6 +33,8 @@ export function usePermissions() {
     calibrationEdit: false,
     configurationProfilesRead: false,
     configurationProfilesEdit: false,
+    deviceRegistration: false,
+    deviceUnregister: false,
     linkedAssetsRead: false,
     linkedAssetsEdit: false,
     preferencesRead: false,
@@ -63,6 +69,8 @@ export function usePermissions() {
           calibrationEdit: false,
           configurationProfilesRead: false,
           configurationProfilesEdit: false,
+          deviceRegistration: false,
+          deviceUnregister: false,
           linkedAssetsRead: false,
           linkedAssetsEdit: false,
           preferencesRead: false,
@@ -84,6 +92,8 @@ export function usePermissions() {
         calibrationEdit: false,
         configurationProfilesRead: false,
         configurationProfilesEdit: false,
+        deviceRegistration: false,
+        deviceUnregister: false,
         linkedAssetsRead: false,
         linkedAssetsEdit: false,
         preferencesRead: false,
@@ -112,6 +122,8 @@ export function usePermissions() {
           calibrationEdit: iweighPerms.calibration_edit || false,
           configurationProfilesRead: iweighPerms.configuration_profiles_read || false,
           configurationProfilesEdit: iweighPerms.configuration_profiles_edit || false,
+          deviceRegistration: iweighPerms.device_registration || false,
+          deviceUnregister: iweighPerms.device_unregister || false,
           linkedAssetsRead: iweighPerms.linked_assets_read || false,
           linkedAssetsEdit: iweighPerms.linked_assets_edit || false,
           preferencesRead: iweighPerms.preferences_read || false,
@@ -130,6 +142,8 @@ export function usePermissions() {
           calibrationEdit,
           configurationProfilesRead,
           configurationProfilesEdit,
+          deviceRegistration,
+          deviceUnregister,
           linkedAssetsRead,
           linkedAssetsEdit,
           preferencesRead,
@@ -141,6 +155,8 @@ export function usePermissions() {
           AuthenticationService.hasPermission("calibration_edit", "iweigh"),
           AuthenticationService.hasPermission("configuration_profiles_read", "iweigh"),
           AuthenticationService.hasPermission("configuration_profiles_edit", "iweigh"),
+          AuthenticationService.hasPermission("device_registration", "iweigh"),
+          AuthenticationService.hasPermission("device_unregister", "iweigh"),
           AuthenticationService.hasPermission("linked_assets_read", "iweigh"),
           AuthenticationService.hasPermission("linked_assets_edit", "iweigh"),
           AuthenticationService.hasPermission("preferences_read", "iweigh"),
@@ -154,6 +170,8 @@ export function usePermissions() {
           calibrationEdit,
           configurationProfilesRead,
           configurationProfilesEdit,
+          deviceRegistration,
+          deviceUnregister,
           linkedAssetsRead,
           linkedAssetsEdit,
           preferencesRead,
@@ -175,6 +193,8 @@ export function usePermissions() {
         calibrationEdit: false,
         configurationProfilesRead: false,
         configurationProfilesEdit: false,
+        deviceRegistration: false,
+        deviceUnregister: false,
         linkedAssetsRead: false,
         linkedAssetsEdit: false,
         preferencesRead: false,
@@ -219,6 +239,8 @@ export function getPermissionErrorMessage(permission: keyof IWeighPermissions): 
     calibrationEdit: "You do not have permission to edit calibration. Please contact your administrator.",
     configurationProfilesRead: "You do not have permission to view system information. Please contact your administrator.",
     configurationProfilesEdit: "You do not have permission to edit system configuration. Please contact your administrator.",
+    deviceRegistration: "You do not have permission to register devices. Please contact your administrator.",
+    deviceUnregister: "You do not have permission to unregister devices. Please contact your administrator.",
     linkedAssetsRead: "You do not have permission to view linked assets. Please contact your administrator.",
     linkedAssetsEdit: "You do not have permission to edit linked assets. Please contact your administrator.",
     preferencesRead: "You do not have permission to view device settings. Please contact your administrator.",
