@@ -20,6 +20,7 @@ import CustomAlert from "../components/CustomAlert"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
 import AxleGroupsService from "../services/AxleGroupsService"
+import { useUnregisterDeviceMutation } from "../store/apiSlice"
 
 type SystemInfoScreenRouteProp = RouteProp<RootStackParamList, "SystemInfo">
 type SystemInfoNavigationProp = StackNavigationProp<RootStackParamList, "SystemInfo">
@@ -85,6 +86,9 @@ const SystemInfoScreen = () => {
 
   // Permissions using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
+
+  // API mutation for unregistering device
+  const [unregisterDevice, { isLoading: isUnregistering }] = useUnregisterDeviceMutation()
 
   // Helper function to show custom alert
   const showCustomAlert = (
@@ -345,6 +349,32 @@ const SystemInfoScreen = () => {
     setIsResetting(true)
 
     try {
+      // Step 1: Call API to unregister device
+      console.log(`Calling API to unregister device: ${activeDevice.serialNumber}`)
+      
+      try {
+        await unregisterDevice(activeDevice.serialNumber).unwrap()
+        console.log(`Successfully unregistered device from server: ${activeDevice.serialNumber}`)
+      } catch (apiError: any) {
+        console.error("Failed to unregister device from server:", apiError)
+        
+        // Show error with retry option
+        const errorMessage = apiError?.data?.message || apiError?.message || "Unknown server error"
+        
+        showCustomAlert(
+          "Server Communication Error",
+          `Failed to communicate with our servers: ${errorMessage}\n\nPlease check your internet connection and try again.`,
+          [
+            { text: "Cancel", style: "cancel", onPress: () => setIsResetting(false) },
+            { text: "Retry", onPress: () => handleFactoryReset() },
+          ]
+        )
+        return
+      }
+
+      // Step 2: Proceed with device factory reset after successful API call
+      console.log(`Proceeding with device factory reset for: ${activeDevice.name} (${activeDevice.id})`)
+
       const factoryResetBytes = new Uint8Array([0xde, 0xad, 0xbe, 0xef])
 
       await BleManager.writeCharacteristic(
@@ -356,8 +386,6 @@ const SystemInfoScreen = () => {
           console.log(`Factory reset attempt ${attempt}: ${message}`)
         },
       )
-
-      console.log(`Starting factory reset for device: ${activeDevice.name} (${activeDevice.id})`)
 
       // COMPREHENSIVE CACHE CLEARING FOR FACTORY RESET
       // Factory reset clears ALL device configuration, so we need to clear all cached data
@@ -423,8 +451,8 @@ const SystemInfoScreen = () => {
       }
 
       showCustomAlert(
-        "Factory Reset Initiated",
-        "The device has been reset to factory settings. The device will restart and all configuration will be lost.",
+        "Factory Reset Completed",
+        "The device has been successfully unregistered from our servers and reset to factory settings. The device will restart and all configuration will be lost.",
         [
           {
             text: "OK",
@@ -514,11 +542,16 @@ const SystemInfoScreen = () => {
     )
   }
 
-  if (isResetting) {
+  if (isResetting || isUnregistering) {
+    const loadingText = isUnregistering ? "Unregistering device..." : "Performing factory reset..."
+    const subtext = isUnregistering 
+      ? "Communicating with our servers to unregister the device." 
+      : "This may take a few moments. Please do not disconnect the device."
+    
     return (
       <LoadingScreen
-        loadingText="Performing factory reset..."
-        subtext="This may take a few moments. Please do not disconnect the device."
+        loadingText={loadingText}
+        subtext={subtext}
         containerStyle={styles.loadingContainer}
         textStyle={styles.loadingText}
         subtextStyle={styles.loadingSubtext}

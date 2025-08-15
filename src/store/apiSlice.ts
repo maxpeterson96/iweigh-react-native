@@ -231,6 +231,12 @@ export const apiSlice = createApi({
         method: 'POST',
       }),
     }),
+    unregisterDevice: builder.mutation<void, string>({
+      query: (serial) => ({
+        url: `iweigh/device/${serial}/register`,
+        method: 'DELETE',
+      }),
+    }),
     saveDeviceCalibration: builder.mutation<void, { deviceId: string; calibrationData: IWDeviceCalibrationRequestItem[] }>({
       query: ({ deviceId, calibrationData }) => ({
         url: `iweigh/device/${deviceId}/calibration`,
@@ -255,5 +261,6 @@ export const {
   useCheckDeviceRegistrationQuery,
   useLazyCheckDeviceRegistrationQuery,
   useRegisterDeviceMutation,
+  useUnregisterDeviceMutation,
   useSaveDeviceCalibrationMutation,
 } = apiSlice

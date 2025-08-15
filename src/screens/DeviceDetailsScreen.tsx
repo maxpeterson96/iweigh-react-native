@@ -278,8 +278,8 @@ const DeviceDetailsScreen = () => {
 
   const showRegistrationAlert = useCallback(() => {
     const deviceToCheck = device || initialDevice
-    showDeviceRegistrationAlert(deviceToCheck, handleDeviceRegistration)
-  }, [device, initialDevice])
+    showDeviceRegistrationAlert(deviceToCheck, handleDeviceRegistration, showCustomAlert)
+  }, [device, initialDevice, showCustomAlert])
 
   const handleDeviceRegistration = useCallback(async () => {
     const deviceToCheck = device || initialDevice
@@ -287,6 +287,7 @@ const DeviceDetailsScreen = () => {
     const success = await registerDeviceUtil(deviceToCheck, {
       registerDevice,
       displayToast,
+      showCustomAlert,
       onSuccess: () => {
         setRegistrationStatus(prev => ({ 
           ...prev, 
@@ -296,7 +297,7 @@ const DeviceDetailsScreen = () => {
     })
     
     // success is handled by the utility, no additional action needed
-  }, [device, initialDevice, registerDevice, displayToast])
+  }, [device, initialDevice, registerDevice, displayToast, showCustomAlert])
 
   // Handle connection errors by showing alert and navigating back
   useEffect(() => {
