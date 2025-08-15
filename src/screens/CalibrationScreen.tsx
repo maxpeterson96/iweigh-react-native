@@ -275,7 +275,7 @@ const CalibrationScreen = () => {
         if (isMountedRef.current) {
           showCustomAlert(
             "No Axle Groups Configured",
-            "You need to configure axle groups before calibrating. Please set up axle groups first using the device configuration.",
+            "You need to configure axle groups before calibrating. Please set up axle groups first using the sensor setup.",
             [{ text: "OK", style: "cancel", onPress: () => navigation.goBack() }]
           )
         }

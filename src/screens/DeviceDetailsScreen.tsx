@@ -907,6 +907,11 @@ const DeviceDetailsScreen = () => {
     navigation.navigate("SystemInfo", { device: displayDevice })
   }
 
+  const handleRegistrationScreen = () => {
+    setShowDropdownMenu(false)
+    navigation.navigate("DeviceRegistration", { device: displayDevice })
+  }
+
   const handleLinkedVehicles = () => {
     setShowDropdownMenu(false)
     if (permissionsLoading) return // Wait for permissions to load
@@ -1238,6 +1243,13 @@ const DeviceDetailsScreen = () => {
             disabled={!hasLoadedInitialData}
           >
             <Text style={styles.dropdownItemText}>System Information</Text>
+          </TouchableOpacity>
+          <TouchableOpacity 
+            style={styles.dropdownItem} 
+            onPress={hasLoadedInitialData ? handleRegistrationScreen : undefined}
+            disabled={!hasLoadedInitialData}
+          >
+            <Text style={styles.dropdownItemText}>Device Registration</Text>
           </TouchableOpacity>
         </DropdownMenu>
       </View>
