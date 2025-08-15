@@ -1,3 +1,4 @@
+/* eslint-disable no-bitwise */
 import type { Device } from "react-native-ble-plx"
 import type { IWeighDevice } from "../../types/Device"
 import { AdvertisementParser } from "../../utils/AdvertisementParser"
@@ -61,6 +62,7 @@ export class DeviceParser {
         lastSeen: Date.now(),
         supportsFsk: false, // Default to false
         deviceType: "iWeigh", // Default to iWeigh
+        packetPriority: 0, // Will be set from advertisement data
       }
 
       // Parse manufacturer data if available
@@ -85,7 +87,9 @@ export class DeviceParser {
           fskCurrentlyConnected: advertisementData.fskCurrentlyConnected,
           trailerConnected: advertisementData.trailerConnected,
           linkedDevices: advertisementData.linkedDevices || [],
-          deviceType: advertisementData.deviceType || "iWeigh", // Set device type from advertisement
+          deviceType: advertisementData.deviceType || "iWeigh",
+          fskLinkedVehicles: advertisementData.fskLinkedVehicles,
+          packetPriority: advertisementData.packetPriority || 0
         }
 
         // Use friendly name as primary name if available and valid
@@ -192,6 +196,31 @@ export class DeviceParser {
     rawDevice: Device,
     timestamp: number,
   ): IWeighDevice {
+    if (stableDevice && newDevice.fskLinkedVehicles) {
+      return {
+        ...stableDevice,
+        fskLinkedVehicles: newDevice.fskLinkedVehicles,
+        rssi: rawDevice.rssi || stableDevice.rssi || -100,
+        lastSeen: timestamp,
+        isOnline: true,
+        weightBroadcastEnabled: stableDevice.weightBroadcastEnabled,
+      }
+    }
+
+    // Check packet priority for non-FSK merging
+    const shouldUpdate = !stableDevice ||
+      !stableDevice.packetPriority ||
+      (newDevice.packetPriority || 0) >= (stableDevice.packetPriority || 0)
+
+    if (!shouldUpdate) {
+      return {
+        ...stableDevice,
+        rssi: rawDevice.rssi || stableDevice.rssi || -100,
+        lastSeen: timestamp,
+        isOnline: true,
+      }
+    }
+
     // Always ensure we have a valid base device
     const baseDevice: IWeighDevice = stableDevice || {
       id: newDevice.id || rawDevice.id,
@@ -205,6 +234,7 @@ export class DeviceParser {
       lastSeen: timestamp,
       supportsFsk: false,
       deviceType: newDevice.deviceType || "iWeigh",
+      packetPriority: 0,
     }
 
     // Create stable device data by prioritizing consistent values
@@ -296,6 +326,16 @@ export class DeviceParser {
       result.linkedDevices = newDevice.linkedDevices
     }
 
+    // Update FSK linked vehicles if available
+    if (newDevice.fskLinkedVehicles) {
+      result.fskLinkedVehicles = newDevice.fskLinkedVehicles
+    }
+
+    // Update packet priority
+    if (newDevice.packetPriority !== undefined) {
+      result.packetPriority = newDevice.packetPriority
+    }
+
     // Ensure supportsFsk is properly set (iWeigh only)
     if (newDevice.supportsFsk !== undefined) {
       result.supportsFsk = newDevice.supportsFsk
@@ -311,6 +351,11 @@ export class DeviceParser {
 
     // Check online/offline status change - this is critical for immediate UI updates
     if (oldDevice.isOnline !== newDevice.isOnline) {
+      return true
+    }
+
+    // Check packet priority change - higher priority packets should always trigger updates
+    if ((oldDevice.packetPriority || 0) < (newDevice.packetPriority || 0)) {
       return true
     }
 

@@ -27,6 +27,7 @@ import FilterOption from "../components/FilterOption"
 import SignalBars from "../components/SignalBars"
 import DeviceCard from "../components/DeviceCard"
 import LinkedAssetsCard from "../components/LinkedAssetsCard"
+
 import AuthenticationService from "../services/AuthenticationService"
 import AxleGroupsService from "../services/AxleGroupsService"
 import SideModal from "../components/SideModal"
@@ -194,6 +195,8 @@ const ScanScreen = () => {
           return validDevices;
         });
 
+
+
         setLastUpdateTime(new Date());
 
         // Update status occasionally to avoid UI noise
@@ -235,6 +238,8 @@ const ScanScreen = () => {
       if (existingDevices.length > 0) {
         const validDevices = existingDevices.filter((device) => device?.id)
         setDevices(validDevices)
+
+
         const onlineDevices = validDevices.filter((d) => d.isOnline !== false).length
         const offlineDevices = validDevices.length - onlineDevices
 
@@ -407,6 +412,8 @@ const ScanScreen = () => {
         if (existingDevices.length > 0) {
           const validDevices = existingDevices.filter((device) => device?.id)
           setDevices(validDevices)
+
+
           const onlineDevices = validDevices.filter((d) => d.isOnline !== false).length
           const offlineDevices = validDevices.length - onlineDevices
 
@@ -685,8 +692,6 @@ const ScanScreen = () => {
 
   // Process devices to create truck-trailer relationships
   const processedDevicesWithLinkedAssets = useMemo(() => {
-    console.log("scan_screen", "Processing devices for linked asset relationships...")
-
     // Create a map of all devices by serial number for quick lookup
     const devicesBySerial = new Map<string, IWeighDevice>()
     devices.forEach(device => {
@@ -695,38 +700,27 @@ const ScanScreen = () => {
       }
     })
 
-    console.log("scan_screen", `devicesBySerial map has ${devicesBySerial.size} devices:`, Array.from(devicesBySerial.keys()))
-
     // Find linked relationships
     const linkedDeviceMap = new Map<string, IWeighDevice[]>() // parent serial -> linked devices
     const linkedSerials = new Set<string>() // track which devices are linked to something
 
         devices.forEach(device => {
-      console.log("scan_screen", `Processing device ${device.serialNumber}: linkedDevices =`, device.linkedDevices)
-
       if (device.linkedDevices && device.linkedDevices.length > 0) {
         const linkedDevices: IWeighDevice[] = []
 
         device.linkedDevices.forEach(linkedSerial => {
-          console.log("scan_screen", `Looking for linked device ${linkedSerial} in devicesBySerial map`)
           const linkedDevice = devicesBySerial.get(linkedSerial)
           if (linkedDevice) {
             linkedDevices.push(linkedDevice)
             linkedSerials.add(linkedSerial)
-            console.log("scan_screen", `Found linked relationship: ${device.serialNumber} (${device.scaleType}) -> ${linkedSerial} (${linkedDevice.scaleType})`)
-          } else {
-            console.log("scan_screen", `Linked device ${linkedSerial} not found in devicesBySerial map`)
           }
         })
 
         if (linkedDevices.length > 0) {
           linkedDeviceMap.set(device.serialNumber, linkedDevices)
-          console.log("scan_screen", `Added ${linkedDevices.length} linked devices for parent ${device.serialNumber}`)
         }
       }
     })
-
-    console.log("scan_screen", `Processed ${linkedDeviceMap.size} parent devices with linked assets, ${linkedSerials.size} devices are linked to parents`)
 
     return { devicesBySerial, linkedDeviceMap, linkedSerials }
   }, [devices])
@@ -740,21 +734,20 @@ const ScanScreen = () => {
         return false
       }
 
+            const deviceName = device.name?.toLowerCase() || ""
+      const deviceSerial = device.serialNumber?.toLowerCase() || ""
+      const deviceFriendly = device.friendlyName?.toLowerCase() || ""
+
       // Filter out devices that are linked to other devices (they'll be shown as linked assets)
       if (linkedSerials.has(device.serialNumber)) {
-        console.log("scan_screen", `Filtering out linked device ${device.serialNumber} as it will be shown as linked asset`)
         return false
       }
 
-      const deviceName = device.name?.toLowerCase() || ""
-      const deviceSerial = device.serialNumber?.toLowerCase() || ""
-      const deviceFriendly = device.friendlyName?.toLowerCase() ?? ""
       const searchLower = searchQuery.toLowerCase()
-
       const matchesSearch =
         deviceName.includes(searchLower) || deviceSerial.includes(searchLower) || deviceFriendly.includes(searchLower)
 
-      const hasDeviceTypeFilter = filterOptions.truck || filterOptions.trailer || filterOptions.tractor
+            const hasDeviceTypeFilter = filterOptions.truck || filterOptions.trailer || filterOptions.tractor
       const deviceScaleType = device.scaleType?.toLowerCase() || "iweigh"
       const deviceTypeMatch =
         !hasDeviceTypeFilter ||
@@ -769,10 +762,11 @@ const ScanScreen = () => {
         (!device.isConfigured && filterOptions.unconfigured)
 
       const hasProductTypeFilter = filterOptions.iWeigh || filterOptions.iWeighFsk || filterOptions.quickWeigh
+      const hasFskLinkedVehicles = device.fskLinkedVehicles && device.fskLinkedVehicles.length > 0
       const productTypeMatch =
         !hasProductTypeFilter ||
-        (filterOptions.iWeigh && device.deviceType !== "QuickWeigh" && !device.supportsFsk) ||
-        (filterOptions.iWeighFsk && device.supportsFsk === true) ||
+        (filterOptions.iWeigh && device.deviceType !== "QuickWeigh" && !hasFskLinkedVehicles) ||
+        (filterOptions.iWeighFsk && hasFskLinkedVehicles) ||
         (filterOptions.quickWeigh && device.deviceType === "QuickWeigh")
 
       return matchesSearch && deviceTypeMatch && configMatch && productTypeMatch
@@ -959,7 +953,6 @@ const ScanScreen = () => {
 
       // Since validateAndNormalizeDevice always returns a complete device, we can proceed directly
       const deviceName = normalizedDevice.name || "Unknown Device"
-      const serialNumber = normalizedDevice.serialNumber || "Unknown"
       const scaleType = normalizedDevice.scaleType || "iWeigh"
       const friendlyName = normalizedDevice.friendlyName?.trim()
       const gvw = normalizedDevice.gvw || 0
@@ -970,7 +963,7 @@ const ScanScreen = () => {
       const hasWeights = hasWeightData(normalizedDevice)
       const showWeightData = isOnline && hasWeights && normalizedDevice.weightBroadcastEnabled !== false
       const ribbonWidth = isSmallScreen ? 80 : 100
-      const showFskRibbon = normalizedDevice.supportsFsk === true
+      const showFskRibbon = normalizedDevice.fskLinkedVehicles && normalizedDevice.fskLinkedVehicles.length > 0
       const configuredAxleGroups =
         normalizedDevice.axleGroups?.filter(
           (axleGroup: any) =>
@@ -987,7 +980,7 @@ const ScanScreen = () => {
 
       // Compose ribbon text
       const ribbon = showFskRibbon
-        ? `iWeigh® FSK ${normalizedDevice.isConfigured ? scaleType.toUpperCase() : ""}`
+        ? `iWeigh FSK® TRUCK`
         : normalizedDevice.deviceType === "QuickWeigh"
         ? `QuickWeigh®`
         : `iWeigh®${normalizedDevice.isConfigured ? ` ${scaleType.toUpperCase()}` : ""}`
@@ -1066,11 +1059,9 @@ const ScanScreen = () => {
               {configuredAxleGroups.length > 0 && (
                 <View style={styles.axleWeights}>
                   {configuredAxleGroups.slice(0, 3).map((axleGroup: any, index: number) => {
-                    // Try to convert device value to display name using AxleGroupsService
-                    let axleName = `Axle ${index + 1}` // fallback
+                    let axleName = `Axle ${index + 1}`
 
                     if (axleGroup.name?.trim()) {
-                      // First try to get display name from AxleGroupsService
                       const displayName = AxleGroupsService.getDisplayForValue(axleGroup.name.trim())
                       if (displayName) {
                         axleName = displayName
@@ -1114,8 +1105,8 @@ const ScanScreen = () => {
           </View>
         </DeviceCard>
 
-        {/* Render linked assets if this device has any */}
-        {linkedDevices.length > 0 && (
+
+        {(linkedDevices.length > 0 || (normalizedDevice.fskLinkedVehicles && normalizedDevice.fskLinkedVehicles.length > 0)) && (
           <LinkedAssetsCard
             parentDevice={normalizedDevice}
             linkedDevices={linkedDevices}
@@ -1123,7 +1114,7 @@ const ScanScreen = () => {
             getSignalBars={getSignalBars}
             getSignalColor={getSignalColor}
             getWeightStatusColor={getWeightStatusColor}
-            getQualityColor={getQualityColor}
+            _getQualityColor={getQualityColor}
             getTimeSinceLastSeen={getTimeSinceLastSeen}
             ribbonWidth={ribbonWidth}
           />
@@ -1238,26 +1229,6 @@ const ScanScreen = () => {
           </TouchableOpacity>
         </View>
 
-        <View style={styles.statusBar}>
-          <View style={styles.deviceCountContainer}>
-            <Text style={styles.deviceCount}>
-              {filteredAndSortedDevices.length} of {devices.length} devices
-            </Text>
-            <View
-              style={[
-                styles.scanStatusIndicator,
-                isMonitoring && monitoringHealth.isHealthy && styles.scanStatusActive,
-                isMonitoring && !monitoringHealth.isHealthy && styles.scanStatusReconnecting,
-              ]}
-            />
-          </View>
-
-          <View style={styles.statusRight}>
-            <Text style={styles.lastUpdateText}>{lastUpdateTime.toLocaleTimeString()}</Text>
-          </View>
-        </View>
-
-        <Text style={styles.scanStatusText}>{scanStatus}</Text>
       </View>
 
       <FlatList

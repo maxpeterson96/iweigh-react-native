@@ -1,3 +1,4 @@
+/* eslint-disable no-bitwise */
 // Consolidate all utility-related interfaces here
 export interface AdvertisementData {
   serialNumber: string;
@@ -24,6 +25,14 @@ export interface AdvertisementData {
   disconnectedTime?: number;
   supportsFsk?: boolean;
   deviceType?: "iWeigh" | "QuickWeigh";
+  // FSK-specific fields
+  fskLinkedVehicles?: Array<{
+    serialNumber: string;
+    rank: string;
+    weights: Array<{ name: string; weight: number; rank: number }>;
+    isGhost: boolean;
+  }>;
+  packetPriority?: number;
 }
 
 export class AdvertisementParser {
@@ -31,19 +40,7 @@ export class AdvertisementParser {
     try {
       const bytes = this.decodeBase64ToBytes(base64Data)
 
-      console.log("scan_screen", "=== STARTING BLE PACKET PARSING ===")
-      console.log("scan_screen", "Parsing manufacturer data, length:", bytes.length)
-      console.log(
-        "scan_screen",
-        "Raw bytes (first 20):",
-        bytes
-          .slice(0, 20)
-          .map((b) => b.toString(16).padStart(2, "0"))
-          .join(" "),
-      )
-
       if (bytes.length < 3) {
-        console.log("scan_screen", "Data too short, minimum 3 bytes required")
         return null
       }
 
@@ -52,33 +49,27 @@ export class AdvertisementParser {
       for (let i = 0; i < bytes.length - 2; i++) {
         if (bytes[i] === 0xff) {
           dataStart = i + 1
-          console.log("scan_screen", "Found manufacturer data marker at index:", i, "dataStart:", dataStart)
           break
         }
       }
 
       if (dataStart === 0) {
-        console.log("scan_screen", "No 0xFF marker found, assuming dataStart = 0")
         dataStart = 0
       }
 
       if (bytes.length < dataStart + 3) {
-        console.log("scan_screen", "Not enough data for manufacturer code")
         return null
       }
 
       // Parse manufacturer code (should be 0x0A30 for Air-Weigh)
       const mfgCode = (bytes[dataStart + 1] << 8) | bytes[dataStart]
-      console.log("scan_screen", "Manufacturer code:", mfgCode.toString(16), "(expected: a30)")
 
       if (mfgCode !== 0x0a30) {
-        console.log("scan_screen", "Not an Air-Weigh device, mfg code:", mfgCode.toString(16))
         return null
       }
 
       // Parse data format identifier
       const dataFormat = bytes[dataStart + 2]
-      console.log("scan_screen", "Data format:", dataFormat.toString(16), "Data length:", bytes.length)
 
       const formatNames = {
         0x01: "QuickWeigh Legacy",
@@ -87,47 +78,36 @@ export class AdvertisementParser {
         0x04: "FSK Extended"
       }
 
-      console.log("scan_screen", "Detected packet type:", formatNames[dataFormat as keyof typeof formatNames] || "Unknown")
-
       let result: AdvertisementData | null = null
 
       switch (dataFormat) {
         case 0x04:
-          console.log("scan_screen", "Processing FSK extended advertisement")
           result = this.parseFskExtendedAdvertisement(bytes, dataStart)
           break
         case 0x02:
-          console.log("scan_screen", "Processing extended advertisement")
           result = this.parseExtendedAdvertisement(bytes, dataStart)
           break
         case 0x01:
-          console.log("scan_screen", "Processing QuickWeigh legacy advertisement")
           result = this.parseQuickWeighLegacyAdvertisement(bytes, dataStart)
           break
         case 0x03:
-          console.log("scan_screen", "Processing iWeigh legacy advertisement")
           result = this.parseLegacyAdvertisement(bytes, dataStart)
           break
         default:
-          console.log("scan_screen", "Unknown data format:", dataFormat.toString(16))
           // Fallback parsing based on packet length
           if (bytes.length >= 200) {
-            console.log("scan_screen", "Attempting FSK extended parsing based on length (≥200 bytes)")
             result = this.parseFskExtendedAdvertisement(bytes, dataStart)
           } else if (bytes.length >= 150) {
-            console.log("scan_screen", "Attempting extended parsing based on length (≥150 bytes)")
             result = this.parseExtendedAdvertisement(bytes, dataStart)
           } else if (bytes.length >= 20) {
-            console.log("scan_screen", "Attempting legacy parsing based on length (≥20 bytes)")
             result = this.parseLegacyAdvertisement(bytes, dataStart)
           }
           break
       }
 
-      // Log final parsing summary
+      // Log final parsed packet JSON
       if (result) {
-        console.log("scan_screen", "=== PACKET PARSING SUCCESSFUL ===")
-        console.log("scan_screen", "Final Parsed Advertisement Summary:", {
+        console.log("scan_screen", "PACKET:", {
           packetType: formatNames[dataFormat as keyof typeof formatNames] || `Unknown (0x${dataFormat.toString(16)})`,
           packetLength: bytes.length,
           deviceType: result.deviceType,
@@ -145,26 +125,20 @@ export class AdvertisementParser {
           hasFriendlyName: !!result.friendlyName,
           uptime: result.uptime,
           sequenceNumber: result.sequenceNumber,
+          weightBroadcastEnabled: result.scaleStatus !== undefined ? (result.scaleStatus & 0x08) !== 0 : undefined,
         })
-      } else {
-        console.log("scan_screen", "=== PACKET PARSING FAILED ===")
-        console.log("scan_screen", "Failed to parse packet with format:", dataFormat.toString(16), "length:", bytes.length)
       }
 
       return result
     } catch (error) {
       console.error("scan_screen", "Parse manufacturer data error:", error)
-      console.log("scan_screen", "=== PACKET PARSING ERROR ===")
       return null
     }
   }
 
   private static parseQuickWeighLegacyAdvertisement(bytes: number[], dataStart: number): AdvertisementData | null {
-    console.log("scan_screen", "Parsing QuickWeigh legacy advertisement, length:", bytes.length, "dataStart:", dataStart)
-
     try {
       if (bytes.length < dataStart + 8) {
-        console.log("scan_screen", "QuickWeigh legacy packet too short, need at least", dataStart + 8, "bytes")
         return null
       }
 
@@ -180,39 +154,28 @@ export class AdvertisementParser {
         axleGroups: [],
         dataFormat: bytes[dataStart + 2],
         deviceType: "QuickWeigh",
+        packetPriority: 1, // Low priority for legacy packets
       }
 
       // Parse serial number (bytes 9-12 in spec)
       const serialBytes = bytes.slice(dataStart + 3, dataStart + 7)
       result.serialNumber = this.parseBcdBytes(serialBytes)
-      console.log("scan_screen", "QuickWeigh - Serial number:", result.serialNumber)
 
       // Parse GVW and scale status (bytes 13-17 in spec)
       if (bytes.length >= dataStart + 11) {
-        const gvwQuality = bytes[dataStart + 7]
+        // const gvwQuality = bytes[dataStart + 7] // Quality not used in current implementation
         const gvwBytes = bytes.slice(dataStart + 8, dataStart + 11)
         result.gvw = this.parseBcdWeight3Bytes(gvwBytes)
-        console.log("scan_screen", "QuickWeigh - GVW:", result.gvw, "Quality:", gvwQuality)
 
         result.scaleStatus = bytes[dataStart + 11]
         result.isConfigured = (result.scaleStatus & 0x04) !== 0
         result.isFskEnabled = false // QuickWeigh doesn't support FSK
         result.trailerConnected = (result.scaleStatus & 0x10) !== 0
-        console.log(
-          "scan_screen",
-          "QuickWeigh - Scale status:",
-          result.scaleStatus.toString(16),
-          "Configured:",
-          result.isConfigured,
-          "Trailer connected:",
-          result.trailerConnected,
-        )
       }
 
       // Parse sequence number (byte 18 in spec)
       if (bytes.length >= dataStart + 13) {
         result.sequenceNumber = bytes[dataStart + 12]
-        console.log("scan_screen", "QuickWeigh - Sequence number:", result.sequenceNumber)
       }
 
       // Parse uptime (bytes 19-22 in spec)
@@ -222,7 +185,6 @@ export class AdvertisementParser {
           (bytes[dataStart + 14] << 16) |
           (bytes[dataStart + 15] << 8) |
           bytes[dataStart + 16]
-        console.log("scan_screen", "QuickWeigh - Uptime:", result.uptime, "seconds")
       }
 
       // Parse scale type (byte 23 in spec)
@@ -241,28 +203,11 @@ export class AdvertisementParser {
           default:
             result.scaleType = "unknown"
         }
-        console.log("scan_screen", "QuickWeigh - Scale type:", result.scaleType, `(${scaleTypeValue})`)
       }
 
       result.gcw = 0 // QuickWeigh legacy packets don't include GCW
       result.supportsFsk = false // QuickWeigh doesn't support FSK
       result.isFskEnabled = false
-
-      // Log complete parsed data
-      console.log("scan_screen", "QuickWeigh Legacy Advertisement Complete Parse:", {
-        serialNumber: result.serialNumber,
-        deviceType: result.deviceType,
-        scaleType: result.scaleType,
-        isConfigured: result.isConfigured,
-        isFskEnabled: result.isFskEnabled,
-        supportsFsk: result.supportsFsk,
-        trailerConnected: result.trailerConnected,
-        gvw: result.gvw,
-        gcw: result.gcw,
-        uptime: result.uptime,
-        sequenceNumber: result.sequenceNumber,
-        dataFormat: result.dataFormat,
-      })
 
       return result
     } catch (error) {
@@ -272,7 +217,6 @@ export class AdvertisementParser {
   }
 
   private static parseExtendedAdvertisement(bytes: number[], dataStart: number): AdvertisementData | null {
-    console.log("scan_screen", "Parsing extended advertisement, total bytes:", bytes.length, "dataStart:", dataStart)
 
     try {
       const result: AdvertisementData = {
@@ -287,13 +231,13 @@ export class AdvertisementParser {
         axleGroups: [],
         dataFormat: bytes[dataStart + 2],
         deviceType: "iWeigh", // Extended advertisements are iWeigh
+        packetPriority: 2, // Medium priority for extended packets
       }
 
       // Parse serial number (bytes 9-12 in spec)
       if (bytes.length > dataStart + 6) {
         const serialBytes = bytes.slice(dataStart + 3, dataStart + 7)
         result.serialNumber = this.parseBcdBytes(serialBytes)
-        console.log("scan_screen", "Extended - Serial number:", result.serialNumber)
       }
 
       // Parse axle group weights (7 groups, 4 bytes each starting at byte 13)
@@ -312,24 +256,21 @@ export class AdvertisementParser {
             weight,
             weightQuality: weightQuality & 0x0f,
           })
-          console.log("scan_screen", `Extended - Axle ${i + 1} weight: ${weight}, quality: ${weightQuality & 0x0f}`)
         }
       }
 
       // Parse GVW (bytes 41-44 in spec)
       if (bytes.length > dataStart + 38) {
-        const gvwQuality = bytes[dataStart + 35]
+        // const gvwQuality = bytes[dataStart + 35] // Quality not used in current implementation
         const gvwBytes = bytes.slice(dataStart + 36, dataStart + 39)
         result.gvw = this.parseBcdWeight3Bytes(gvwBytes)
-        console.log("scan_screen", "Extended - GVW:", result.gvw, "Quality:", gvwQuality)
       }
 
       // Parse GCW (bytes 45-48 in spec)
       if (bytes.length > dataStart + 42) {
-        const gcwQuality = bytes[dataStart + 39]
+        // const gcwQuality = bytes[dataStart + 39] // Quality not used in current implementation
         const gcwBytes = bytes.slice(dataStart + 40, dataStart + 43)
         result.gcw = this.parseBcdWeight3Bytes(gcwBytes)
-        console.log("scan_screen", "Extended - GCW:", result.gcw, "Quality:", gcwQuality)
       }
 
       // Parse scale status (byte 49 in spec)
@@ -338,17 +279,6 @@ export class AdvertisementParser {
         result.isConfigured = (result.scaleStatus & 0x04) !== 0
         result.isFskEnabled = (result.scaleStatus & 0x20) !== 0
         result.trailerConnected = (result.scaleStatus & 0x10) !== 0
-        console.log(
-          "scan_screen",
-          "Extended - Scale status:",
-          result.scaleStatus.toString(16),
-          "Configured:",
-          result.isConfigured,
-          "FSK:",
-          result.isFskEnabled,
-          "Trailer connected:",
-          result.trailerConnected,
-        )
       }
 
       // Parse sequence number (byte 50 in spec)
@@ -363,14 +293,12 @@ export class AdvertisementParser {
           (bytes[dataStart + 46] << 16) |
           (bytes[dataStart + 47] << 8) |
           bytes[dataStart + 48]
-        console.log("scan_screen", "Extended - Uptime:", result.uptime, "seconds")
       }
 
       // Parse VIN (bytes 55-71 in spec)
       if (bytes.length > dataStart + 65) {
         const vinBytes = bytes.slice(dataStart + 49, dataStart + 66)
         result.vin = this.parseStringBytes(vinBytes)
-        console.log("scan_screen", "Extended - VIN:", result.vin)
       }
 
       // Parse linked device serial numbers (bytes 72-91 in spec) - 5 devices × 4 bytes each
@@ -383,12 +311,10 @@ export class AdvertisementParser {
             const serialNumber = this.parseBcdBytes(deviceBytes)
             if (serialNumber && serialNumber !== "00000000") {
               linkedDevices.push(serialNumber)
-              console.log("scan_screen", `Extended - Linked device ${i + 1} serial:`, serialNumber)
             }
           }
         }
         result.linkedDevices = linkedDevices
-        console.log("scan_screen", "Extended - Total linked devices:", linkedDevices.length)
       }
 
       // Parse scale type (byte 92 in spec)
@@ -407,7 +333,6 @@ export class AdvertisementParser {
           default:
             result.scaleType = "unknown"
         }
-        console.log("scan_screen", "Extended - Scale type:", result.scaleType, `(${scaleTypeValue})`)
       }
 
       // Parse axle group names (bytes 93-162 in spec) - 7 groups × 10 bytes each
@@ -421,7 +346,6 @@ export class AdvertisementParser {
               const cleanName = rawName.replace(/\d+$/, "").trim()
               if (cleanName) {
                 axleGroups[i].name = cleanName
-                console.log("scan_screen", `Extended - Axle ${i + 1} name:`, cleanName)
               }
             }
           }
@@ -436,7 +360,6 @@ export class AdvertisementParser {
           (disconnectedTimeBytes[1] << 16) |
           (disconnectedTimeBytes[2] << 8) |
           disconnectedTimeBytes[3]
-        console.log("scan_screen", "Extended - Disconnected time:", result.disconnectedTime, "seconds")
       }
 
       // Parse friendly name (bytes 165-180 or later in spec)
@@ -446,36 +369,17 @@ export class AdvertisementParser {
         const friendlyName = this.parseStringBytes(friendlyNameBytes)
         if (friendlyName && friendlyName.trim()) {
           result.friendlyName = friendlyName.trim()
-          console.log("scan_screen", "Extended - Friendly name:", result.friendlyName)
         }
       }
 
       result.axleGroups = axleGroups
-      console.log("scan_screen", "Extended - Parsed axle groups:", axleGroups.length)
 
       // Check if this is an FSK-capable device
       if (result.serialNumber && result.serialNumber.startsWith("004")) {
         result.supportsFsk = true
-        console.log("scan_screen", "Extended - Device supports FSK (serial starts with 004)")
       }
 
-      // Log complete parsed data
-      console.log("scan_screen", "Extended Advertisement Complete Parse:", {
-        serialNumber: result.serialNumber,
-        deviceType: result.deviceType,
-        scaleType: result.scaleType,
-        isConfigured: result.isConfigured,
-        isFskEnabled: result.isFskEnabled,
-        supportsFsk: result.supportsFsk,
-        gvw: result.gvw,
-        gcw: result.gcw,
-        axleGroupCount: result.axleGroups.length,
-        linkedDeviceCount: result.linkedDevices?.length || 0,
-        linkedDevices: result.linkedDevices,
-        uptime: result.uptime,
-        vin: result.vin,
-        friendlyName: result.friendlyName,
-      })
+
 
       return result
     } catch (error) {
@@ -485,7 +389,6 @@ export class AdvertisementParser {
   }
 
   private static parseFskExtendedAdvertisement(bytes: number[], dataStart: number): AdvertisementData | null {
-    console.log("scan_screen", "Parsing FSK extended advertisement, total bytes:", bytes.length, "dataStart:", dataStart)
 
     try {
       const result: AdvertisementData = {
@@ -501,13 +404,13 @@ export class AdvertisementParser {
         dataFormat: bytes[dataStart + 2],
         isFskEnabled: true,
         deviceType: "iWeigh", // FSK is iWeigh only
+        packetPriority: 3, // Highest priority for FSK packets
       }
 
       // Parse tractor serial number (bytes 9-12 in spec)
       if (bytes.length > dataStart + 6) {
         const serialBytes = bytes.slice(dataStart + 3, dataStart + 7)
         result.serialNumber = this.parseBcdBytes(serialBytes)
-        console.log("scan_screen", "FSK Extended - Tractor serial number:", result.serialNumber)
       }
 
       // Parse linked vehicle serial numbers (bytes 13-32 in spec) - 5 vehicles × 4 bytes each
@@ -520,23 +423,22 @@ export class AdvertisementParser {
             const serialNumber = this.parseBcdBytes(deviceBytes)
             if (serialNumber && serialNumber !== "00000000") {
               linkedDevices.push(serialNumber)
-              console.log("scan_screen", `FSK Extended - Linked vehicle ${i + 1} serial:`, serialNumber)
             }
           }
         }
         result.linkedDevices = linkedDevices
-        console.log("scan_screen", "FSK Extended - Total linked vehicles:", linkedDevices.length)
       }
 
       // Parse weights for linked vehicles (bytes 33-172 in spec)
       // 5 vehicles × 7 axle groups × 4 bytes = 140 bytes total
       const linkedVehicleAxleGroups: Array<{ name: string; weight: number; weightQuality: number; fskRank?: number }> = []
-      const vehicleWeights: { [vehicleSerial: string]: Array<{ name: string; weight: number; weightQuality: number; fskRank?: number }> } = {}
+      const vehicleWeights: { [vehicleSerial: string]: Array<{ name: string; weight: number; rank: number; quality: number }> } = {}
+      const vehicleRanks: { [vehicleSerial: string]: number[] } = {}
 
       if (bytes.length > dataStart + 166) {
         // Parse weights for each linked vehicle
         linkedDevices.forEach((vehicleSerial, vehicleIndex) => {
-          const vehicleAxles: Array<{ name: string; weight: number; weightQuality: number; fskRank?: number }> = []
+          const vehicleAxles: Array<{ name: string; weight: number; rank: number; quality: number }> = []
 
           for (let axle = 0; axle < 7; axle++) {
             const weightStartIndex = dataStart + 27 + (vehicleIndex * 7 * 4) + (axle * 4)
@@ -545,22 +447,22 @@ export class AdvertisementParser {
               const weight = this.parseBcdWeight4Bytes(weightBytes)
 
               const axleGroup = {
-                name: `${vehicleSerial} Axle ${axle + 1}`,
+                name: `Axle ${axle + 1}`,
                 weight,
-                weightQuality: weight > 0 ? 5 : 0, // Quality 5 for good weights, 0 for zero weights
+                rank: 3, // Default rank, will be updated from rank data
+                quality: weight > 0 ? 5 : 0, // Quality 5 for good weights, 0 for zero weights
+                weightQuality: weight > 0 ? 5 : 0, // For compatibility
+                fskRank: 3, // Will be updated from rank data
               }
 
               vehicleAxles.push(axleGroup)
               linkedVehicleAxleGroups.push(axleGroup)
 
-              if (weight > 0) {
-                console.log("scan_screen", `FSK Extended - Vehicle ${vehicleSerial} Axle ${axle + 1} weight:`, weight)
-              }
+
             }
           }
 
           vehicleWeights[vehicleSerial] = vehicleAxles
-          console.log("scan_screen", `FSK Extended - Vehicle ${vehicleSerial}: parsed ${vehicleAxles.length} axle groups, ${vehicleAxles.filter(a => a.weight > 0).length} with weight data`)
         })
       }
 
@@ -570,15 +472,22 @@ export class AdvertisementParser {
         let axleIndex = 0
 
         linkedDevices.forEach((vehicleSerial, vehicleIndex) => {
+          const axleRanks: number[] = []
+
           for (let axle = 0; axle < 7; axle++) {
             const rankByteIndex = dataStart + 167 + (vehicleIndex * 7) + axle
             if (bytes.length > rankByteIndex && axleIndex < linkedVehicleAxleGroups.length) {
               const rank = bytes[rankByteIndex] & 0x1f // Extract rank from lower 5 bits
               linkedVehicleAxleGroups[axleIndex].fskRank = rank
-              console.log("scan_screen", `FSK Extended - Vehicle ${vehicleSerial} Axle ${axle + 1} rank:`, rank)
+              if (vehicleWeights[vehicleSerial] && vehicleWeights[vehicleSerial][axle]) {
+                vehicleWeights[vehicleSerial][axle].rank = rank
+              }
+              axleRanks.push(rank)
               axleIndex++
             }
           }
+
+          vehicleRanks[vehicleSerial] = axleRanks
         })
       }
 
@@ -588,59 +497,64 @@ export class AdvertisementParser {
         const friendlyName = this.parseStringBytes(friendlyNameBytes)
         if (friendlyName && friendlyName.trim()) {
           result.friendlyName = friendlyName.trim()
-          console.log("scan_screen", "FSK Extended - Friendly name:", result.friendlyName)
         }
       }
 
+            // Create FSK linked vehicles data - only include vehicles with weight data
+      const fskLinkedVehicles = linkedDevices.map(serial => {
+        const weights = vehicleWeights[serial] || []
+        const ranks = vehicleRanks[serial] || []
+        const primaryRank = ranks.find(r => r > 0) || 3
+        const rankLetter = String.fromCharCode(65 + Math.max(0, primaryRank - 3))
+
+        // Only include axle groups with weight > 0 (enabled axle groups)
+        const enabledWeights = weights.filter(w => w.weight > 0)
+
+        return {
+          serialNumber: serial,
+          rank: rankLetter,
+          weights: enabledWeights.map((w, i) => ({
+            name: `Axle ${i + 1}`,
+            weight: w.weight,
+            rank: w.rank
+          })),
+          isGhost: true
+        }
+      })
+
+      result.fskLinkedVehicles = fskLinkedVehicles
+
       // Set result properties
       result.axleGroups = linkedVehicleAxleGroups
-      result.scaleType = "tractor" // FSK extended packets are always from tractors
+      result.scaleType = "truck" // FSK extended packets are always from trucks
       result.isConfigured = true // FSK devices are considered configured
       result.fskCurrentlyConnected = linkedDevices.length
       result.supportsFsk = true
 
-      // Calculate total weights for tractor
+      // Note: FSK extended packets don't contain scale status information
+      // The weight broadcast status should come from the regular extended packet
+      // that FSK devices also broadcast. This will be handled in the device merging logic.
+
+      // Calculate total weights for tractor (sum of all linked vehicle weights)
       const totalAxleWeights = linkedVehicleAxleGroups.filter(axle => axle.weight > 0)
       if (totalAxleWeights.length > 0) {
         result.gvw = totalAxleWeights.reduce((sum, axle) => sum + axle.weight, 0)
         result.gcw = result.gvw // For FSK, GCW equals GVW as it includes all connected vehicles
       }
 
-      console.log("scan_screen", "FSK Extended Advertisement Complete Parse:", {
-        tractorSerial: result.serialNumber,
-        deviceType: result.deviceType,
-        scaleType: result.scaleType,
-        linkedVehicleCount: linkedDevices.length,
-        linkedVehicles: linkedDevices,
-        totalAxleGroups: linkedVehicleAxleGroups.length,
-        axleGroupsWithWeight: totalAxleWeights.length,
-        calculatedGVW: result.gvw,
-        calculatedGCW: result.gcw,
-        fskCurrentlyConnected: result.fskCurrentlyConnected,
-        friendlyName: result.friendlyName,
-        isFskEnabled: result.isFskEnabled,
-        supportsFsk: result.supportsFsk,
-      })
 
-      console.log("scan_screen", "FSK Extended - Parsed linked vehicle axle groups:", linkedVehicleAxleGroups.length)
-      console.log("scan_screen", "FSK Extended - Connected vehicles:", result.fskCurrentlyConnected)
-      console.log("scan_screen", "FSK Extended - Vehicle weight breakdown:", vehicleWeights)
 
       return result
     } catch (error) {
       console.error("scan_screen", "Error parsing FSK extended advertisement:", error)
       // Fallback to regular extended parsing if FSK parsing fails
-      console.log("scan_screen", "FSK Extended - Falling back to regular extended parsing")
       return this.parseExtendedAdvertisement(bytes, dataStart)
     }
   }
 
   private static parseLegacyAdvertisement(bytes: number[], dataStart: number): AdvertisementData | null {
-    console.log("scan_screen", "Parsing iWeigh legacy advertisement, length:", bytes.length, "dataStart:", dataStart)
-
     try {
       if (bytes.length < dataStart + 8) {
-        console.log("scan_screen", "iWeigh legacy packet too short, need at least", dataStart + 8, "bytes")
         return null
       }
 
@@ -656,41 +570,28 @@ export class AdvertisementParser {
         axleGroups: [],
         dataFormat: bytes[dataStart + 2],
         deviceType: "iWeigh", // Legacy format 0x03 is iWeigh
+        packetPriority: 1, // Low priority for legacy packets
       }
 
       // Parse serial number (bytes 9-12 in spec)
       const serialBytes = bytes.slice(dataStart + 3, dataStart + 7)
       result.serialNumber = this.parseBcdBytes(serialBytes)
-      console.log("scan_screen", "iWeigh Legacy - Serial number:", result.serialNumber)
 
       // Parse GVW and scale status (bytes 13-17 in spec)
       if (bytes.length >= dataStart + 11) {
-        const gvwQuality = bytes[dataStart + 7]
+        // const gvwQuality = bytes[dataStart + 7] // Quality not used in current implementation
         const gvwBytes = bytes.slice(dataStart + 8, dataStart + 11)
         result.gvw = this.parseBcdWeight3Bytes(gvwBytes)
-        console.log("scan_screen", "iWeigh Legacy - GVW:", result.gvw, "Quality:", gvwQuality)
 
         result.scaleStatus = bytes[dataStart + 11]
         result.isConfigured = (result.scaleStatus & 0x04) !== 0
         result.isFskEnabled = (result.scaleStatus & 0x20) !== 0
         result.trailerConnected = (result.scaleStatus & 0x10) !== 0
-        console.log(
-          "scan_screen",
-          "iWeigh Legacy - Scale status:",
-          result.scaleStatus.toString(16),
-          "Configured:",
-          result.isConfigured,
-          "FSK:",
-          result.isFskEnabled,
-          "Trailer connected:",
-          result.trailerConnected,
-        )
       }
 
       // Parse sequence number (byte 18 in spec)
       if (bytes.length >= dataStart + 13) {
         result.sequenceNumber = bytes[dataStart + 12]
-        console.log("scan_screen", "iWeigh Legacy - Sequence number:", result.sequenceNumber)
       }
 
       // Parse uptime (bytes 19-22 in spec)
@@ -700,7 +601,6 @@ export class AdvertisementParser {
           (bytes[dataStart + 14] << 16) |
           (bytes[dataStart + 15] << 8) |
           bytes[dataStart + 16]
-        console.log("scan_screen", "iWeigh Legacy - Uptime:", result.uptime, "seconds")
       }
 
       // Parse scale type (byte 23 in spec)
@@ -719,7 +619,6 @@ export class AdvertisementParser {
           default:
             result.scaleType = "unknown"
         }
-        console.log("scan_screen", "iWeigh Legacy - Scale type:", result.scaleType, `(${scaleTypeValue})`)
       }
 
       result.gcw = 0 // Legacy packets don't include GCW
@@ -727,24 +626,9 @@ export class AdvertisementParser {
       // Check if this is an FSK-capable device
       if (result.serialNumber && result.serialNumber.startsWith("004")) {
         result.supportsFsk = true
-        console.log("scan_screen", "iWeigh Legacy - Device supports FSK (serial starts with 004)")
       }
 
-      // Log complete parsed data
-      console.log("scan_screen", "iWeigh Legacy Advertisement Complete Parse:", {
-        serialNumber: result.serialNumber,
-        deviceType: result.deviceType,
-        scaleType: result.scaleType,
-        isConfigured: result.isConfigured,
-        isFskEnabled: result.isFskEnabled,
-        supportsFsk: result.supportsFsk,
-        trailerConnected: result.trailerConnected,
-        gvw: result.gvw,
-        gcw: result.gcw,
-        uptime: result.uptime,
-        sequenceNumber: result.sequenceNumber,
-        dataFormat: result.dataFormat,
-      })
+
 
       return result
     } catch (error) {
