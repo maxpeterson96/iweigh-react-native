@@ -9,6 +9,8 @@ import SensorSetupScreen from "./src/screens/SensorSetupScreen"
 import CalibrationScreen from "./src/screens/CalibrationScreen"
 import SettingsScreen from "./src/screens/SettingsScreen"
 import SystemInfoScreen from "./src/screens/SystemInfoScreen"
+import DiagnosticsScreen from "./src/screens/DiagnosticsScreen"
+import DeviceRegistrationScreen from "./src/screens/DeviceRegistrationScreen"
 import type { IWeighDevice } from "./src/types/Device"
 import LinkedVehiclesScreen from "./src/screens/LinkedVehiclesScreen"
 import SignInScreen from "./src/screens/SignInScreen"
@@ -32,7 +34,9 @@ export type RootStackParamList = {
   Calibration: { device: IWeighDevice }
   Settings: { device: IWeighDevice }
   SystemInfo: { device: IWeighDevice }
+  Diagnostics: { device: IWeighDevice }
   LinkedVehicles: { device: IWeighDevice }
+  DeviceRegistration: { device: IWeighDevice }
   AppSettings: undefined
 }
 
@@ -229,10 +233,34 @@ const App = () => {
               }}
             />
             <Stack.Screen
+              name="Diagnostics"
+              component={DiagnosticsScreen}
+              options={{
+                title: "Diagnostics",
+                headerTitleStyle: {
+                  fontWeight: "600",
+                  fontSize: 18,
+                  color: "#FFFFFF",
+                },
+              }}
+            />
+            <Stack.Screen
               name="LinkedVehicles"
               component={LinkedVehiclesScreen}
               options={{
                 title: "Linked Vehicles",
+                headerTitleStyle: {
+                  fontWeight: "600",
+                  fontSize: 18,
+                  color: "#FFFFFF",
+                },
+              }}
+            />
+            <Stack.Screen
+              name="DeviceRegistration"
+              component={DeviceRegistrationScreen}
+              options={{
+                title: "Device Registration",
                 headerTitleStyle: {
                   fontWeight: "600",
                   fontSize: 18,

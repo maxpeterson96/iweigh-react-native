@@ -1,47 +1,17 @@
-/*
- * DeviceDetailsScreen - GATT-Only Data Screen (DEPRECATED: Polling Removed)
- * 
- * This screen reads device data from GATT characteristics on initial connection only.
- * Advertisement data is used ONLY in ScanScreen for device discovery and basic listing.
- * 
- * DEPRECATED FEATURES:
- * - Continuous GATT polling (removed for performance)
- * - Real-time weight updates (now handled by ScanScreen advertisement data)
- * 
- * Data Source Separation:
- * - ScanScreen: Uses advertisement data for discovery, device cards, and real-time weight display
- * - DeviceDetailsScreen: Uses GATT characteristics for device information on connection only
- * 
- * Connection Flow:
- * 1. On mount: Connect to device using only basic ID/name from scan screen
- * 2. Read device details from GATT characteristics ONCE (serial, name, weights, config, etc.)
- * 3. Maintain connection monitoring only (no continuous polling)
- * 4. On unmount: Disconnect from device
- * 
- * Key Features:
- * - Single GATT read on connection (no continuous polling)
- * - Uses ConnectionContext to track reconnection state
- * - Advertisement data is completely ignored once connected
- * - Pull-to-refresh still available for manual updates
- */
-
 "use client"
-import { useState, useEffect, useCallback, useRef } from "react"
-import { View, Text, ScrollView, Alert, RefreshControl, TouchableOpacity, Modal, findNodeHandle, Dimensions, ActivityIndicator } from "react-native"
-import { useRoute, useFocusEffect, useNavigation } from "@react-navigation/native"
+import { useState, useEffect, useRef, useCallback } from "react"
+import { View, Text, ScrollView, TouchableOpacity, Dimensions, Platform, Animated } from "react-native"
+import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import * as Progress from 'react-native-progress'
 import { BleManager } from "../services/BleManager"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useConnection } from "../context/ConnectionContext"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
-import { useDispatch } from "react-redux"
-import { startAutoReconnect, handleUnexpectedDisconnection } from "../store/deviceConnectionSlice"
-import type { AppDispatch } from "../store/store"
-import LoadingScreen from "../components/LoadingScreen"
 import ReconnectionIndicator from "../components/ReconnectionIndicator"
 import LinkedAssetItem from "../components/LinkedAssetItem"
-import type { DeviceDetails, IWeighDevice } from "../types/Device"
+import CustomAlert from "../components/CustomAlert"
+import type { AxleGroup } from "../types/Device"
 import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
 import type { RouteProp } from "@react-navigation/native"
@@ -51,11 +21,13 @@ import { View as RNView } from "react-native"
 import AxleWeightItem from "../components/AxleWeightItem"
 import AxleGroupsService from "../services/AxleGroupsService"
 import { useWeightFormatter } from "../hooks/useWeightFormatter"
+import { showToast, cleanupToast, type ToastState, type ToastActions } from "../utils/toastUtils"
+import Toast from "../components/Toast"
+import { useLazyCheckDeviceRegistrationQuery, useRegisterDeviceMutation } from "../store/apiSlice"
+import { registerDeviceUtil, showDeviceRegistrationAlert } from "../utils/deviceRegistrationUtils"
 
 type DeviceDetailsScreenRouteProp = RouteProp<RootStackParamList, "DeviceDetails">
 type DeviceDetailsNavigationProp = StackNavigationProp<RootStackParamList, "DeviceDetails">
-
-type ConnectionState = "disconnected" | "connecting" | "connected" | "failed"
 
 const DeviceDetailsScreen = () => {
   // Navigation and route hooks
@@ -63,7 +35,6 @@ const DeviceDetailsScreen = () => {
   const navigation = useNavigation<DeviceDetailsNavigationProp>()
   const insets = useSafeAreaInsets()
   const { device: initialDevice } = route.params
-  const dispatch = useDispatch<AppDispatch>()
   const { formatWeight } = useWeightFormatter()
 
   // Initialize device connection as owner with auto-connect and auto-disconnect
@@ -71,14 +42,11 @@ const DeviceDetailsScreen = () => {
     device,
     deviceDetails,
     connectionState,
-    connectionMessage,
     error,
     isInitialLoading,
-    connect,
-    refresh,
-    disconnect,
     isConnected,
-    isConnecting,
+    triggerAutoReconnect,
+    handleUnexpectedDisconnection,
   } = useDeviceConnection(initialDevice, {
     isOwner: true,
     autoConnect: true,
@@ -86,7 +54,6 @@ const DeviceDetailsScreen = () => {
   })
 
   // Local state for UI elements
-  const [refreshing, setRefreshing] = useState(false)
   const [showDropdownMenu, setShowDropdownMenu] = useState(false)
   const menuButtonRef = useRef<RNView | null>(null)
   const [dropdownPosition, setDropdownPosition] = useState<{ top: number; left?: number } | null>(null)
@@ -98,7 +65,7 @@ const DeviceDetailsScreen = () => {
   const isMountedRef = useRef(true)
 
   // State for high-frequency weight polling
-  const [currentWeights, setCurrentWeights] = useState<{ gvw: number; gcw?: number } | null>(null)
+  const [currentWeights, setCurrentWeights] = useState<{ gvw: number; gcw?: number; axleGroups: AxleGroup[] } | null>(null)
   const [isPollingWeights, setIsPollingWeights] = useState(false)
   const weightPollingIntervalRef = useRef<NodeJS.Timeout | null>(null)
 
@@ -107,8 +74,24 @@ const DeviceDetailsScreen = () => {
   const [isLoadingLinkedAssets, setIsLoadingLinkedAssets] = useState(true)
   const [hasLoadedInitialData, setHasLoadedInitialData] = useState(false)
 
-  const POLLING_INTERVAL = 50 // 50ms for linked assets
-  const WEIGHT_POLLING_INTERVAL = 50 // 50ms for GVW/GCW
+  // Focus state for managing polling based on screen focus
+  const [isScreenFocused, setIsScreenFocused] = useState(true)
+
+  // Toast state for menu feedback
+  const [toastMessage, setToastMessage] = useState<string | null>(null)
+  const [toastVisible, setToastVisible] = useState(false)
+  const toastOpacity = useRef(new Animated.Value(0)).current
+  const toastTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+
+  // Custom alert state
+  const [alertVisible, setAlertVisible] = useState(false)
+  const [alertTitle, setAlertTitle] = useState("")
+  const [alertMessage, setAlertMessage] = useState("")
+  const [alertButtons, setAlertButtons] = useState<Array<{text: string, onPress?: () => void, style?: "default" | "cancel" | "destructive"}>>([])
+
+  const POLLING_INTERVAL = 1000 // 1 second for linked assets
+  const WEIGHT_POLLING_INTERVAL = 1000 // 1 second for GVW/GCW
+  const BLE_TIMEOUT = 60000
 
   // Permission state using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
@@ -117,17 +100,211 @@ const DeviceDetailsScreen = () => {
   const { 
     setReconnecting, 
     clearReconnecting, 
-    isDeviceReconnecting
   } = useConnection()
 
   const DROPDOWN_MENU_WIDTH = 200
+
+  // Registration state and API hooks
+  const [registrationStatus, setRegistrationStatus] = useState<{
+    isRegistered: boolean | null
+    isChecking: boolean
+    hasChecked: boolean
+  }>({
+    isRegistered: null,
+    isChecking: false,
+    hasChecked: false
+  })
+
+  const [checkDeviceRegistration] = useLazyCheckDeviceRegistrationQuery()
+  const [registerDevice, { isLoading: isRegistering }] = useRegisterDeviceMutation()
+
+  // Toast state and actions for the shared utility
+  const toastState: ToastState = {
+    toastMessage,
+    toastVisible,
+    toastOpacity,
+    toastTimeoutRef,
+  }
+
+  const toastActions: ToastActions = {
+    setToastMessage,
+    setToastVisible,
+  }
+
+  // Toast helper function using shared utility
+  const displayToast = (message: string) => {
+    showToast(message, toastState, toastActions)
+  }
+
+  // Custom alert helper function
+  const showCustomAlert = (title: string, message: string, buttons: Array<{text: string, onPress?: () => void, style?: "default" | "cancel" | "destructive"}> = [{text: "OK"}]) => {
+    setAlertTitle(title)
+    setAlertMessage(message)
+    setAlertButtons(buttons)
+    setAlertVisible(true)
+  }
+
+  // Registration check and alert functions
+  const checkDeviceRegistrationStatus = useCallback(async () => {
+    const deviceToCheck = device || initialDevice
+    if (!deviceToCheck?.serialNumber || registrationStatus.hasChecked) {
+      console.log("REGISTRATION_CHECK", "Skipping registration check", {
+        hasSerialNumber: !!deviceToCheck?.serialNumber,
+        serialNumber: deviceToCheck?.serialNumber,
+        hasChecked: registrationStatus.hasChecked
+      })
+      return
+    }
+
+    console.log("REGISTRATION_CHECK", "Starting registration check", {
+      serialNumber: deviceToCheck.serialNumber,
+      deviceName: deviceToCheck.name
+    })
+
+    setRegistrationStatus(prev => ({ ...prev, isChecking: true }))
+
+    try {
+      // Add timeout to prevent hanging
+      const timeoutPromise = new Promise((_, reject) => {
+        setTimeout(() => reject(new Error('Registration check timeout')), 10000) // 10 second timeout
+      })
+      
+      const checkPromise = checkDeviceRegistration(deviceToCheck.serialNumber)
+      const response = await Promise.race([checkPromise, timeoutPromise]) as any
+      
+      console.log("REGISTRATION_CHECK", "API response received", {
+        serialNumber: deviceToCheck.serialNumber,
+        hasData: 'data' in response,
+        hasError: 'error' in response,
+        response: response
+      })
+      
+      if ('error' in response) {
+        throw new Error(`API Error: ${JSON.stringify(response.error)}`)
+      }
+      
+      if ('data' in response) {
+        // If data is null, device is not registered
+        if (response.data === null) {
+          console.log("REGISTRATION_CHECK", "Device not registered (data is null)", {
+            serialNumber: deviceToCheck.serialNumber
+          })
+          
+          setRegistrationStatus({
+            isRegistered: false,
+            isChecking: false,
+            hasChecked: true
+          })
+
+          // Show registration alert immediately since device is not registered
+          console.log("REGISTRATION_CHECK", "Device not registered, showing alert")
+          showRegistrationAlert()
+          return
+        }
+        
+        // If we have data, check the registration_status field
+        if (response.data && typeof response.data === 'object') {
+          const isRegistered = response.data.registration_status === true
+          console.log("REGISTRATION_CHECK", "Registration status determined", {
+            serialNumber: deviceToCheck.serialNumber,
+            isRegistered: isRegistered,
+            responseData: response.data
+          })
+          
+          setRegistrationStatus({
+            isRegistered,
+            isChecking: false,
+            hasChecked: true
+          })
+
+          // Show registration alert immediately if not registered
+          if (!isRegistered) {
+            console.log("REGISTRATION_CHECK", "Device not registered, showing alert")
+            showRegistrationAlert()
+          } else {
+            console.log("REGISTRATION_CHECK", "Device is already registered")
+          }
+          return
+        }
+      }
+      
+      // Fallback - if we get here, something unexpected happened
+      console.warn("REGISTRATION_CHECK", "Unexpected response structure", {
+        serialNumber: deviceToCheck.serialNumber,
+        response: response
+      })
+      setRegistrationStatus({
+        isRegistered: null,
+        isChecking: false,
+        hasChecked: true
+      })
+    } catch (error) {
+      console.error("REGISTRATION_CHECK", "Error checking device registration", {
+        serialNumber: deviceToCheck.serialNumber,
+        error: error,
+        errorMessage: error instanceof Error ? error.message : String(error),
+        errorStack: error instanceof Error ? error.stack : undefined
+      })
+      
+      setRegistrationStatus({
+        isRegistered: null,
+        isChecking: false,
+        hasChecked: true
+      })
+      
+      // Don't show alert for timeout errors to avoid spam
+      if (error instanceof Error && error.message.includes('timeout')) {
+        console.warn("REGISTRATION_CHECK", "Registration check timed out, skipping alert")
+        return
+      }
+      
+      // Show error and allow retry for other errors
+      showCustomAlert(
+        "Registration Check Failed",
+        `Unable to check device registration status for ${deviceToCheck.serialNumber}.\n\nWould you like to retry?`,
+        [
+          { text: "Cancel", style: "cancel" },
+          { 
+        text: "Retry", 
+        onPress: () => {
+          setRegistrationStatus(prev => ({ ...prev, hasChecked: false }))
+          checkDeviceRegistrationStatus()
+        }
+          }
+        ]
+      )
+    }
+  }, [device?.serialNumber, initialDevice?.serialNumber, registrationStatus.hasChecked, checkDeviceRegistration])
+
+  const showRegistrationAlert = useCallback(() => {
+    const deviceToCheck = device || initialDevice
+    showDeviceRegistrationAlert(deviceToCheck, handleDeviceRegistration, showCustomAlert)
+  }, [device, initialDevice, showCustomAlert])
+
+  const handleDeviceRegistration = useCallback(async () => {
+    const deviceToCheck = device || initialDevice
+    
+    const success = await registerDeviceUtil(deviceToCheck, {
+      registerDevice,
+      displayToast,
+      showCustomAlert,
+      onSuccess: () => {
+        setRegistrationStatus(prev => ({ 
+          ...prev, 
+          isRegistered: true 
+        }))
+      }
+    })
+    
+    // success is handled by the utility, no additional action needed
+  }, [device, initialDevice, registerDevice, displayToast, showCustomAlert])
 
   // Handle connection errors by showing alert and navigating back
   useEffect(() => {
     if (error && connectionState === "failed") {
       const isConnectionError = error.includes("not connected") || error.includes("disconnected")
       
-      Alert.alert(
+      showCustomAlert(
         isConnectionError ? "Connection Failed" : "Reading Failed",
         isConnectionError 
           ? `Failed to connect to ${initialDevice.name || "device"}. Please try again.`
@@ -155,7 +332,7 @@ const DeviceDetailsScreen = () => {
     }
   }, [connectionState, device?.id, setReconnecting, clearReconnecting])
 
-  // Connection monitoring with automatic reconnection
+  // Connection monitoring - trigger auto-reconnection when disconnection is detected
   useEffect(() => {
     let connectionCheckInterval: NodeJS.Timeout | null = null
 
@@ -166,13 +343,28 @@ const DeviceDetailsScreen = () => {
           const isStillConnected = await BleManager.isDeviceConnected(device.id)
           
           if (!isStillConnected && connectionState === "connected") {
-            console.log(`Device ${device.name} disconnected unexpectedly, triggering auto-reconnection`)
+            console.log(`Device ${device.name} disconnected unexpectedly, stopping polling and triggering auto-reconnection`)
             
-            // Handle unexpected disconnection
-            dispatch(handleUnexpectedDisconnection())
+            // Stop all polling immediately to prevent further BLE errors
+            if (pollingIntervalRef.current) {
+              clearInterval(pollingIntervalRef.current)
+              pollingIntervalRef.current = null
+              setIsPollingLinkedAssets(false)
+            }
             
-            // Start auto-reconnection process
-            dispatch(startAutoReconnect())
+            if (weightPollingIntervalRef.current) {
+              clearInterval(weightPollingIntervalRef.current)
+              weightPollingIntervalRef.current = null
+              setIsPollingWeights(false)
+            }
+            
+            // First mark the connection as unexpectedly disconnected
+            handleUnexpectedDisconnection()
+            
+            // Wait a moment for state to update, then trigger auto-reconnection
+            setTimeout(() => {
+              triggerAutoReconnect()
+            }, 100)
           }
         } catch (error) {
           console.error("Error checking connection status:", error)
@@ -185,39 +377,48 @@ const DeviceDetailsScreen = () => {
         clearInterval(connectionCheckInterval)
       }
     }
-  }, [device?.id, connectionState, dispatch])
+  }, [device?.id, device?.name, connectionState, triggerAutoReconnect, handleUnexpectedDisconnection])
 
-  // Pull-to-refresh handler - uses Redux refresh action
-  const onRefresh = async () => {
-    setRefreshing(true)
-    try {
-      if (isConnected) {
-        await refresh()
-        
-        // Also manually refresh linked assets
-        if (device?.id) {
-          try {
-            const updatedLinkedAssets = await BleManager.readLinkedAssetsOnly(device.id)
-            setLinkedAssets(updatedLinkedAssets || [])
-          } catch (error) {
-            console.warn("Failed to refresh linked assets during pull-to-refresh:", error)
-          }
-
-          // Reset current weights to force fresh polling data
-          setCurrentWeights(null)
-        }
-      } else {
-        // Try to reconnect if not connected
-        if (initialDevice) {
-          await connect(initialDevice)
-        }
-      }
-    } catch (error) {
-      console.error("Refresh error:", error)
-    } finally {
-      setRefreshing(false)
+  // Check device registration status as soon as we have device info (not waiting for connection)
+  useEffect(() => {
+    const deviceToCheck = device || initialDevice
+    if (deviceToCheck?.serialNumber && !registrationStatus.isChecking && !registrationStatus.hasChecked) {
+      checkDeviceRegistrationStatus()
     }
-  }
+  }, [device?.serialNumber, initialDevice?.serialNumber, registrationStatus.isChecking, registrationStatus.hasChecked, checkDeviceRegistrationStatus])
+
+  // Immediate registration check on component mount
+  useEffect(() => {
+    console.log("REGISTRATION_MOUNT", "Component mounted, checking for immediate registration", {
+      hasInitialDevice: !!initialDevice,
+      serialNumber: initialDevice?.serialNumber,
+      hasChecked: registrationStatus.hasChecked
+    })
+    
+    if (initialDevice?.serialNumber && !registrationStatus.hasChecked) {
+      console.log("REGISTRATION_MOUNT", "Triggering immediate registration check")
+      checkDeviceRegistrationStatus()
+    }
+  }, []) // Empty dependency array for mount-only execution
+
+  // Handle screen focus/blur for polling management
+  useFocusEffect(
+    useCallback(() => {
+      console.log("SCREEN_FOCUS", "DeviceDetailsScreen focused - enabling polling", {
+        deviceId: device?.id || initialDevice?.id,
+        deviceName: device?.name || initialDevice?.name,
+      })
+      setIsScreenFocused(true)
+      
+      return () => {
+        console.log("SCREEN_FOCUS", "DeviceDetailsScreen blurred - disabling polling", {
+          deviceId: device?.id || initialDevice?.id,
+          deviceName: device?.name || initialDevice?.name,
+        })
+        setIsScreenFocused(false)
+      }
+    }, [device?.id, device?.name, initialDevice?.id, initialDevice?.name])
+  )
 
   // Initialize linked assets from deviceDetails when it becomes available
   useEffect(() => {
@@ -226,108 +427,209 @@ const DeviceDetailsScreen = () => {
     }
   }, [deviceDetails?.linkedAssets])
 
-  // Polling logic for linked assets and weight data
+  // Watch for menu becoming available and show toast
+  const wasMenuDisabledRef = useRef(true) // Start as disabled
   useEffect(() => {
-    isMountedRef.current = true
+    const isMenuEnabled = !isInitialLoading && hasLoadedInitialData
+    const wasMenuDisabled = wasMenuDisabledRef.current
+    
+    if (wasMenuDisabled && isMenuEnabled) {
+      displayToast("Menu available")
+    }
+    
+    wasMenuDisabledRef.current = !isMenuEnabled
+  }, [isInitialLoading, hasLoadedInitialData])
 
-    const startLinkedAssetsPolling = async () => {
-      if (!isConnected || !device?.id) {
+  // Cleanup toast timeout on unmount
+  useEffect(() => {
+    return () => {
+      cleanupToast(toastTimeoutRef)
+    }
+  }, [])
+
+  // Reusable polling functions
+  const startLinkedAssetsPolling = useCallback(async () => {
+    if (!isConnected || !device?.id || !isScreenFocused) {
+      console.log("LINKED_ASSETS_POLLING", "Cannot start linked assets polling", {
+        isConnected,
+        deviceId: device?.id,
+        isScreenFocused,
+      })
+      return
+    }
+
+    console.log("LINKED_ASSETS_POLLING", "Starting linked assets polling", {
+      deviceId: device.id,
+      deviceName: device.name,
+      pollingInterval: POLLING_INTERVAL,
+    })
+
+    setIsPollingLinkedAssets(true)
+
+    pollingIntervalRef.current = setInterval(async () => {
+      console.log("LINKED_ASSETS_POLLING", "Interval callback fired", {
+        deviceId: device.id,
+        isMounted: isMountedRef.current,
+        isConnected: isConnected,
+        isScreenFocused: isScreenFocused,
+      })
+
+      if (!isMountedRef.current || !isConnected || !isScreenFocused) {
+        console.log("LINKED_ASSETS_POLLING", "Skipping polling - component unmounted, disconnected, or screen not focused", {
+          deviceId: device.id,
+          isMounted: isMountedRef.current,
+          isConnected: isConnected,
+          isScreenFocused: isScreenFocused,
+        })
         return
       }
 
-      console.log("LINKED_ASSETS_POLLING", "Starting linked assets polling", {
+      const pollingStartTime = Date.now()
+      console.log("LINKED_ASSETS_POLLING", "Starting polling update", {
         deviceId: device.id,
-        deviceName: device.name,
-        pollingInterval: POLLING_INTERVAL,
+        timestamp: pollingStartTime,
       })
 
-      setIsPollingLinkedAssets(true)
+      try {
+        // Read only linked assets data with timeout to prevent hanging
+        const timeoutPromise = new Promise((_, reject) => {
+          setTimeout(() => reject(new Error('BLE read timeout')), BLE_TIMEOUT) // 5 second timeout
+        })
+        
+        const readPromise = BleManager.readLinkedAssetsOnly(device.id)
+        const updatedLinkedAssets = await Promise.race([readPromise, timeoutPromise]) as import("../types/Device").LinkedAsset[] | null
 
-      pollingIntervalRef.current = setInterval(async () => {
-        if (!isMountedRef.current || !isConnected) {
-          return
-        }
+        if (!isMountedRef.current) return
 
-        const pollingStartTime = Date.now()
-        console.log("LINKED_ASSETS_POLLING", "Starting polling update", {
+        const pollingEndTime = Date.now()
+        console.log("LINKED_ASSETS_POLLING", "Polling update completed", {
           deviceId: device.id,
-          timestamp: pollingStartTime,
+          pollingTime: pollingEndTime - pollingStartTime,
+          linkedAssetsCount: updatedLinkedAssets?.length || 0,
+          timestamp: pollingEndTime,
         })
 
-        try {
-          // Read only linked assets data (more efficient than full device details)
-          const updatedLinkedAssets = await BleManager.readLinkedAssetsOnly(device.id)
-
-          if (!isMountedRef.current) return
-
-          const pollingEndTime = Date.now()
-          console.log("LINKED_ASSETS_POLLING", "Polling update completed", {
-            deviceId: device.id,
-            pollingTime: pollingEndTime - pollingStartTime,
-            linkedAssetsCount: updatedLinkedAssets?.length || 0,
-            timestamp: pollingEndTime,
-          })
-
-          setLinkedAssets(updatedLinkedAssets || [])
-        } catch (error) {
-          const pollingEndTime = Date.now()
-          console.error("LINKED_ASSETS_POLLING", "Polling failed", {
-            deviceId: device.id,
-            pollingTime: pollingEndTime - pollingStartTime,
-            error: error instanceof Error ? error.message : String(error),
-            timestamp: pollingEndTime,
-          })
-          
-          // Stop polling on persistent errors
+        setLinkedAssets(updatedLinkedAssets || [])
+      } catch (error) {
+        const pollingEndTime = Date.now()
+        console.error("LINKED_ASSETS_POLLING", "Polling failed", {
+          deviceId: device.id,
+          pollingTime: pollingEndTime - pollingStartTime,
+          error: error instanceof Error ? error.message : String(error),
+          timestamp: pollingEndTime,
+        })
+        
+        // Only stop polling on connection errors, not on timeouts
+        const isConnectionError = error instanceof Error && 
+          (error.message.includes('not connected') || 
+           error.message.includes('disconnected') ||
+           error.message.includes('device not found'))
+        
+        if (isConnectionError) {
+          console.log("LINKED_ASSETS_POLLING", "Stopping polling due to connection error")
           if (pollingIntervalRef.current) {
             clearInterval(pollingIntervalRef.current)
             pollingIntervalRef.current = null
             setIsPollingLinkedAssets(false)
           }
+        } else {
+          console.log("LINKED_ASSETS_POLLING", "Continuing polling despite timeout/error")
         }
-      }, POLLING_INTERVAL)
+      }
+    }, POLLING_INTERVAL)
+    
+    console.log("LINKED_ASSETS_POLLING", "Interval created successfully", {
+      deviceId: device.id,
+      intervalId: pollingIntervalRef.current,
+      pollingInterval: POLLING_INTERVAL,
+    })
+  }, [isConnected, device?.id, device?.name, isScreenFocused, POLLING_INTERVAL, BLE_TIMEOUT])
+
+  const startWeightPolling = useCallback(async () => {
+    console.log("WEIGHT_POLLING", "Attempting to start weight polling", {
+      isConnected: isConnected,
+      deviceId: device?.id,
+      deviceName: device?.name,
+      isScreenFocused: isScreenFocused,
+    })
+
+    if (!isConnected || !device?.id || !isScreenFocused) {
+      console.log("WEIGHT_POLLING", "Cannot start weight polling - not connected, no device ID, or screen not focused")
+      return
     }
 
-    const startWeightPolling = async () => {
-      if (!isConnected || !device?.id) {
+    console.log("WEIGHT_POLLING", "Starting high-frequency weight polling", {
+      deviceId: device.id,
+      deviceName: device.name,
+      pollingInterval: WEIGHT_POLLING_INTERVAL,
+    })
+
+    setIsPollingWeights(true)
+
+    weightPollingIntervalRef.current = setInterval(async () => {
+      if (!isMountedRef.current || !isConnected || !isScreenFocused) {
         return
       }
 
-      console.log("WEIGHT_POLLING", "Starting high-frequency weight polling", {
+      console.log("WEIGHT_POLLING", "Starting weight update", {
         deviceId: device.id,
-        deviceName: device.name,
-        pollingInterval: WEIGHT_POLLING_INTERVAL,
+        timestamp: Date.now(),
       })
 
-      setIsPollingWeights(true)
+      try {
+        // Read only GVW and GCW data with timeout to prevent hanging
+        const timeoutPromise = new Promise((_, reject) => {
+          setTimeout(() => reject(new Error('Weight read timeout')), BLE_TIMEOUT) // 5 second timeout for weight data
+        })
+        
+        const readPromise = BleManager.readWeightDataOnly(device.id)
+        const weightData = await Promise.race([readPromise, timeoutPromise])
 
-      weightPollingIntervalRef.current = setInterval(async () => {
-        if (!isMountedRef.current || !isConnected) {
-          return
-        }
+        if (!isMountedRef.current) return
 
-        try {
-          // Read only GVW and GCW data (optimized for high frequency)
-          const weightData = await BleManager.readWeightDataOnly(device.id)
+        console.log("WEIGHT_POLLING", "Weight update completed", {
+          deviceId: device.id,
+          gvw: (weightData as any)?.gvw,
+          gcw: (weightData as any)?.gcw,
+          axleGroupsCount: (weightData as any)?.axleGroups?.length || 0,
+        })
 
-          if (!isMountedRef.current) return
-
-          setCurrentWeights(weightData)
-        } catch (error) {
-          console.warn("WEIGHT_POLLING", "Weight polling failed", {
-            deviceId: device.id,
-            error: error instanceof Error ? error.message : String(error),
-          })
-          
-          // Stop weight polling on persistent errors
+        setCurrentWeights(weightData as { gvw: number; gcw?: number; axleGroups: AxleGroup[] } | null)
+      } catch (error) {
+        console.warn("WEIGHT_POLLING", "Weight polling failed", {
+          deviceId: device.id,
+          error: error instanceof Error ? error.message : String(error),
+        })
+        
+        // Only stop polling on connection errors, not on timeouts
+        const isConnectionError = error instanceof Error && 
+          (error.message.includes('not connected') || 
+           error.message.includes('disconnected') ||
+           error.message.includes('device not found'))
+        
+        if (isConnectionError) {
+          console.log("WEIGHT_POLLING", "Stopping weight polling due to connection error")
           if (weightPollingIntervalRef.current) {
             clearInterval(weightPollingIntervalRef.current)
             weightPollingIntervalRef.current = null
             setIsPollingWeights(false)
           }
+        } else {
+          console.log("WEIGHT_POLLING", "Continuing weight polling despite timeout/error")
         }
-      }, WEIGHT_POLLING_INTERVAL)
-    }
+      }
+    }, WEIGHT_POLLING_INTERVAL)
+    
+    console.log("WEIGHT_POLLING", "Weight polling interval created successfully", {
+      deviceId: device.id,
+      intervalId: weightPollingIntervalRef.current,
+      pollingInterval: WEIGHT_POLLING_INTERVAL,
+    })
+  }, [isConnected, device?.id, device?.name, isScreenFocused, WEIGHT_POLLING_INTERVAL, BLE_TIMEOUT])
+
+  // Polling logic for linked assets and weight data
+  useEffect(() => {
+    isMountedRef.current = true
 
     // Lazy loading function for additional device data
     const lazyLoadDeviceData = async () => {
@@ -389,10 +691,21 @@ const DeviceDetailsScreen = () => {
         if (isMountedRef.current) {
           setHasLoadedInitialData(true)
           
-          // Now start polling for real-time updates
-          console.log("LAZY_LOAD", "Starting polling for real-time updates")
-          startLinkedAssetsPolling()
-          startWeightPolling()
+          // Now start polling for real-time updates with a slight delay between them
+          console.log("LAZY_LOAD", "Starting polling for real-time updates", {
+            deviceId: device.id,
+            isMounted: isMountedRef.current,
+            isConnected: isConnected,
+          })
+          
+          await startWeightPolling()
+          await startLinkedAssetsPolling()
+
+          console.log("LAZY_LOAD", "Polling started successfully", {
+            deviceId: device.id,
+            isPollingLinkedAssets: true,
+            isPollingWeights: true,
+          })
         }
 
       } catch (error) {
@@ -406,7 +719,19 @@ const DeviceDetailsScreen = () => {
 
     if (isConnected) {
       // Start lazy loading of additional data after connection is established
+      console.log("USEEFFECT", "Device connected - starting lazy load", {
+        deviceId: device?.id,
+        deviceName: device?.name,
+        hasLoadedInitialData: hasLoadedInitialData,
+        isConnected: isConnected,
+      })
       lazyLoadDeviceData()
+    } else {
+      console.log("USEEFFECT", "Device not connected - skipping lazy load", {
+        deviceId: device?.id,
+        deviceName: device?.name,
+        isConnected: isConnected,
+      })
     }
 
     return () => {
@@ -428,17 +753,62 @@ const DeviceDetailsScreen = () => {
         clearInterval(weightPollingIntervalRef.current)
         weightPollingIntervalRef.current = null
       }
+
+      // Note: Don't clear reconnection state here as this cleanup can be triggered by focus changes
+      // The reconnection state should only be cleared on actual unmount or successful connection
     }
-  }, [isConnected, device?.id, device?.name, hasLoadedInitialData])
+  }, [isConnected, device?.id, device?.name, isScreenFocused, startWeightPolling, startLinkedAssetsPolling])
 
-  // DEPRECATED: Focus effect and manual connection handling removed
-  // Connection is now managed by Redux and the useDeviceConnection hook
+  // Separate effect for clearing reconnection state only on actual unmount
+  useEffect(() => {
+    return () => {
+      // Clear reconnection state only when component actually unmounts
+      clearReconnecting()
+    }
+  }, [clearReconnecting])
 
-  // DEPRECATED: All connection handling functions removed - now managed by Redux
-  // Connection logic is handled by the useDeviceConnection hook
-
-  // Pull-to-refresh handler - uses Redux refresh action
-  // NOTE: This is now the primary way to get updated device data (polling removed)
+  // Handle focus state changes for existing polling intervals
+  useEffect(() => {
+    if (!isScreenFocused) {
+      // Pause polling when screen loses focus
+      console.log("FOCUS_POLLING", "Screen lost focus - pausing polling", {
+        deviceId: device?.id,
+        wasPollingLinkedAssets: isPollingLinkedAssets,
+        wasPollingWeights: isPollingWeights,
+      })
+      
+      if (pollingIntervalRef.current) {
+        clearInterval(pollingIntervalRef.current)
+        pollingIntervalRef.current = null
+        setIsPollingLinkedAssets(false)
+      }
+      
+      if (weightPollingIntervalRef.current) {
+        clearInterval(weightPollingIntervalRef.current)
+        weightPollingIntervalRef.current = null
+        setIsPollingWeights(false)
+      }
+    } else if (isScreenFocused && isConnected && device?.id && hasLoadedInitialData) {
+      // Resume polling when screen gains focus
+      console.log("FOCUS_POLLING", "Screen gained focus - restarting polling directly", {
+        deviceId: device?.id,
+        isConnected,
+        hasLoadedInitialData,
+      })
+      
+      // Restart weight polling if not already running
+      if (!weightPollingIntervalRef.current) {
+        console.log("FOCUS_POLLING", "Restarting weight polling")
+        startWeightPolling()
+      }
+      
+      // Restart linked assets polling if not already running
+      if (!pollingIntervalRef.current) {
+        console.log("FOCUS_POLLING", "Restarting linked assets polling")
+        startLinkedAssetsPolling()
+      }
+    }
+  }, [isScreenFocused, isConnected, device?.id, hasLoadedInitialData, isPollingLinkedAssets, isPollingWeights, startWeightPolling, startLinkedAssetsPolling])
 
   // Prefer connected data, fallback to initial device
   const displayDevice = device || initialDevice
@@ -454,29 +824,33 @@ const DeviceDetailsScreen = () => {
   const displayGcw = currentWeights?.gcw ?? deviceDetails?.gcw ?? displayDevice.gcw
   const displayGvw = currentWeights?.gvw ?? deviceDetails?.gvw ?? displayDevice.gvw
   
-  const displayAxleGroups = deviceDetails?.axleGroups?.length ? deviceDetails.axleGroups : displayDevice.axleGroups
+  // Merge axle groups with latest weight data from polling
+  const mergeAxleGroupWeights = (baseAxleGroups: AxleGroup[], weightAxleGroups?: AxleGroup[]) => {
+    if (!weightAxleGroups || weightAxleGroups.length === 0) {
+      return baseAxleGroups
+    }
+    
+    // Create a map of weight data by axle position (index + 1)
+    const weightMap = new Map<number, number>()
+    weightAxleGroups.forEach((axle, index) => {
+      weightMap.set(index + 1, axle.weight)
+    })
+    
+    // Update base axle groups with latest weight data
+    return baseAxleGroups.map((axle, index) => ({
+      ...axle,
+      weight: weightMap.get(index + 1) ?? axle.weight
+    }))
+  }
+  
+  const baseAxleGroups = deviceDetails?.axleGroups?.length ? deviceDetails.axleGroups : displayDevice.axleGroups
+  const displayAxleGroups = mergeAxleGroupWeights(baseAxleGroups, currentWeights?.axleGroups)
 
   // Utility: color for weight value
   const getWeightStatusColor = (weight: number) => {
     if (weight === 0) return "#6A7283"
     if (weight > 0) return "#1D4185"
     return "#FF4444"
-  }
-
-  // Utility: color for signal strength
-  const getSignalColor = (rssi: number) => {
-    if (rssi > -50) return "#41851d"
-    if (rssi > -70) return "#d9a322"
-    return "#FF0000"
-  }
-
-  // Utility: signal bars for RSSI
-  const getSignalBars = (rssi: number) => {
-    if (rssi > -50) return [true, true, true, true]
-    if (rssi > -60) return [true, true, true, false]
-    if (rssi > -70) return [true, true, false, false]
-    if (rssi > -80) return [true, false, false, false]
-    return [false, false, false, false]
   }
 
   // Is the device currently online?
@@ -487,7 +861,7 @@ const DeviceDetailsScreen = () => {
     setShowDropdownMenu(false)
     if (permissionsLoading) return // Wait for permissions to load
     if (!permissions.sensorSetupRead) {
-      Alert.alert("Permission Denied", getPermissionErrorMessage("sensorSetupRead"))
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("sensorSetupRead"))
       return
     }
     navigation.navigate("SensorSetup", { device: displayDevice })
@@ -497,7 +871,7 @@ const DeviceDetailsScreen = () => {
     setShowDropdownMenu(false)
     if (permissionsLoading) return // Wait for permissions to load
     if (!permissions.sensorSetupRead) {
-      Alert.alert("Permission Denied", getPermissionErrorMessage("sensorSetupRead"))
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("sensorSetupRead"))
       return
     }
     navigation.navigate("SensorSetup", { device: displayDevice })
@@ -507,7 +881,7 @@ const DeviceDetailsScreen = () => {
     setShowDropdownMenu(false)
     if (permissionsLoading) return // Wait for permissions to load
     if (!permissions.calibrationRead) {
-      Alert.alert("Permission Denied", getPermissionErrorMessage("calibrationRead"))
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("calibrationRead"))
       return
     }
     navigation.navigate("Calibration", { device: displayDevice })
@@ -517,7 +891,7 @@ const DeviceDetailsScreen = () => {
     setShowDropdownMenu(false)
     if (permissionsLoading) return // Wait for permissions to load
     if (!permissions.preferencesRead) {
-      Alert.alert("Permission Denied", getPermissionErrorMessage("preferencesRead"))
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("preferencesRead"))
       return
     }
     navigation.navigate("Settings", { device: displayDevice })
@@ -527,17 +901,27 @@ const DeviceDetailsScreen = () => {
     setShowDropdownMenu(false)
     if (permissionsLoading) return // Wait for permissions to load
     if (!permissions.configurationProfilesRead) {
-      Alert.alert("Permission Denied", getPermissionErrorMessage("configurationProfilesRead"))
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("configurationProfilesRead"))
       return
     }
     navigation.navigate("SystemInfo", { device: displayDevice })
+  }
+
+  const handleRegistrationScreen = () => {
+    setShowDropdownMenu(false)
+    if (permissionsLoading) return // Wait for permissions to load
+    if (!permissions.deviceRegistration && !permissions.deviceUnregister) {
+      showCustomAlert("Permission Denied", "You do not have permission to access device registration. Please contact your administrator.")
+      return
+    }
+    navigation.navigate("DeviceRegistration", { device: displayDevice })
   }
 
   const handleLinkedVehicles = () => {
     setShowDropdownMenu(false)
     if (permissionsLoading) return // Wait for permissions to load
     if (!permissions.linkedAssetsRead) {
-      Alert.alert("Permission Denied", getPermissionErrorMessage("linkedAssetsRead"))
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("linkedAssetsRead"))
       return
     }
     navigation.navigate("LinkedVehicles", { device: displayDevice })
@@ -560,12 +944,20 @@ const DeviceDetailsScreen = () => {
     }
   }
 
+  // Handle menu button press when disabled
+  const handleMenuButtonPress = () => {
+    if (isInitialLoading || !hasLoadedInitialData) {
+      displayToast("Menu disabled, please wait while we connect to the device")
+    } else {
+      openDropdownMenu()
+    }
+  }
+
   // Show loading screen while establishing initial connection and loading data
   // REMOVED: Full screen loading - now shows device card with loading overlay
 
   return (
     <View style={styles.container}>
-      <ReconnectionIndicator />
       <ScrollView
         style={styles.container}
         contentContainerStyle={[
@@ -574,28 +966,10 @@ const DeviceDetailsScreen = () => {
             paddingBottom: Math.max(20, insets.bottom + 20),
           },
       ]}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       showsVerticalScrollIndicator={false}
     >
-      {/* DEPRECATED: Unconfigured warning card */}
-      {/* 
-      {!displayDevice.isConfigured && (
-        <TouchableOpacity style={styles.warningCard} onPress={handleSetupDevice}>
-          <View style={styles.warningIcon}>
-            <Text style={styles.warningIconText}>⚠️</Text>
-          </View>
-          <View style={styles.warningContent}>
-            <Text style={styles.warningTitle}>Device Not Configured</Text>
-            <Text style={styles.warningMessage}>
-              This device needs to be configured before it can provide accurate weight data. Tap to configure now.
-            </Text>
-          </View>
-          <View style={styles.warningArrow}>
-            <Text style={styles.warningArrowText}>→</Text>
-          </View>
-        </TouchableOpacity>
-      )}
-      */}
+      {/* Reconnection indicator positioned above the device card */}
+      <ReconnectionIndicator />
 
       {/* Main device card with header and axle weights */}
       <View style={[
@@ -608,7 +982,20 @@ const DeviceDetailsScreen = () => {
             <View style={styles.deviceHeaderLeft}>
               <View style={styles.infoRow}>
                 <Text style={styles.infoLabel}>Asset ID:</Text>
-                <Text style={styles.infoValue}>{displayDevice.friendlyName || displayDevice.name || "Loading..."}</Text>
+                <Text style={styles.infoValue}>
+                  {(() => {
+                    // Pattern to match MAC address-like formats (partial or full)
+                    const macAddressPattern = /([0-9A-Fa-f]{2}[:-]){2,5}([0-9A-Fa-f]{2})/;
+                    const friendlyName = displayDevice.friendlyName;
+                    
+                    // If friendlyName exists and contains MAC address pattern, use serialNumber instead
+                    if (friendlyName && macAddressPattern.test(friendlyName)) {
+                      return displayDevice.serialNumber || "Loading...";
+                    }
+                    
+                    return friendlyName || displayDevice.serialNumber || "Loading...";
+                  })()}
+                </Text>
               </View>
               <View style={styles.infoRow}>
                 <Text style={styles.infoLabel}>Device:</Text>
@@ -617,12 +1004,17 @@ const DeviceDetailsScreen = () => {
               <View style={styles.infoRow}>
                 <Text style={styles.infoLabel}>Asset Type:</Text>
                 <Text style={styles.infoValue}>
-                  {displayDevice.isConfigured ? displayDevice.scaleType.toUpperCase() : "UNCONFIGURED"}
+                  {!deviceDetails ? "Loading..." : (displayDevice.isConfigured && displayDevice.scaleType ? displayDevice.scaleType.toUpperCase() : "UNCONFIGURED")}
                 </Text>
               </View>
               <View style={styles.infoRow}>
                 <Text style={styles.infoLabel}>Registration:</Text>
-                <Text style={styles.infoValue}>{displayDevice.isConfigured ? "REGISTERED" : "UNREGISTERED"}</Text>
+                <Text style={styles.infoValue}>
+                  {registrationStatus.isChecking ? "Loading..." : 
+                   registrationStatus.isRegistered === true ? "REGISTERED" : 
+                   registrationStatus.isRegistered === false ? "UNREGISTERED" : 
+                   "Loading..."}
+                </Text>
               </View>
               {deviceDetails ? (
                 <>
@@ -640,6 +1032,8 @@ const DeviceDetailsScreen = () => {
                           <Text style={styles.infoValueLarge}>
                             {isLoadingWeightData ? (
                               <Text style={styles.infoValueLarge}>Loading...</Text>
+                            ) : !displayDevice.isConfigured ? (
+                              <Text style={styles.infoValueLarge}>UNCONFIGURED</Text>
                             ) : (
                               <>
                                 {formatWeight(displayGcw, { showUnit: true })}
@@ -657,6 +1051,8 @@ const DeviceDetailsScreen = () => {
                           <Text style={styles.infoValueLarge}>
                             {isLoadingWeightData ? (
                               <Text style={styles.infoValueLarge}>Loading...</Text>
+                            ) : !displayDevice.isConfigured ? (
+                              <Text style={styles.infoValueLarge}>UNCONFIGURED</Text>
                             ) : (
                               <>
                                 {formatWeight(displayGvw, { showUnit: true })}
@@ -688,8 +1084,7 @@ const DeviceDetailsScreen = () => {
               <TouchableOpacity
                 ref={menuButtonRef}
                 style={styles.menuButton}
-                onPress={(isInitialLoading || !hasLoadedInitialData) ? undefined : openDropdownMenu}
-                disabled={isInitialLoading || !hasLoadedInitialData}
+                onPress={handleMenuButtonPress}
               >
                 <View style={styles.menuButtonContainer}>
                   <Text style={styles.menuIcon}>☰</Text>
@@ -790,13 +1185,13 @@ const DeviceDetailsScreen = () => {
           </>
         )}
 
-        {connectionState === "connected" && hasLoadedInitialData && deviceDetails?.linkedAssets && deviceDetails.linkedAssets.length > 0 && (
+        {connectionState === "connected" && hasLoadedInitialData && linkedAssets && linkedAssets.length > 0 && (
           <>
             <View style={styles.axleWeightsHeader}>
               <Text style={styles.axleWeightsTitle}>Linked Assets</Text>
             </View>
             <View style={styles.axleWeightsList}>
-              {deviceDetails.linkedAssets.map((asset: any) => (
+              {linkedAssets.map((asset: any) => (
                 <LinkedAssetItem key={`linked-${asset.vehicleIndex}`} asset={asset} formatWeight={formatWeight} />
               ))}
             </View>
@@ -854,27 +1249,34 @@ const DeviceDetailsScreen = () => {
           >
             <Text style={styles.dropdownItemText}>System Information</Text>
           </TouchableOpacity>
+          <TouchableOpacity 
+            style={styles.dropdownItem} 
+            onPress={hasLoadedInitialData ? handleRegistrationScreen : undefined}
+            disabled={!hasLoadedInitialData}
+          >
+            <Text style={styles.dropdownItemText}>Device Registration</Text>
+          </TouchableOpacity>
         </DropdownMenu>
       </View>
     </ScrollView>
+    
+    {/* Custom Toast for iOS */}
+    <Toast 
+      message={toastMessage}
+      visible={toastVisible}
+      opacity={toastOpacity}
+    />
+    
+    {/* Custom Alert */}
+    <CustomAlert
+      visible={alertVisible}
+      title={alertTitle}
+      message={alertMessage}
+      buttons={alertButtons}
+      onRequestClose={() => setAlertVisible(false)}
+    />
     </View>
   )
-}
-
-// Utility: get time since last seen for device
-const getTimeSinceLastSeen = (lastSeen?: number) => {
-  if (!lastSeen) return "unknown"
-
-  const now = Date.now()
-  const timeDiff = now - lastSeen
-  const minutes = Math.floor(timeDiff / 60000)
-  const hours = Math.floor(minutes / 60)
-  const days = Math.floor(hours / 24)
-
-  if (days > 0) return `${days}d ago`
-  if (hours > 0) return `${hours}h ago`
-  if (minutes > 0) return `${minutes}m ago`
-  return "just now"
 }
 
 export default DeviceDetailsScreen

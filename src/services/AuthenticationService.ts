@@ -9,6 +9,60 @@ export interface AuthTokens {
   issued: string
 }
 
+export interface AwPermissions {
+  clients_read?: boolean
+  clients_create?: boolean
+  clients_edit?: boolean
+  clients_delete?: boolean
+  dashboard_read?: boolean
+  device_create?: boolean
+  device_edit?: boolean
+  device_delete?: boolean
+  firmware_create?: boolean
+  firmware_edit?: boolean
+  firmware_read?: boolean
+  integrations_read?: boolean
+  integrations_edit?: boolean
+  integrations_trigger_update?: boolean
+  report_read?: boolean
+  service_plan_create?: boolean
+  service_plan_edit?: boolean
+  service_plan_delete?: boolean
+  users_read?: boolean
+  user_create?: boolean
+  user_edit?: boolean
+  vehicle_create?: boolean
+  vehicle_edit?: boolean
+  vehicle_delete?: boolean
+  vehicle_tickets_create?: boolean
+  vehicle_tickets_edit?: boolean
+  vehicle_tickets_delete?: boolean
+  weight_record_edit?: boolean
+  weight_record_delete?: boolean
+}
+
+export interface CorporatePermissions {
+  users_create?: boolean
+  users_edit?: boolean
+  users_read?: boolean
+}
+
+export interface IweighPermissions {
+  calibration_read?: boolean
+  calibration_edit?: boolean
+  configuration_profiles_read?: boolean
+  configuration_profiles_edit?: boolean
+  device_registration?: boolean
+  device_unregister?: boolean
+  linked_assets_read?: boolean
+  linked_assets_edit?: boolean
+  preferences_read?: boolean
+  preferences_edit?: boolean
+  sensor_setup_read?: boolean
+  sensor_setup_edit?: boolean
+  update_firmware?: boolean
+}
+
 export interface AuthResponse {
   tokens: AuthTokens
   status: string
@@ -16,13 +70,14 @@ export interface AuthResponse {
   user_email: string
   user_domain: string
   user_type: string
+  user_id?: string
   root_user: boolean
   user_name: string
   client_id: string
   updated_at: string
-  aw_permissions: any
-  corporate_permissions: any
-  iweigh_permissions: any
+  aw_permissions: AwPermissions
+  corporate_permissions: CorporatePermissions
+  iweigh_permissions: IweighPermissions
 }
 
 const AUTH_TOKEN_KEY = "AUTH_TOKEN"
@@ -31,31 +86,37 @@ const USER_KEY = "USER_ACCOUNT"
 const PERMISSIONS_CACHE_KEY = "PERMISSIONS_CACHE"
 
 // Default permissions when user is not signed in
-const DEFAULT_IWEIGH_PERMISSIONS = {
+const DEFAULT_IWEIGH_PERMISSIONS: IweighPermissions = {
   calibration_edit: false,
   calibration_read: false,
   configuration_profiles_edit: false,
   configuration_profiles_read: false,
+  device_registration: false,
+  device_unregister: false,
   linked_assets_edit: false,
   linked_assets_read: false,
   preferences_edit: false,
   preferences_read: false,
   sensor_setup_edit: false,
-  sensor_setup_read: false
+  sensor_setup_read: false,
+  update_firmware: false
 }
 
-// Valid permission keys (removed device_registration, device_unregister, update_firmware)
-const VALID_IWEIGH_PERMISSION_KEYS = [
+// All valid iweigh permission keys (including device_registration, device_unregister, update_firmware)
+const VALID_IWEIGH_PERMISSION_KEYS: (keyof IweighPermissions)[] = [
   'calibration_edit',
   'calibration_read', 
   'configuration_profiles_edit',
   'configuration_profiles_read',
+  'device_registration',
+  'device_unregister',
   'linked_assets_edit',
   'linked_assets_read',
   'preferences_edit',
   'preferences_read',
   'sensor_setup_edit',
-  'sensor_setup_read'
+  'sensor_setup_read',
+  'update_firmware'
 ]
 
 // Utility for error logging
@@ -310,7 +371,7 @@ export default class AuthenticationService {
   ): Promise<boolean> {
     const user = await AuthenticationService.getUser();
     if (!user) return false;
-    let group: any;
+    let group: AwPermissions | CorporatePermissions | IweighPermissions | undefined;
     switch (permissionGroup) {
       case 'aw':
         group = user.aw_permissions;
@@ -324,7 +385,7 @@ export default class AuthenticationService {
       default:
         return false;
     }
-    return group && typeof group[permissionKey] === 'boolean' ? group[permissionKey] : false;
+    return group && typeof (group as any)[permissionKey] === 'boolean' ? (group as any)[permissionKey] : false;
   }
 
   /**
@@ -350,9 +411,9 @@ export default class AuthenticationService {
    * Returns all permissions for the current user.
    */
   static async getAllPermissions(): Promise<{
-    aw_permissions: any;
-    corporate_permissions: any;
-    iweigh_permissions: any;
+    aw_permissions: AwPermissions;
+    corporate_permissions: CorporatePermissions;
+    iweigh_permissions: IweighPermissions;
   } | null> {
     const user = await AuthenticationService.getUser();
     if (!user) return null;
@@ -369,7 +430,7 @@ export default class AuthenticationService {
   static async cachePermissions(authData: AuthResponse): Promise<void> {
     try {
       // Filter iweigh_permissions to only include valid permission keys
-      const filteredIweighPermissions: any = {}
+      const filteredIweighPermissions: IweighPermissions = {}
       const sourcePermissions = authData.iweigh_permissions || {}
       
       console.log('[AuthService] Source iweigh_permissions:', sourcePermissions)
@@ -404,9 +465,9 @@ export default class AuthenticationService {
    * Gets cached permissions without making API calls
    */
   static async getCachedPermissions(): Promise<{
-    aw_permissions: any;
-    corporate_permissions: any;
-    iweigh_permissions: any;
+    aw_permissions: AwPermissions;
+    corporate_permissions: CorporatePermissions;
+    iweigh_permissions: IweighPermissions;
   } | null> {
     try {
       const cached = await AsyncStorage.getItem(PERMISSIONS_CACHE_KEY)
@@ -414,7 +475,7 @@ export default class AuthenticationService {
         const parsedCache = JSON.parse(cached)
         
         // Ensure we only return valid permission keys for iweigh_permissions
-        const filteredIweighPermissions: any = {}
+        const filteredIweighPermissions: IweighPermissions = {}
         const sourcePermissions = parsedCache.iweigh_permissions || {}
         
         VALID_IWEIGH_PERMISSION_KEYS.forEach(key => {
@@ -422,8 +483,8 @@ export default class AuthenticationService {
         })
         
         // Check if the cached data contains invalid keys and needs to be refreshed
-        const hasInvalidKeys = Object.keys(sourcePermissions).some(key => 
-          !VALID_IWEIGH_PERMISSION_KEYS.includes(key)
+        const hasInvalidKeys = Object.keys(sourcePermissions).some((key: string) => 
+          !VALID_IWEIGH_PERMISSION_KEYS.includes(key as keyof IweighPermissions)
         )
         
         if (hasInvalidKeys) {
@@ -477,8 +538,8 @@ export default class AuthenticationService {
       const sourcePermissions = parsedCache.iweigh_permissions || {}
       
       // Check if cache contains invalid keys
-      const invalidKeys = Object.keys(sourcePermissions).filter(key => 
-        !VALID_IWEIGH_PERMISSION_KEYS.includes(key)
+      const invalidKeys = Object.keys(sourcePermissions).filter((key: string) => 
+        !VALID_IWEIGH_PERMISSION_KEYS.includes(key as keyof IweighPermissions)
       )
       
       if (invalidKeys.length > 0) {
@@ -486,7 +547,7 @@ export default class AuthenticationService {
         console.log('[AuthService] Cleaning permissions cache...')
         
         // Filter to only include valid keys
-        const filteredIweighPermissions: any = {}
+        const filteredIweighPermissions: IweighPermissions = {}
         VALID_IWEIGH_PERMISSION_KEYS.forEach(key => {
           filteredIweighPermissions[key] = sourcePermissions[key] || false
         })
@@ -560,7 +621,7 @@ export default class AuthenticationService {
           default:
             return false
         }
-        return group && typeof group[permissionKey] === 'boolean' ? group[permissionKey] : false
+        return group && typeof (group as any)[permissionKey] === 'boolean' ? (group as any)[permissionKey] : false
       }
       
       // Fallback to original method if cache is not available

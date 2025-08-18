@@ -16,11 +16,10 @@ import ModalOption from "../components/ModalOption"
 import AxleGroupCard from "../components/AxleGroupCard"
 import SettingSwitch from "../components/SettingSwitch"
 import VinScanner from "../components/VinScanner"
-import LoadingScreen from "../components/LoadingScreen"
-import { useLazyGetDevicePortsQuery } from "../store/apiSlice"
+import CustomAlert from "../components/CustomAlert"
+import { useLazyGetDevicePortsQuery, useCreateDeviceConfigurationMutation } from "../store/apiSlice"
+import { transformSensorSetupToApiConfiguration, formatAxleGroupNameForDevice } from "../utils/DeviceConfigurationUtils"
 import AxleGroupsService from "../services/AxleGroupsService"
-// DEPRECATED: useLazyGetDeviceLatestConfigurationQuery - commenting out existing configuration API
-// import { useLazyGetDevicePortsQuery, useLazyGetDeviceLatestConfigurationQuery } from "../store/apiSlice"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useConnection } from "../context/ConnectionContext"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
@@ -188,51 +187,6 @@ const getVINValidationMessage = (vin: string): string => {
   return ""
 }
 
-// Converts display axle group name to device format
-const formatAxleGroupNameForDevice = (name: string, groupNumber: number, deviceType: 'truck' | 'trailer' | 'tractor' = 'truck'): string => {
-  // First try to get the value from the AxleGroupsService
-  const serviceValue = AxleGroupsService.getValueForDisplay(name, deviceType)
-  if (serviceValue) {
-    return serviceValue
-  }
-  
-  // Fall back to legacy mapping for backward compatibility
-  const nameMap: { [key: string]: string } = {
-    Steer: "steer",
-    Lift: "lift",
-    Pusher: "pusher",
-    Drive: "drive",
-    Tag: "tag",
-  }
-  const baseName = nameMap[name] || name.toLowerCase()
-  const paddedNumber = groupNumber.toString().padStart(2, "0")
-  return `${baseName}${paddedNumber}`
-}
-
-// Converts API axle group name format to display format
-const formatApiAxleGroupNameForDisplay = (apiName: string): string => {
-  if (!apiName) return ""
-  
-  // First try to get the display name from the AxleGroupsService
-  const serviceDisplay = AxleGroupsService.getDisplayForValue(apiName)
-  if (serviceDisplay) {
-    return serviceDisplay
-  }
-  
-  // Fall back to legacy conversion for backward compatibility
-  // Remove numbers from the end (e.g., "steer01" -> "steer", "lift02" -> "lift")
-  const baseName = apiName.replace(/\d+$/, "").trim()
-  // Convert to proper case
-  const nameMap: { [key: string]: string } = {
-    steer: "Steer",
-    lift: "Lift",
-    pusher: "Pusher",
-    drive: "Drive",
-    tag: "Tag",
-  }
-  return nameMap[baseName.toLowerCase()] || baseName.charAt(0).toUpperCase() + baseName.slice(1).toLowerCase()
-}
-
 const AXLE_GROUP_NAMES = ["Steer", "Lift", "Pusher", "Drive", "Tag"]
 type SensorSetupScreenRouteProp = RouteProp<RootStackParamList, "SensorSetup">
 type SensorSetupScreenNavigationProp = StackNavigationProp<RootStackParamList, "SensorSetup">
@@ -277,6 +231,23 @@ const SensorSetupScreen = () => {
   const [isAddingAxleGroup, setIsAddingAxleGroup] = useState(false)
   const [showAxleGroupBottomSheet, setShowAxleGroupBottomSheet] = useState(false)
   const [showDeviceTypeModal, setShowDeviceTypeModal] = useState(false)
+  
+  // Custom alert state
+  const [alertConfig, setAlertConfig] = useState<{
+    visible: boolean
+    title: string
+    message?: string
+    buttons?: Array<{
+      text: string
+      onPress?: () => void
+      style?: "default" | "cancel" | "destructive"
+    }>
+  }>({
+    visible: false,
+    title: "",
+    message: "",
+    buttons: [],
+  })
   const [editingAxleGroup, setEditingAxleGroup] = useState<AxleGroupConfig | null>(null)
   const [selectedAxleNumber, setSelectedAxleNumber] = useState<number>(1)
   const [selectedAxleName, setSelectedAxleName] = useState<string>("")
@@ -298,16 +269,46 @@ const SensorSetupScreen = () => {
   const [showVinScanner, setShowVinScanner] = useState(false)
   const [isPreconfigLoading, setIsPreconfigLoading] = useState(false)
   const [getDevicePorts] = useLazyGetDevicePortsQuery()
+  const [createDeviceConfiguration] = useCreateDeviceConfigurationMutation()
 
   // DEPRECATED: Commenting out existing configuration API hook
   // const [getDeviceLatestConfig] = useLazyGetDeviceLatestConfigurationQuery()
 
+  // Helper function to show custom alert
+  const showCustomAlert = (
+    title: string,
+    message?: string,
+    buttons?: Array<{
+      text: string
+      onPress?: () => void
+      style?: "default" | "cancel" | "destructive"
+    }>
+  ) => {
+    setAlertConfig({
+      visible: true,
+      title,
+      message,
+      buttons: buttons || [{ text: "OK" }],
+    })
+  }
+
+  const hideCustomAlert = () => {
+    setAlertConfig(prev => ({ ...prev, visible: false }))
+  }
+
   useEffect(() => {
     if (activeDevice) {
+      // Pattern to match MAC address-like formats (partial or full)
+      const macAddressPattern = /([0-9A-Fa-f]{2}[:-]){2,5}([0-9A-Fa-f]{2})/;
+      const friendlyName = activeDevice.friendlyName || activeDevice.name || "";
+      
+      // If friendlyName matches MAC address pattern, use empty string for asset ID
+      const assetId = friendlyName && macAddressPattern.test(friendlyName) ? "" : friendlyName;
+      
       setSetupData((prev) => ({
         ...prev,
         deviceType: activeDevice.scaleType === "truck" ? "truck" : activeDevice.scaleType === "trailer" ? "trailer" : "tractor",
-        assetId: activeDevice.friendlyName || activeDevice.name || "",
+        assetId: assetId,
         vin: activeDevice.vin || "",
       }))
       // Reset loading flags when device changes
@@ -365,7 +366,7 @@ const SensorSetupScreen = () => {
       const isTimeoutError = errorMessage.includes("Device connection not available")
       
       if (isTimeoutError) {
-        Alert.alert(
+        showCustomAlert(
           "Connection Error", 
           "Unable to access device connection. Please return to the Device Details screen and ensure the device is connected, then try again.",
           [
@@ -398,7 +399,7 @@ const SensorSetupScreen = () => {
       // Check permissions and redirect if no read access
       if (!permissions.sensorSetupRead) {
         console.log("[SensorSetupScreen] Permission denied - showing alert")
-        Alert.alert(
+        showCustomAlert(
           "Permission Denied",
           getPermissionErrorMessage("sensorSetupRead"),
           [
@@ -406,8 +407,7 @@ const SensorSetupScreen = () => {
               text: "OK",
               onPress: () => navigation.goBack(),
             },
-          ],
-          { cancelable: false },
+          ]
         )
       } else {
         console.log("[SensorSetupScreen] Permission granted - access allowed")
@@ -469,8 +469,17 @@ const SensorSetupScreen = () => {
         throw new Error("Device connection not available. Please ensure device is connected from Device Details screen.")
       }
       
-      const details = await BleManager.readDeviceDetails(activeDevice.id)
+      // Use deviceDetails from shared connection instead of making another BLE call
+      // This reuses VIN and other basic device data already loaded by DeviceDetailsScreen
+      if (!deviceDetails) {
+        throw new Error("Device details not available. Please ensure device details are loaded from Device Details screen.")
+      }
+      
+      console.log("Using cached device details from shared connection (VIN, etc.)")
       const existingAxleGroups: AxleGroupConfig[] = []
+      
+      // Note: We still need to read axle group configuration data (sensor bitfields, etc.)
+      // as this is different from the weight data in deviceDetails.axleGroups
       for (let groupNumber = 1; groupNumber <= 7; groupNumber++) {
         try {
           const configUuid = BleConstants.getAxleGroupConfigUuid(groupNumber)
@@ -520,7 +529,7 @@ const SensorSetupScreen = () => {
       }
       setSetupData((prev) => ({
         ...prev,
-        vin: prev.vin || details.vin || activeDevice.vin || "",
+        vin: prev.vin || deviceDetails.vin || activeDevice.vin || "",
         axleGroups: existingAxleGroups,
       }))
       setHasLoadedDeviceData(true
@@ -531,7 +540,7 @@ const SensorSetupScreen = () => {
       const isTimeoutError = errorMessage.includes("Device connection not available")
       
       if (isTimeoutError) {
-        Alert.alert(
+        showCustomAlert(
           "Connection Error", 
           "Unable to access device connection. Please return to the Device Details screen and ensure the device is connected, then try again.",
           [
@@ -580,7 +589,7 @@ const SensorSetupScreen = () => {
       case "type":
         return !!setupData.deviceType
       case "vin":
-        return setupData.vin.length > 0 && validateVIN(setupData.vin)
+        return setupData.vin.length > 0 && validateVIN(setupData.vin) && setupData.assetId.trim().length > 0
       case "fsk":
         return !isLoading // FSK step should wait for loading to complete
       case "axleGroups":
@@ -636,9 +645,16 @@ const SensorSetupScreen = () => {
 
   // Save configuration to device
   const handleSaveToDevice = async (dataToSave?: SensorSetupData) => {
+    // Check edit permissions before allowing sensor setup save
+    if (permissionsLoading) return
+    if (!permissions.sensorSetupEdit) {
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("sensorSetupEdit"))
+      return
+    }
+
     const data = dataToSave || setupData
     if (!activeDevice) {
-      Alert.alert("Error", "No device selected")
+      showCustomAlert("Error", "No device selected")
       return
     }
 
@@ -657,6 +673,22 @@ const SensorSetupScreen = () => {
           bitfield: `0x${ag.sensorBitfield.toString(16).padStart(2, "0")}`,
         })),
       })
+      
+      // First, save configuration to API
+      console.log("Saving configuration to API...")
+      const apiPayload = await transformSensorSetupToApiConfiguration(data, activeDevice.serialNumber || activeDevice.id, activeDevice.id)
+      console.log("API payload:", JSON.stringify(apiPayload, null, 2))
+      
+      try {
+        const apiResult = await createDeviceConfiguration(apiPayload).unwrap()
+        console.log("Configuration saved to API successfully:", apiResult)
+      } catch (apiError) {
+        console.error("Failed to save configuration to API:", apiError)
+        throw new Error(`Failed to save configuration to server: ${apiError instanceof Error ? apiError.message : "Unknown error"}`)
+      }
+      
+      // Only proceed to save to device if API call was successful
+      console.log("API save successful, proceeding to save to device...")
       
       // Wait for shared connection to be established (don't trigger new connection)
       let retryCount = 0
@@ -770,8 +802,30 @@ const SensorSetupScreen = () => {
         name: data.assetId.trim() || activeDevice.name,
         isConfigured: true,
       }
+      
+      // Update device cache and refresh global device list
       await BleManager.updateDeviceInCache(activeDevice.id, updatedDevice)
-      Alert.alert("Configuration Saved", "Sensor setup has been saved to the device successfully.", [
+      
+      try {
+        // Also refresh the global device list for scan screen
+        await BleManager.refreshDevices()
+        console.log("Device cache updated after sensor setup save")
+      } catch (refreshError) {
+        console.warn("Failed to refresh device after sensor setup save:", refreshError)
+      }
+      
+      // Refresh the shared device connection before showing the alert
+      // This ensures DeviceDetailsScreen has updated data when user navigates back
+      try {
+        if (refresh) {
+          await refresh()
+          console.log("Shared device connection refreshed after sensor setup save")
+        }
+      } catch (refreshError) {
+        console.warn("Failed to refresh shared connection:", refreshError)
+      }
+      
+      showCustomAlert("Configuration Saved", "Sensor setup has been saved to the device successfully.", [
         {
           text: "OK",
           onPress: () => {
@@ -780,9 +834,10 @@ const SensorSetupScreen = () => {
         },
       ])
     } catch (error) {
-      Alert.alert(
+      console.error("Save to device failed:", error)
+      showCustomAlert(
         "Save Failed",
-        `Failed to save configuration to device: ${error instanceof Error ? error.message : "Unknown error"}. Would you like to retry?`,
+        `Failed to save configuration: ${error instanceof Error ? error.message : "Unknown error"}. Would you like to retry?`,
         [
           { text: "Cancel", style: "cancel" },
           { text: "Retry", onPress: () => handleSaveToDevice(data) },
@@ -817,7 +872,7 @@ const SensorSetupScreen = () => {
 
   const saveAxleGroup = () => {
     if (!selectedAxleName || selectedSensors.length === 0) {
-      Alert.alert("Error", "Please select an axle group name and at least one sensor.")
+      showCustomAlert("Error", "Please select an axle group name and at least one sensor.")
       return
     }
     const sensorBitfield = selectedSensors.reduce((bitfield, sensorType) => {
@@ -847,7 +902,7 @@ const SensorSetupScreen = () => {
   }
 
   const removeAxleGroup = (groupNumber: number) => {
-    Alert.alert("Remove Axle Group", "Are you sure you want to remove this axle group?", [
+    showCustomAlert("Remove Axle Group", "Are you sure you want to remove this axle group?", [
       { text: "Cancel", style: "cancel" },
       {
         text: "Remove",
@@ -912,7 +967,7 @@ const SensorSetupScreen = () => {
     const usedNames = setupData.axleGroups
       .filter((ag) => (editingAxleGroup ? ag.groupNumber !== editingAxleGroup.groupNumber : true))
       .map((ag) => ag.name)
-    const available = allAvailableNames.filter((name) => !usedNames.includes(name))
+    const available = allAvailableNames.filter((name: string) => !usedNames.includes(name))
     // If editing, ensure the current name is available for selection
     if (editingAxleGroup && !available.includes(editingAxleGroup.name)) {
       available.push(editingAxleGroup.name)
@@ -983,15 +1038,7 @@ const SensorSetupScreen = () => {
               <Text style={styles.selectionButtonArrow}>▼</Text>
             </View>
           </TouchableOpacity>
-          {setupData.deviceType && (
-            <View style={styles.infoBox}>
-              <Text style={styles.infoBoxText}>
-                {setupData.deviceType === "truck" && "Truck: Single vehicle configuration"}
-                {setupData.deviceType === "trailer" && "Trailer: Can be linked to tractor units"}
-                {setupData.deviceType === "tractor" && "Tractor: Can pull multiple trailers"}
-              </Text>
-            </View>
-          )}
+
         </>,
       )}
       <AppModal
@@ -1062,15 +1109,17 @@ const SensorSetupScreen = () => {
           )}
           <Text style={styles.fieldLabel}>Asset Identifier</Text>
           <TextInput
-            style={styles.textInput}
+            style={[
+              styles.textInput,
+              setupData.assetId.length > 0 && setupData.assetId.trim().length === 0 && styles.textInputError,
+            ]}
             value={setupData.assetId}
             onChangeText={(text) => setSetupData((prev: SensorSetupData) => ({ ...prev, assetId: text }))}
-            placeholder="Enter friendly name..."
+            placeholder="Enter a friendly name to help identify this device..."
             placeholderTextColor="#6A7283"
             maxLength={20}
             autoCorrect={false}
           />
-          <Text style={styles.fieldHelper}>Optional friendly name to help identify this vehicle in the app</Text>
         </>,
       )}
     </ScrollView>
@@ -1082,7 +1131,7 @@ const SensorSetupScreen = () => {
         "FSK Settings",
         <>
           <Text style={styles.cardDescription}>
-            Configure FSK (Frequency Shift Keying) settings for this iWeigh device. FSK enables wireless communication between tractor and trailer units.
+            Configure FSK (Frequency Shift Keying) settings for this iWeigh device.
           </Text>
           {isLoading ? (
             <View style={styles.loadingContainer}>
@@ -1119,8 +1168,7 @@ const SensorSetupScreen = () => {
         "Axle Groups Configuration",
         <>
           <Text style={styles.cardDescription}>
-            Configure axle groups and their associated sensors. Each group represents a set of axles with similar
-            characteristics.
+            Configure axle groups and their associated sensors.
           </Text>
           {isLoading && !hasLoadedDeviceData && (
             <View style={styles.loadingContainer}>
@@ -1201,7 +1249,7 @@ const SensorSetupScreen = () => {
                   <Text style={styles.dropdownArrow}>{showNumberDropdown ? "▲" : "▼"}</Text>
                 </TouchableOpacity>
                 {showNumberDropdown && (
-                  <ScrollView style={styles.dropdownList} nestedScrollEnabled={true}>
+                  <View style={styles.dropdownList}>
                     {getAvailableAxleNumbers().map((number) => (
                       <TouchableOpacity
                         key={number}
@@ -1225,7 +1273,7 @@ const SensorSetupScreen = () => {
                         {selectedAxleNumber === number && <Text style={styles.dropdownCheckmark}>✓</Text>}
                       </TouchableOpacity>
                     ))}
-                  </ScrollView>
+                  </View>
                 )}
               </View>
               <View style={styles.dropdownSection}>
@@ -1235,7 +1283,7 @@ const SensorSetupScreen = () => {
                   <Text style={styles.dropdownArrow}>{showNameDropdown ? "▲" : "▼"}</Text>
                 </TouchableOpacity>
                 {showNameDropdown && (
-                  <ScrollView style={styles.dropdownList} nestedScrollEnabled={true}>
+                  <View style={styles.dropdownList}>
                     {getAvailableAxleNames().map((name) => (
                       <TouchableOpacity
                         key={name}
@@ -1256,7 +1304,7 @@ const SensorSetupScreen = () => {
                         {selectedAxleName === name && <Text style={styles.dropdownCheckmark}>✓</Text>}
                       </TouchableOpacity>
                     ))}
-                  </ScrollView>
+                  </View>
                 )}
               </View>
               <View style={styles.dropdownSection}>
@@ -1273,7 +1321,7 @@ const SensorSetupScreen = () => {
                   <Text style={styles.dropdownArrow}>{showSensorDropdown ? "▲" : "▼"}</Text>
                 </TouchableOpacity>
                 {showSensorDropdown && (
-                  <ScrollView style={styles.dropdownList} nestedScrollEnabled={true}>
+                  <View style={styles.dropdownList}>
                     {availableSensorOptions.map((sensor) => (
                       <TouchableOpacity
                         key={sensor.id}
@@ -1302,13 +1350,10 @@ const SensorSetupScreen = () => {
                               {sensor.label}
                             </Text>
                           </View>
-                          <Text style={styles.sensorBitfieldText}>
-                            (0x{sensor.bitfield.toString(16).padStart(2, "0")})
-                          </Text>
                         </View>
                       </TouchableOpacity>
                     ))}
-                  </ScrollView>
+                  </View>
                 )}
               </View>
               {selectedSensors.length > 0 && (
@@ -1337,7 +1382,7 @@ const SensorSetupScreen = () => {
   )
 
   const renderConfirmStep = () => (
-    <ScrollView style={styles.stepContainer} showsVerticalScrollIndicator={false}>
+    <ScrollView style={styles.stepContainer} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
       {renderCard(
         "Configuration Summary",
         <>
@@ -1379,29 +1424,13 @@ const SensorSetupScreen = () => {
                       Group {axleGroup.groupNumber}: {AxleGroupsService.getDisplayForValue(axleGroup.name) || axleGroup.name}
                     </Text>
                     <Text style={styles.summaryAxleSensors}>
-                      {getSensorDisplayText(axleGroup.sensors)} (0x
-                      {axleGroup.sensorBitfield.toString(16).padStart(2, "0")})
+                      {getSensorDisplayText(axleGroup.sensors)}
                     </Text>
                   </View>
                 ))
             )}
           </View>
-          <View style={styles.summarySection}>
-            <Text style={styles.summaryLabel}>Sensor Configuration</Text>
-            <Text style={styles.summaryValue}>
-              {sensorDataSource === "api"
-                ? `Device-specific sensors (${availableSensorOptions.length - 1} available)`
-                : "Default sensor configuration"}
-            </Text>
-          </View>
         </>,
-      )}
-      {device && (
-        <View style={styles.deviceInfo}>
-          <Text style={styles.deviceInfoTitle}>Target Device</Text>
-          <Text style={styles.deviceInfoText}>{device.name}</Text>
-          <Text style={styles.deviceInfoSerial}>S/N: {device.serialNumber}</Text>
-        </View>
       )}
     </ScrollView>
   )
@@ -1435,12 +1464,9 @@ const SensorSetupScreen = () => {
   useEffect(() => {
     if (!device) return
     ;(async () => {
-      // DEPRECATED: Removed preconfig loading since we're no longer fetching existing configuration
-      // setIsPreconfigLoading(true)
       let finalSensorOptions = DEFAULT_SENSOR_OPTIONS
       let sensorSource: "api" | "default" = "default"
 
-      // Step 1: Fetch device ports to establish available sensors. This is crucial for correctly interpreting the config.
       try {
         console.log(`[Config] Fetching device ports for S/N: ${device.serialNumber}`)
         const portsResponse = await getDevicePorts(device.serialNumber).unwrap()
@@ -1463,177 +1489,12 @@ const SensorSetupScreen = () => {
       // Update state for the rest of the component to use these options
       setAvailableSensorOptions(finalSensorOptions)
       setSensorDataSource(sensorSource)
-
-      // Step 2: DEPRECATED - Fetch the latest configuration from the cloud (commented out)
-      // This entire block is deprecated and should be removed in future versions
-      /*
-      try {
-        console.log(`[Config] Fetching latest configuration for S/N: ${device.serialNumber}`)
-        const response = await getDeviceLatestConfig(device.serialNumber).unwrap()
-        console.log("[Config] Fetched device config:", response)
-
-        if (response) {
-          // Prepare a detailed summary for the user to review.
-          const groupsSummary =
-            response.groups
-              ?.map(
-                (g: any) =>
-                  `• ${formatApiAxleGroupNameForDisplay(g.group_name)} (Group #${g.group_number + 1}): ${
-                    g.sensor_ports
-                      ?.map((p: any) => `${p.type.charAt(0).toUpperCase() + p.type.slice(1)} Port ${p.port + 1}`)
-                      .join(", ") || "No sensors"
-                  }`,
-              )
-              .join("\n") || "No groups configured"
-
-          const configSummary =
-            `Asset ID: ${response.asset_id || "Not set"}\n` +
-            `VIN: ${response.vin || "Not set"}\n` +
-            `Device Type: ${response.device_type?.charAt(0).toUpperCase() + response.device_type?.slice(1) || "Not set"}\n\n` +
-            `Axle Groups (${response.groups?.length || 0}):\n${groupsSummary}\n\n` +
-            `Last Updated: ${response.updated_at ? new Date(new Date(response.updated_at).getTime()).toLocaleString() : "Unknown"}`
-
-          Alert.alert(
-            "Configuration Available",
-            `An existing configuration was found for this device in the cloud.\n\n${configSummary}\n\nDo you want to apply this configuration to the device?`,
-            [
-              {
-                text: "No, setup manually",
-                style: "cancel",
-                onPress: () => console.log("[Config] User chose not to apply existing configuration."),
-              },
-              {
-                text: "Yes, apply this config",
-                style: "default",
-                onPress: async () => {
-                  console.log("[Config] User chose to apply existing configuration.")
-                  try {
-                    // This is the corrected mapping logic.
-                    // It interprets the 'port' from the config as an index into the available sensors of that type.
-                    const axleGroups = (response.groups || []).map((g: any) => {
-                      const displayName = formatApiAxleGroupNameForDisplay(g.group_name)
-                      const sensors: SensorType[] = []
-                      let sensorBitfield = 0
-
-                      if (g.sensor_ports && Array.isArray(g.sensor_ports)) {
-                        // Get available sensors, sorted to ensure consistent indexing.
-                        const availableAirSensors = finalSensorOptions
-                          .filter((opt) => opt.id.startsWith("air-port-"))
-                          .sort((a, b) => a.bitfield - b.bitfield)
-                        const availableMechSensors = finalSensorOptions
-                          .filter((opt) => opt.id.startsWith("mechanical-port-"))
-                          .sort((a, b) => a.bitfield - b.bitfield)
-
-                        for (const sensorPort of g.sensor_ports) {
-                          const { type, port } = sensorPort // 'port' is the 0-based index
-                          let targetSensor: SensorOption | undefined
-
-                          if (type === "air") {
-                            if (port >= 0 && port < availableAirSensors.length) {
-                              targetSensor = availableAirSensors[port]
-                            }
-                          } else if (type === "mech" || type === "mechanical") {
-                            if (port >= 0 && port < availableMechSensors.length) {
-                              targetSensor = availableMechSensors[port]
-                            }
-                          }
-
-                          if (targetSensor) {
-                            sensors.push(targetSensor.id)
-                            sensorBitfield |= targetSensor.bitfield
-                          } else {
-                            console.warn(
-                              `[Config] Could not map sensor port from config: type=${type}, port_index=${port}. It may not be available on this device or the index is out of bounds.`,
-                            )
-                          }
-                        }
-                      }
-
-                      console.log(
-                        `[Config] Mapped API group: "${g.group_name}" -> display: "${displayName}", sensors:`,
-                        sensors,
-                        `bitfield: 0x${sensorBitfield.toString(16).padStart(2, "0")}`,
-                      )
-
-                      return {
-                        groupNumber: (g.group_number || 0) + 1, // API is 0-based, app is 1-based
-                        name: displayName,
-                        sensors,
-                        sensorBitfield,
-                      }
-                    })
-
-                    console.log("[Config] Final mapped axle groups:", axleGroups)
-
-                    // Create the full new state object
-                    const newSetupData = {
-                      ...setupData, // Use current setupData as a base
-                      deviceType: response.device_type || "truck",
-                      vin: response.vin || "",
-                      assetId: response.asset_id || "",
-                      axleGroups: axleGroups,
-                    }
-
-                    // Update the main setup data state
-                    setSetupData(newSetupData)
-
-                    // Skip to the confirmation step and trigger the save operation with the new data
-                    setCurrentStep("confirm")
-                    setTimeout(() => {
-                      handleSaveToDevice(newSetupData) // Pass new data directly
-                    }, 500)
-                  } catch (error) {
-                    console.error("[Config] Failed to process and apply existing configuration:", error)
-                    Alert.alert(
-                      "Configuration Error",
-                      "Failed to apply the existing configuration. Please proceed with manual setup.",
-                      [{ text: "OK" }],
-                    )
-                  }
-                },
-              },
-            ],
-            { cancelable: false },
-          )
-        }
-      } catch (err: any) {
-        // This block handles errors from getDeviceLatestConfig
-        if (err?.status === 204) {
-          console.log("[Config] No existing configuration found for device, proceeding with manual setup.")
-        } else {
-          // Log other errors but don't block the user from manual setup
-          console.error("[Config] Error fetching device configuration:", err)
-        }
-      }
-      */
-      // DEPRECATED: Removed preconfig loading state since we're no longer fetching existing configuration
-      // setIsPreconfigLoading(false)
     })()
-  }, [device, getDevicePorts]) // DEPRECATED: removed getDeviceLatestConfig from dependencies
+  }, [device, getDevicePorts])
 
   if (!permissions.sensorSetupRead) {
     return null
   }
-
-  // DEPRECATED: Commented out preconfig loading screen since we're no longer fetching existing configuration
-  /*
-  if (isPreconfigLoading) {
-    return (
-      <View style={styles.container}>
-        <View style={[styles.content, { justifyContent: 'center', alignItems: 'center' }]}>
-          <LoadingScreen
-            loadingText="Loading device configuration..."
-            subtext="Checking for existing preconfig data"
-            containerStyle={styles.loadingContainer}
-            textStyle={styles.loadingText}
-            subtextStyle={styles.loadingSubtext}
-            indicatorColor="#1D4185"
-          />
-        </View>
-      </View>
-    )
-  }
-  */
 
   return (
     <View style={styles.container}>
@@ -1662,6 +1523,13 @@ const SensorSetupScreen = () => {
         isVisible={showVinScanner}
         onVinScanned={handleVinScanned}
         onClose={handleCloseVinScanner}
+      />
+      <CustomAlert
+        visible={alertConfig.visible}
+        title={alertConfig.title}
+        message={alertConfig.message}
+        buttons={alertConfig.buttons}
+        onRequestClose={hideCustomAlert}
       />
     </View>
   )

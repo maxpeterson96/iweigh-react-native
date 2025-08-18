@@ -44,10 +44,6 @@ class BleManagerService {
     return this.deviceMonitor.restartMonitoring()
   }
 
-  stopMonitoring(): void {
-    this.deviceMonitor.stopMonitoring()
-  }
-
   clearDevices(): void {
     this.dataManager.clearDevices()
   }
@@ -62,10 +58,6 @@ class BleManagerService {
     const allDevices = this.dataManager.getDiscoveredDevices()
     console.log(`Refreshing ${allDevices.length} devices`)
     this.dataManager.flushPendingUpdates()
-  }
-
-  async refreshDevice(deviceId: string): Promise<IWeighDevice | null> {
-    return this.dataManager.getDevice(deviceId) || null
   }
 
   getDiscoveredDevices(): IWeighDevice[] {
@@ -179,121 +171,6 @@ class BleManagerService {
     return this.characteristicManager.readFskSettings(deviceId, onProgress)
   }
 
-  async readFskRanks(deviceId: string, onProgress?: (message: string, attempt: number) => void): Promise<number[]> {
-    return this.characteristicManager.readFskRanks(deviceId, onProgress)
-  }
-
-  async readDeviceDetails(
-    deviceId: string,
-    onProgress?: (message: string, attempt: number) => void,
-  ): Promise<DeviceDetails> {
-    return this.characteristicManager.readDeviceDetails(deviceId, onProgress)
-  }
-
-  async readDeviceSettings(
-    deviceId: string,
-    onProgress?: (message: string, attempt: number) => void,
-  ): Promise<{
-    assetId: string
-    weightBroadcast: boolean
-    j1939Baudrate: "auto" | "250kbps" | "500kbps"
-    weightUnits?: "kg" | "lb"
-    fskEnabled?: boolean
-    datastreamEnabled?: boolean
-    datastreamMode?: "RES10" | "RES20" | "OBM10" | "OBM20"
-  } | null> {
-    return this.connectionManager.retryOperation(
-      async () => {
-        const connectedDevices = await this.connectionManager
-          .getBleManager()
-          .connectedDevices(["6e400001-b5a3-f393-e0a9-e50e24dcca9e"])
-        const device = connectedDevices.find((d) => d.id === deviceId)
-        if (!device) {
-          throw new Error("Device not found or not connected")
-        }
-
-        const settings = {
-          assetId: "",
-          weightBroadcast: true,
-          j1939Baudrate: "auto" as "auto" | "250kbps" | "500kbps",
-        }
-
-        try {
-          const friendlyNameChar = await device.readCharacteristicForService(
-            "6e400001-b5a3-f393-e0a9-e50e24dcca9e",
-            "6e400002-b5a3-f393-e0a9-e50e24dcca9e",
-          )
-          if (friendlyNameChar.value) {
-            const bytes = this.characteristicManager.decodeBase64ToBytes(friendlyNameChar.value)
-            const nullIndex = bytes.indexOf(0)
-            const validBytes = nullIndex >= 0 ? bytes.slice(0, nullIndex) : bytes
-            settings.assetId = String.fromCharCode(...validBytes).trim()
-          }
-        } catch (error) {
-          console.warn("Failed to read friendly name:", error)
-        }
-
-        try {
-          const broadcastChar = await device.readCharacteristicForService(
-            "6e400001-b5a3-f393-e0a9-e50e24dcca9e",
-            "6e400003-b5a3-f393-e0a9-e50e24dcca9e",
-          )
-          if (broadcastChar.value) {
-            const bytes = this.characteristicManager.decodeBase64ToBytes(broadcastChar.value)
-            settings.weightBroadcast = bytes.length > 0 ? bytes[0] === 1 : true
-          }
-        } catch (error) {
-          console.warn("Failed to read weight broadcast:", error)
-        }
-
-        try {
-          const baudrateChar = await device.readCharacteristicForService(
-            "6e400001-b5a3-f393-e0a9-e50e24dcca9e",
-            "6e400004-b5a3-f393-e0a9-e50e24dcca9e",
-          )
-          if (baudrateChar.value) {
-            const bytes = this.characteristicManager.decodeBase64ToBytes(baudrateChar.value)
-            const baudrateValue = bytes.length > 0 ? bytes[0] : 0
-            switch (baudrateValue) {
-              case 0:
-                settings.j1939Baudrate = "auto"
-                break
-              case 1:
-                settings.j1939Baudrate = "250kbps"
-                break
-              case 2:
-                settings.j1939Baudrate = "500kbps"
-                break
-            }
-          }
-        } catch (error) {
-          console.warn("Failed to read J1939 baudrate:", error)
-        }
-
-        const extendedSettings: any = { ...settings }
-
-        try {
-          const fskEnabledChar = await device.readCharacteristicForService(
-            "6e400001-b5a3-f393-e0a9-e50e24dcca9e",
-            "6e400005-b5a3-f393-e0a9-e50e24dcca9e",
-          )
-          if (fskEnabledChar.value) {
-            const bytes = this.characteristicManager.decodeBase64ToBytes(fskEnabledChar.value)
-            extendedSettings.fskEnabled = bytes.length > 0 ? bytes[0] === 1 : false
-          }
-        } catch (error) {
-          // FSK not supported on this device
-        }
-
-        return extendedSettings
-      },
-      "Reading device settings",
-      onProgress,
-      deviceId,
-    )
-  }
-
-  // Optimized GATT polling methods for screen-specific characteristics
   async readDeviceDetailsScreenData(
     deviceId: string,
     onProgress?: (message: string, attempt: number) => void,
@@ -317,6 +194,7 @@ class BleManagerService {
   async readSettingsScreenData(
     deviceId: string,
     onProgress?: (message: string, attempt: number) => void,
+    supportsFsk?: boolean,
   ): Promise<{
     assetId: string
     weightBroadcast: boolean
@@ -324,9 +202,28 @@ class BleManagerService {
     fskEnabled?: boolean
     datastreamEnabled?: boolean
     datastreamMode?: "RES10" | "RES20" | "OBM10" | "OBM20"
-    weightUnits?: "kg" | "lb"
   }> {
-    return this.characteristicManager.readSettingsScreenData(deviceId, onProgress)
+    return this.characteristicManager.readSettingsScreenData(deviceId, onProgress, supportsFsk)
+  }
+
+  async readSystemInfoData(
+    deviceId: string,
+    onProgress?: (message: string, attempt: number) => void,
+  ): Promise<{
+    firmwareVersion?: string
+    vin?: string
+    friendlyName?: string
+    scaleType?: string
+    weightBroadcast?: boolean
+    isFskEnabled?: boolean
+    isConfigured?: boolean
+    axleGroupConfigs: Array<{
+      groupNumber: number
+      name: string
+      sensorBitfield: number
+    }>
+  }> {
+    return this.characteristicManager.readSystemInfoData(deviceId, onProgress)
   }
 
   async readLinkedAssetsOnly(
@@ -336,8 +233,73 @@ class BleManagerService {
     return this.characteristicManager.readLinkedAssetsOnly(deviceId, onProgress)
   }
 
-  async readWeightDataOnly(deviceId: string): Promise<{ gvw: number; gcw?: number }> {
+  async readCalibrationScreenData(
+    deviceId: string,
+    onProgress?: (message: string, attempt: number) => void,
+  ): Promise<{
+    axleGroups: {
+      groupNumber: number
+      name: string
+      heavyWeight: number
+      emptyWeight: number
+      isConfigured: boolean
+    }[]
+  }> {
+    return this.characteristicManager.readCalibrationScreenData(deviceId, onProgress)
+  }
+
+  async readCalibrationDataWithAdc(
+    deviceId: string,
+    onProgress?: (message: string, attempt: number) => void,
+  ): Promise<{
+    axleGroups: {
+      groupNumber: number
+      name: string
+      heavyWeight: number
+      emptyWeight: number
+      isConfigured: boolean
+      sensors: {
+        sensorPort: number
+        emptyWeight?: number
+        emptyAdc?: number
+        heavyWeight?: number
+        heavyAdc?: number
+      }[]
+    }[]
+  }> {
+    return this.characteristicManager.readCalibrationDataWithAdc(deviceId, onProgress)
+  }
+
+  async readWeightDataOnly(deviceId: string): Promise<{ gvw: number; gcw?: number; axleGroups: AxleGroup[] }> {
     return this.characteristicManager.readWeightDataOnly(deviceId)
+  }
+
+  async readMinimalDiagnosticsPollingData(
+    deviceId: string,
+    deviceRssi: number,
+    configuredAxleGroups: { groupNumber: number; enabledSensors: number[] }[]
+  ): Promise<{
+    signalStrength: number;
+    axleGroups: {
+      groupNumber: number;
+      weight: number;
+      sensors: {
+        sensorNumber: number;
+        currentAdc: number;
+      }[];
+    }[];
+  }> {
+    return this.characteristicManager.readMinimalDiagnosticsPollingData(deviceId, deviceRssi, configuredAxleGroups)
+  }
+
+  async readDeviceDiagnostics(
+    deviceId: string,
+    deviceSerialNumber: string,
+    deviceVin: string,
+    deviceRssi: number,
+    onProgress?: (message: string, attempt: number) => void
+  ): Promise<import("../types/Device").DeviceDiagnostics> {
+    return this.characteristicManager.readDeviceDiagnostics(deviceId, deviceSerialNumber, deviceVin, deviceRssi, onProgress)
   }
 
   decodeBase64ToBytes(base64: string): number[] {

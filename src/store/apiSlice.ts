@@ -30,6 +30,67 @@ interface AxleGroupsResponse {
   trailer: AxleGroupOption[]
 }
 
+interface DeviceConfigurationSensor {
+  type: string
+  port: number
+}
+
+interface DeviceConfigurationGroup {
+  group_name: string
+  group_number: number
+  sensor_ports: DeviceConfigurationSensor[]
+}
+
+interface DeviceConfigurationRequest {
+  device_type: string
+  vin?: string
+  asset_id?: string
+  baudrate: string
+  weight_display: boolean
+  sensors?: DeviceConfigurationSensor[]
+  groups?: DeviceConfigurationGroup[]
+  enw086?: string
+  fsk_enabled?: boolean
+  data_stream_enabled?: boolean
+}
+
+interface DeviceConfigurationResponse {
+  id: string
+  date_time: string
+  updated_at: string
+  device_type: string
+  vin?: string
+  asset_id?: string
+  baudrate: string
+  weight_display: boolean
+  sensors?: DeviceConfigurationSensor[]
+  groups?: DeviceConfigurationGroup[]
+  enw086?: string
+  fsk_enabled?: boolean
+  data_stream_enabled?: boolean
+}
+
+interface DeviceRegistrationResponse {
+  client_id: string
+  client_name: string
+  registration_date: string
+  registration_status: boolean
+}
+
+interface IWCalibration {
+  sensor_port: number
+  empty_weight?: number
+  empty_adc?: number
+  heavy_weight?: number
+  heavy_adc?: number
+}
+
+interface IWDeviceCalibrationRequestItem {
+  axle_group_name: string
+  axle_group_number: number
+  sensor_calibrations?: IWCalibration[]
+}
+
 interface LoginRequest {
   username: string
   password: string
@@ -151,6 +212,38 @@ export const apiSlice = createApi({
     getAxleGroups: builder.query<AxleGroupsResponse, void>({
       query: () => 'iweigh/axlegroups',
     }),
+    createDeviceConfiguration: builder.mutation<DeviceConfigurationResponse, { serial: string; configuration: DeviceConfigurationRequest }>({
+      query: ({ serial, configuration }) => ({
+        url: `iweigh/device/${serial}/configuration`,
+        method: 'POST',
+        body: configuration,
+      }),
+    }),
+    checkDeviceRegistration: builder.query<DeviceRegistrationResponse, string>({
+      query: (serial) => ({
+        url: `iweigh/device/${serial}/register`,
+        method: 'GET'
+      }),
+    }),
+    registerDevice: builder.mutation<void, string>({
+      query: (serial) => ({
+        url: `iweigh/device/${serial}/register`,
+        method: 'POST',
+      }),
+    }),
+    unregisterDevice: builder.mutation<void, string>({
+      query: (serial) => ({
+        url: `iweigh/device/${serial}/register`,
+        method: 'DELETE',
+      }),
+    }),
+    saveDeviceCalibration: builder.mutation<void, { deviceId: string; calibrationData: IWDeviceCalibrationRequestItem[] }>({
+      query: ({ deviceId, calibrationData }) => ({
+        url: `iweigh/device/${deviceId}/calibration`,
+        method: 'POST',
+        body: calibrationData,
+      }),
+    }),
   }),
 })
 
@@ -164,4 +257,10 @@ export const {
   useLazyGetDeviceLatestConfigurationQuery,
   useGetAxleGroupsQuery,
   useLazyGetAxleGroupsQuery,
+  useCreateDeviceConfigurationMutation,
+  useCheckDeviceRegistrationQuery,
+  useLazyCheckDeviceRegistrationQuery,
+  useRegisterDeviceMutation,
+  useUnregisterDeviceMutation,
+  useSaveDeviceCalibrationMutation,
 } = apiSlice

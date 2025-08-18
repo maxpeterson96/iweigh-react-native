@@ -7,10 +7,8 @@ export type ConnectionState = "disconnected" | "connecting" | "connected" | "fai
 
 // Auto-reconnection configuration
 const AUTO_RECONNECT_CONFIG = {
-  maxAttempts: 5,
-  baseDelay: 2000, // 2 seconds
-  maxDelay: 30000, // 30 seconds
-  backoffMultiplier: 1.5,
+  delay: 1000, // 1 second standard delay between attempts
+  keepTrying: true, // Never stop attempting
 }
 
 // Device connection state interface
@@ -26,7 +24,6 @@ export interface DeviceConnectionState {
   isOwner: boolean // Indicates if current screen owns the connection
   // Auto-reconnection state
   reconnectAttempts: number
-  maxReconnectAttempts: number
   isAutoReconnecting: boolean
   reconnectTimeoutId: NodeJS.Timeout | null
 }
@@ -44,7 +41,6 @@ const initialState: DeviceConnectionState = {
   isOwner: false,
   // Auto-reconnection state
   reconnectAttempts: 0,
-  maxReconnectAttempts: AUTO_RECONNECT_CONFIG.maxAttempts,
   isAutoReconnecting: false,
   reconnectTimeoutId: null,
 }
@@ -106,6 +102,7 @@ export const connectAndReadDevice = createAsyncThunk(
         weightBroadcastEnabled: gattData.weightBroadcast,
         axleGroups: gattData.axleGroups,
         isConfigured: (gattData.scaleStatus && (gattData.scaleStatus & 0x04) !== 0) || false,
+        supportsFsk: gattData.serialNumber?.startsWith("004"),
       }
 
       const deviceDetails: DeviceDetails = {
@@ -141,31 +138,60 @@ export const startAutoReconnect = createAsyncThunk(
     try {
       const { deviceConnection } = getState() as { deviceConnection: DeviceConnectionState }
       
+      console.log('[Auto-Reconnect] Starting auto-reconnection with state:', {
+        hasDevice: !!deviceConnection.device,
+        isOwner: deviceConnection.isOwner,
+        isAutoReconnecting: deviceConnection.isAutoReconnecting,
+        connectionState: deviceConnection.connectionState,
+        deviceId: deviceConnection.device?.id,
+        deviceName: deviceConnection.device?.name,
+      })
+      
       if (!deviceConnection.device || !deviceConnection.isOwner) {
+        console.log('[Auto-Reconnect] Exiting: No device or not owner', {
+          hasDevice: !!deviceConnection.device,
+          isOwner: deviceConnection.isOwner,
+        })
         return // Only auto-reconnect if we own the connection
       }
 
-      if (deviceConnection.isAutoReconnecting || deviceConnection.connectionState === "connected") {
-        return // Already reconnecting or connected
+      // Note: We don't check isAutoReconnecting here because the pending action sets it to true
+      // and we want to proceed with the actual reconnection logic
+
+      // If connected, first check if device is actually connected
+      if (deviceConnection.connectionState === "connected") {
+        console.log('[Auto-Reconnect] State shows connected, checking actual connection...')
+        try {
+          const isActuallyConnected = await BleManager.isDeviceConnected(deviceConnection.device.id)
+          console.log('[Auto-Reconnect] Actual connection status:', isActuallyConnected)
+          if (isActuallyConnected) {
+            console.log('[Auto-Reconnect] Exiting: Actually connected, no need to reconnect')
+            return // Actually connected, no need to reconnect
+          }
+          // Device shows connected in store but is actually disconnected, proceed with reconnection
+          console.log('[Auto-Reconnect] Device shows connected but is actually disconnected, proceeding...')
+        } catch (error) {
+          console.log('[Auto-Reconnect] Error checking connection, proceeding with reconnection:', error)
+          // Error checking connection, proceed with reconnection
+        }
       }
 
       const device = deviceConnection.device
-      const maxAttempts = deviceConnection.maxReconnectAttempts
       let attempts = deviceConnection.reconnectAttempts
 
-      console.log(`Starting auto-reconnection for device: ${device.name} (attempt ${attempts + 1}/${maxAttempts})`)
+      console.log(`[Auto-Reconnect] Starting auto-reconnection for device: ${device.name} (attempt ${attempts + 1})`)
 
-      // Mark as auto-reconnecting
-      dispatch(setAutoReconnectingState(true))
-      dispatch(setConnectionState("reconnecting"))
+      // Note: Auto-reconnecting state and "reconnecting" connection state are already set by the pending action
+      // No need to dispatch them again here
 
-      while (attempts < maxAttempts) {
+      // Keep trying indefinitely with 1-second delay between attempts
+      while (true) {
         attempts++
         dispatch(setReconnectAttempts(attempts))
 
         try {
-          // Update connection progress with the same messages as BleManager
-          const progressMessage = `Reconnecting to ${device.name}... (attempt ${attempts}/${maxAttempts})`
+          // Update connection progress with the current attempt
+          const progressMessage = `Reconnecting to ${device.name}... (attempt ${attempts})`
           console.log(`[Auto-Reconnect] ${progressMessage}`)
           dispatch(setConnectionMessage(progressMessage))
 
@@ -173,7 +199,7 @@ export const startAutoReconnect = createAsyncThunk(
           const isConnected = await BleManager.isDeviceConnected(device.id)
           if (!isConnected) {
             await BleManager.connect(device.id, (message: string, attempt: number) => {
-              const fullMessage = `${message} (reconnect attempt ${attempts}/${maxAttempts})`
+              const fullMessage = `${message} (reconnect attempt ${attempts})`
               console.log(`[Auto-Reconnect] BleManager progress: ${fullMessage}`)
               dispatch(setConnectionMessage(fullMessage))
             })
@@ -207,6 +233,7 @@ export const startAutoReconnect = createAsyncThunk(
             weightBroadcastEnabled: gattData.weightBroadcast,
             axleGroups: gattData.axleGroups,
             isConfigured: (gattData.scaleStatus && (gattData.scaleStatus & 0x04) !== 0) || false,
+            supportsFsk: gattData.serialNumber?.startsWith("004"),
           }
 
           const deviceDetails: DeviceDetails = {
@@ -236,34 +263,17 @@ export const startAutoReconnect = createAsyncThunk(
           }
 
         } catch (error) {
-          console.error(`[Auto-Reconnect] Attempt ${attempts}/${maxAttempts} failed:`, error)
+          console.error(`[Auto-Reconnect] Attempt ${attempts} failed:`, error)
           
-          if (attempts >= maxAttempts) {
-            // All attempts failed
-            console.error(`[Auto-Reconnect] All ${maxAttempts} attempts failed for device ${device.name}`)
-            dispatch(setAutoReconnectingState(false))
-            dispatch(setConnectionState("failed"))
-            dispatch(setConnectionMessage("Auto-reconnection failed"))
-            throw new Error(`Auto-reconnection failed after ${maxAttempts} attempts`)
-          }
-
-          // Calculate exponential backoff delay
-          const delay = Math.min(
-            AUTO_RECONNECT_CONFIG.baseDelay * Math.pow(AUTO_RECONNECT_CONFIG.backoffMultiplier, attempts - 1),
-            AUTO_RECONNECT_CONFIG.maxDelay
-          )
-
-          const delayMessage = `Reconnection failed. Retrying in ${Math.round(delay / 1000)} seconds...`
+          // Standard 1-second delay before next attempt
+          const delayMessage = `Reconnection failed. Retrying in 1 second...`
           console.log(`[Auto-Reconnect] ${delayMessage}`)
           dispatch(setConnectionMessage(delayMessage))
 
-          // Wait before next attempt
-          await new Promise(resolve => setTimeout(resolve, delay))
+          // Wait 1 second before next attempt
+          await new Promise(resolve => setTimeout(resolve, AUTO_RECONNECT_CONFIG.delay))
         }
       }
-
-      // Should not reach here, but just in case
-      throw new Error("Auto-reconnection exhausted")
 
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : "Auto-reconnection failed"
@@ -302,6 +312,7 @@ export const refreshDeviceData = createAsyncThunk(
         weightBroadcastEnabled: gattData.weightBroadcast,
         axleGroups: gattData.axleGroups,
         isConfigured: (gattData.scaleStatus && (gattData.scaleStatus & 0x04) !== 0) || false,
+        supportsFsk: gattData.serialNumber?.startsWith("004"),
       }
 
       const updatedDetails: DeviceDetails = {
@@ -381,9 +392,6 @@ export const deviceConnectionSlice = createSlice({
     setReconnectAttempts: (state, action: PayloadAction<number>) => {
       state.reconnectAttempts = action.payload
     },
-    setMaxReconnectAttempts: (state, action: PayloadAction<number>) => {
-      state.maxReconnectAttempts = action.payload
-    },
     resetReconnectState: (state) => {
       state.reconnectAttempts = 0
       state.isAutoReconnecting = false
@@ -394,10 +402,21 @@ export const deviceConnectionSlice = createSlice({
     },
     // Trigger auto-reconnection when device disconnects unexpectedly
     handleUnexpectedDisconnection: (state) => {
+      console.log('[handleUnexpectedDisconnection] Called with state:', {
+        isOwner: state.isOwner,
+        connectionState: state.connectionState,
+        isAutoReconnecting: state.isAutoReconnecting,
+        deviceId: state.device?.id,
+        deviceName: state.device?.name,
+      })
+      
       if (state.isOwner && state.connectionState === "connected" && !state.isAutoReconnecting) {
+        console.log('[handleUnexpectedDisconnection] Setting state to reconnecting')
         state.connectionState = "reconnecting"
         state.connectionMessage = "Device disconnected unexpectedly. Attempting to reconnect..."
         state.reconnectAttempts = 0
+      } else {
+        console.log('[handleUnexpectedDisconnection] Not updating state - conditions not met')
       }
     },
     // Stop auto-reconnection (for manual disconnections)
@@ -499,7 +518,6 @@ export const {
   clearError,
   setAutoReconnectingState,
   setReconnectAttempts,
-  setMaxReconnectAttempts,
   resetReconnectState,
   handleUnexpectedDisconnection,
   stopAutoReconnect,

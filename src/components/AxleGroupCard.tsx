@@ -30,7 +30,6 @@ const AxleGroupCard: React.FC<AxleGroupCardProps> = ({ axleGroup, onEdit, onRemo
       <View style={styles.sensorInfo}>
         <Text style={styles.sensorLabel}>Sensors:</Text>
         <Text style={styles.sensorText}>{getSensorDisplayText(axleGroup.sensors)}</Text>
-        <Text style={styles.sensorBitfield}>(0x{axleGroup.sensorBitfield.toString(16).padStart(2, "0")})</Text>
       </View>
     </View>
   )

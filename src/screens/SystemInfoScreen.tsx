@@ -1,27 +1,26 @@
 "use client"
 import { useState, useEffect, useCallback, useRef } from "react"
-import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, Dimensions, Alert } from "react-native"
+import { View, Text, ScrollView, TouchableOpacity, Dimensions } from "react-native"
 import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
 import { BleConstants } from "../constants/BleConstants"
 import { FavoriteManager } from "../services/FavoriteManager"
-import AuthenticationService from "../services/AuthenticationService"
-import { IWeighDevice, DeviceDetails } from "../types/Device"
+import { DeviceDetails } from "../types/Device"
 import { SensorInfo } from "../types/ScreenInterfaces"
 import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
 import type { RouteProp } from "@react-navigation/native"
 import { styles } from "./styles/SystemInfoStyle"
-import ModalActions from "../components/ModalActions"
 import LoadingScreen from "../components/LoadingScreen"
 import StatusCard from "../components/StatusCard"
 import InfoRow from "../components/InfoRow"
 import SensorCard from "../components/SensorCard"
+import CustomAlert from "../components/CustomAlert"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
-import { useConnection } from "../context/ConnectionContext"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
 import AxleGroupsService from "../services/AxleGroupsService"
+import { useUnregisterDeviceMutation } from "../store/apiSlice"
 
 type SystemInfoScreenRouteProp = RouteProp<RootStackParamList, "SystemInfo">
 type SystemInfoNavigationProp = StackNavigationProp<RootStackParamList, "SystemInfo">
@@ -42,10 +41,7 @@ const SystemInfoScreen = () => {
   const {
     device,
     isConnected,
-    connect,
-    disconnect,
-    isConnecting,
-    error: connectionError,
+    refresh,
   } = useDeviceConnection(initialDevice, {
     isOwner: false,
     autoConnect: false,
@@ -56,17 +52,65 @@ const SystemInfoScreen = () => {
   const activeDevice = device || initialDevice
 
   const [deviceDetails, setDeviceDetails] = useState<DeviceDetails | null>(null)
+  const [systemInfo, setSystemInfo] = useState<{
+    firmwareVersion?: string
+    vin?: string
+    friendlyName?: string
+    scaleType?: string
+    weightBroadcast?: boolean
+    isFskEnabled?: boolean
+    isConfigured?: boolean
+  } | null>(null)
   const [connectionState, setConnectionState] = useState<ConnectionState>("disconnected")
   const [connectionProgress, setConnectionProgress] = useState<string>("")
   const [sensorInfo, setSensorInfo] = useState<SensorInfo[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [isResetting, setIsResetting] = useState(false)
 
+  // Custom alert state
+  const [alertConfig, setAlertConfig] = useState<{
+    visible: boolean
+    title: string
+    message?: string
+    buttons?: Array<{
+      text: string
+      onPress?: () => void
+      style?: "default" | "cancel" | "destructive"
+    }>
+  }>({
+    visible: false,
+    title: "",
+    message: "",
+    buttons: [],
+  })
+
   // Permissions using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
 
-  // Connection context to check for ongoing reconnections
-  const { isDeviceReconnecting } = useConnection()
+  // API mutation for unregistering device
+  const [unregisterDevice, { isLoading: isUnregistering }] = useUnregisterDeviceMutation()
+
+  // Helper function to show custom alert
+  const showCustomAlert = (
+    title: string,
+    message?: string,
+    buttons?: Array<{
+      text: string
+      onPress?: () => void
+      style?: "default" | "cancel" | "destructive"
+    }>
+  ) => {
+    setAlertConfig({
+      visible: true,
+      title,
+      message,
+      buttons: buttons || [{ text: "OK" }],
+    })
+  }
+
+  const hideCustomAlert = () => {
+    setAlertConfig(prev => ({ ...prev, visible: false }))
+  }
 
   // Focus/unfocus handling
   useFocusEffect(
@@ -100,7 +144,7 @@ const SystemInfoScreen = () => {
     if (!permissionsLoading) {
       if (!permissions.configurationProfilesRead) {
         console.log("[SystemInfoScreen] Permission denied - showing alert")
-        Alert.alert(
+        showCustomAlert(
           "Permission Denied",
           getPermissionErrorMessage("configurationProfilesRead"),
           [
@@ -108,8 +152,7 @@ const SystemInfoScreen = () => {
               text: "OK",
               onPress: () => navigation.goBack(),
             },
-          ],
-          { cancelable: false },
+          ]
         )
       } else {
         console.log("[SystemInfoScreen] Permission granted - access allowed")
@@ -151,7 +194,7 @@ const SystemInfoScreen = () => {
         const errorMessage = error instanceof Error ? error.message : "Unknown error"
         const isTimeoutError = errorMessage.includes("Device connection not available")
         
-        Alert.alert(
+        showCustomAlert(
           "Connection Error", 
           isTimeoutError 
             ? "Unable to access device connection. Please return to the Device Details screen and ensure the device is connected, then try again."
@@ -177,92 +220,81 @@ const SystemInfoScreen = () => {
     try {
       setConnectionProgress("Loading system information...")
 
-      const details = await BleManager.readDeviceDetails(activeDevice.id, (message, attempt) => {
+      const systemInfoData = await BleManager.readSystemInfoData(activeDevice.id, (message, attempt) => {
         setConnectionProgress(`${message}`)
       })
 
-      setDeviceDetails(details)
+      // Store the fresh system info data
+      setSystemInfo({
+        firmwareVersion: systemInfoData.firmwareVersion,
+        vin: systemInfoData.vin,
+        friendlyName: systemInfoData.friendlyName,
+        scaleType: systemInfoData.scaleType,
+        weightBroadcast: systemInfoData.weightBroadcast,
+        isFskEnabled: systemInfoData.isFskEnabled,
+        isConfigured: systemInfoData.isConfigured,
+      })
 
-      await loadSensorConfiguration()
+      // Set device details with the retrieved system info (legacy compatibility)
+      setDeviceDetails({
+        firmwareVersion: systemInfoData.firmwareVersion || "",
+        vin: systemInfoData.vin || "",
+        gvw: 0, // Not needed for SystemInfo display
+        gcw: 0, // Not needed for SystemInfo display
+        scaleStatus: 0, // Not needed for SystemInfo display
+        sequenceNumber: 0, // Not needed for SystemInfo display
+        uptime: 0, // Not needed for SystemInfo display
+        weightBroadcast: systemInfoData.weightBroadcast || false,
+        axleGroups: [], // Not used in this context
+        linkedDevices: [], // Not needed for SystemInfo display
+      })
+
+      // Process sensor configuration from the axle group configurations
+      const sensorConfigs: SensorInfo[] = []
+
+      for (const axleGroupConfig of systemInfoData.axleGroupConfigs) {
+        if (axleGroupConfig.sensorBitfield === 0) {
+          continue
+        }
+
+        let axleName = `Axle ${axleGroupConfig.groupNumber}`
+        
+        // Get display name from AxleGroupsService using the raw name
+        if (axleGroupConfig.name && axleGroupConfig.name.trim()) {
+          const displayName = AxleGroupsService.getDisplayForValue(axleGroupConfig.name)
+          if (displayName) {
+            axleName = displayName
+          } else {
+            // Fall back to the existing logic for backward compatibility
+            const cleanName = axleGroupConfig.name.replace(/\d+$/, "").trim()
+            if (cleanName && cleanName !== "axle" && !cleanName.match(/^axle #\d*$/i)) {
+              axleName = cleanName.charAt(0).toUpperCase() + cleanName.slice(1).toLowerCase()
+            }
+          }
+        }
+
+        const sensors = decodeSensorBitfield(axleGroupConfig.sensorBitfield)
+
+        sensorConfigs.push({
+          groupNumber: axleGroupConfig.groupNumber,
+          name: axleName,
+          sensors,
+          sensorBitfield: axleGroupConfig.sensorBitfield,
+        })
+
+        console.log(
+          `Loaded sensor config for group ${axleGroupConfig.groupNumber}: ${axleName} with sensors: ${sensors.join(", ")} (bitfield: 0x${axleGroupConfig.sensorBitfield.toString(16).padStart(2, "0")})`,
+        )
+      }
+
+      setSensorInfo(sensorConfigs)
 
       setConnectionProgress("System information loaded successfully")
     } catch (error) {
       console.error("Failed to load system information:", error)
       if (isMountedRef.current) {
-        Alert.alert("Error", "Failed to load system information")
+        showCustomAlert("Error", "Failed to load system information")
       }
-    }
-  }
-
-  // Read and display sensor configuration
-  const loadSensorConfiguration = async () => {
-    try {
-      const sensorConfigs: SensorInfo[] = []
-
-      for (let groupNumber = 1; groupNumber <= 7; groupNumber++) {
-        try {
-          const configUuid = BleConstants.getAxleGroupConfigUuid(groupNumber)
-          const configValue = await BleManager.readCharacteristic(
-            activeDevice.id,
-            BleConstants.IWEIGH_SERVICE_UUID,
-            configUuid,
-          )
-
-          let sensorBitfield = 0
-          if (configValue) {
-            const bytes = BleManager.decodeBase64ToBytes(configValue)
-            if (bytes.length > 0) {
-              sensorBitfield = bytes[0]
-            }
-          }
-
-          if (sensorBitfield === 0) {
-            continue
-          }
-
-          const nameUuid = BleConstants.getAxleGroupNameUuid(groupNumber)
-          const nameValue = await BleManager.readCharacteristic(activeDevice.id, BleConstants.IWEIGH_SERVICE_UUID, nameUuid)
-
-          let axleName = `Axle ${groupNumber}`
-          if (nameValue) {
-            const bytes = BleManager.decodeBase64ToBytes(nameValue)
-            const rawName = String.fromCharCode(...bytes.filter((b) => b > 0 && b < 127)).trim()
-
-            if (rawName && rawName.length > 0) {
-              // First try to get display name from AxleGroupsService using the raw name
-              const displayName = AxleGroupsService.getDisplayForValue(rawName)
-              if (displayName) {
-                axleName = displayName
-              } else {
-                // Fall back to the existing logic for backward compatibility
-                const cleanName = rawName.replace(/\d+$/, "").trim()
-                if (cleanName && cleanName !== "axle" && !cleanName.match(/^axle #\d*$/i)) {
-                  axleName = cleanName.charAt(0).toUpperCase() + cleanName.slice(1).toLowerCase()
-                }
-              }
-            }
-          }
-
-          const sensors = decodeSensorBitfield(sensorBitfield)
-
-          sensorConfigs.push({
-            groupNumber,
-            name: axleName,
-            sensors,
-            sensorBitfield,
-          })
-
-          console.log(
-            `Loaded sensor config for group ${groupNumber}: ${axleName} with sensors: ${sensors.join(", ")} (bitfield: 0x${sensorBitfield.toString(16).padStart(2, "0")})`,
-          )
-        } catch (error) {
-          console.warn(`Failed to read sensor config for group ${groupNumber}:`, error)
-        }
-      }
-
-      setSensorInfo(sensorConfigs)
-    } catch (error) {
-      console.error("Failed to load sensor configuration:", error)
     }
   }
 
@@ -285,21 +317,64 @@ const SystemInfoScreen = () => {
     return sensors
   }
 
+  // Handle diagnostics navigation
+  const handleDiagnostics = () => {
+    console.log(`[SystemInfoScreen] User clicked diagnostics button for device: ${activeDevice.name} (${activeDevice.id})`)
+    console.log(`[SystemInfoScreen] Device connection state: ${connectionState}`)
+    console.log(`[SystemInfoScreen] Device serial: ${activeDevice.serialNumber}`)
+    console.log(`[SystemInfoScreen] Configured sensor info: ${JSON.stringify(sensorInfo.map(s => ({ group: s.groupNumber, name: s.name, sensors: s.sensors.length })))}`)
+    console.log(`[SystemInfoScreen] Navigating to diagnostics screen with device:`, {
+      id: activeDevice.id,
+      name: activeDevice.name,
+      serialNumber: activeDevice.serialNumber,
+      rssi: activeDevice.rssi,
+      vin: activeDevice.vin,
+      isConfigured: activeDevice.isConfigured
+    })
+    navigation.navigate("Diagnostics", { device: activeDevice })
+  }
+
   // Handle factory reset action and confirmation
   const handleFactoryReset = async () => {
     if (!permissions.configurationProfilesEdit) {
-      Alert.alert("Permission Denied", getPermissionErrorMessage("configurationProfilesEdit"))
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("configurationProfilesEdit"))
       return
     }
 
     if (connectionState !== "connected") {
-      Alert.alert("Error", "Device not connected. Please reconnect and try again.")
+      showCustomAlert("Error", "Device not connected. Please reconnect and try again.")
       return
     }
 
     setIsResetting(true)
 
     try {
+      // Step 1: Call API to unregister device
+      console.log(`Calling API to unregister device: ${activeDevice.serialNumber}`)
+      
+      try {
+        await unregisterDevice(activeDevice.serialNumber).unwrap()
+        console.log(`Successfully unregistered device from server: ${activeDevice.serialNumber}`)
+      } catch (apiError: any) {
+        console.error("Failed to unregister device from server:", apiError)
+        
+        // Show error with retry option
+        const errorMessage = apiError?.data?.message || apiError?.message || "Unknown server error"
+        
+        showCustomAlert(
+          "Server Communication Error",
+          `Failed to communicate with our servers: ${errorMessage}\n\nPlease check your internet connection and try again.`,
+          [
+            { text: "Cancel", style: "cancel", onPress: () => setIsResetting(false) },
+            { text: "Retry", onPress: () => handleFactoryReset() },
+          ]
+        )
+        return
+      }
+
+      // Step 2: Proceed with device factory reset after successful API call
+      console.log(`Proceeding with device factory reset for: ${activeDevice.name} (${activeDevice.id})`)
+
       const factoryResetBytes = new Uint8Array([0xde, 0xad, 0xbe, 0xef])
 
       await BleManager.writeCharacteristic(
@@ -312,12 +387,57 @@ const SystemInfoScreen = () => {
         },
       )
 
-      console.log(`Starting factory reset for device: ${activeDevice.name} (${activeDevice.id})`)
-
-      // Clear device-specific cache so changes are reflected immediately
-      // This ensures any cached device data is removed since the device will be reset
+      // COMPREHENSIVE CACHE CLEARING FOR FACTORY RESET
+      // Factory reset clears ALL device configuration, so we need to clear all cached data
+      
+      // First, clear all BLE-related device caches
       BleManager.clearDeviceFromCache(activeDevice.id)
-      console.log(`Cleared cache for device: ${activeDevice.name}`)
+      console.log(`Cleared BLE cache for device: ${activeDevice.name}`)
+      
+      // Cancel any ongoing operations for this device before proceeding
+      BleManager.cancelDeviceOperations(activeDevice.id)
+      console.log(`Cancelled ongoing operations for device: ${activeDevice.name}`)
+
+      // Update device cache with factory reset marker, then clear it
+      // This ensures the device is marked as reset before cache clearing
+      const factoryResetDevice = { 
+        ...activeDevice,
+        // Mark device as factory reset to indicate it needs reconfiguration
+        isFactoryReset: true,
+        lastFactoryReset: Date.now(),
+        // Clear all configuration-related properties since device will be reset
+        isConfigured: false,
+        friendlyName: undefined,
+        vin: undefined,
+        weightBroadcastEnabled: undefined,
+        isFskEnabled: undefined,
+        fskCurrentlyConnected: 0, // Number, not boolean
+        trailerConnected: false,
+        axleGroups: [],
+        linkedDevices: [],
+      }
+      
+      try {
+        // Update device in cache with reset state
+        await BleManager.updateDeviceInCache(activeDevice.id, factoryResetDevice)
+        
+        // Force refresh of all devices to ensure UI reflects the reset state
+        await BleManager.refreshDevices()
+        console.log(`Refreshed device list after factory reset`)
+      } catch (refreshError) {
+        console.warn("Failed to refresh device after factory reset:", refreshError)
+      }
+      
+      // Refresh the shared device connection before proceeding
+      // This ensures DeviceDetailsScreen has updated data when user navigates back
+      try {
+        if (refresh) {
+          await refresh()
+          console.log("Shared device connection refreshed after factory reset")
+        }
+      } catch (refreshError) {
+        console.warn("Failed to refresh shared connection:", refreshError)
+      }
 
       // Cancel any ongoing operations for this device
       BleManager.cancelDeviceOperations(activeDevice.id)
@@ -330,25 +450,25 @@ const SystemInfoScreen = () => {
         console.log(`Removed device ${activeDevice.name} from favorites after factory reset`)
       }
 
-      Alert.alert(
-        "Factory Reset Initiated",
-        "The device has been reset to factory settings. The device will restart and all configuration will be lost.",
+      showCustomAlert(
+        "Factory Reset Completed",
+        "The device has been successfully unregistered from our servers and reset to factory settings. The device will restart and all configuration will be lost.",
         [
           {
             text: "OK",
-            onPress: () => navigation.goBack(),
+            onPress: () => navigation.navigate("Home"),
           },
-        ],
+        ]
       )
     } catch (error) {
       console.error("Factory reset error:", error)
-      Alert.alert(
+      showCustomAlert(
         "Reset Failed",
         `Failed to perform factory reset: ${error instanceof Error ? error.message : "Unknown error"}. Would you like to retry?`,
         [
           { text: "Cancel", style: "cancel" },
           { text: "Retry", onPress: () => handleFactoryReset() },
-        ],
+        ]
       )
     } finally {
       setIsResetting(false)
@@ -356,7 +476,7 @@ const SystemInfoScreen = () => {
   }
 
   const handleFinalFactoryResetConfirmation = () => {
-    Alert.alert(
+    showCustomAlert(
       "Final Confirmation",
       `You are about to perform a factory reset on:\n${activeDevice.name} (S/N: ${activeDevice.serialNumber})\n\nThis will permanently erase ALL data and cannot be undone.`,
       [
@@ -372,11 +492,11 @@ const SystemInfoScreen = () => {
 
   const confirmFactoryReset = () => {
     if (!permissions.configurationProfilesEdit) {
-      Alert.alert("Permission Denied", getPermissionErrorMessage("configurationProfilesEdit"))
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("configurationProfilesEdit"))
       return
     }
 
-    Alert.alert(
+    showCustomAlert(
       "Confirm Factory Reset",
       "This will reset the device to factory settings and erase ALL configuration data including:\n\n• Axle group configurations\n• Calibration data\n• Device settings\n• VIN and asset information\n\nThis action cannot be undone. Are you sure?",
       [
@@ -384,9 +504,13 @@ const SystemInfoScreen = () => {
         {
           text: "Reset Device",
           style: "destructive",
-          onPress: () => handleFinalFactoryResetConfirmation(),
+          onPress: () => {
+            // Close current alert first, then show final confirmation
+            hideCustomAlert()
+            setTimeout(() => handleFinalFactoryResetConfirmation(), 100)
+          },
         },
-      ],
+      ]
     )
   }
 
@@ -418,11 +542,16 @@ const SystemInfoScreen = () => {
     )
   }
 
-  if (isResetting) {
+  if (isResetting || isUnregistering) {
+    const loadingText = isUnregistering ? "Unregistering device..." : "Performing factory reset..."
+    const subtext = isUnregistering 
+      ? "Communicating with our servers to unregister the device." 
+      : "This may take a few moments. Please do not disconnect the device."
+    
     return (
       <LoadingScreen
-        loadingText="Performing factory reset..."
-        subtext="This may take a few moments. Please do not disconnect the device."
+        loadingText={loadingText}
+        subtext={subtext}
         containerStyle={styles.loadingContainer}
         textStyle={styles.loadingText}
         subtextStyle={styles.loadingSubtext}
@@ -457,76 +586,28 @@ const SystemInfoScreen = () => {
             <View style={styles.infoCard}>
               <Text style={styles.cardTitle}>Device Information</Text>
 
-              <InfoRow label="Device Name" value={activeDevice.name} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
+              <InfoRow label="Asset ID" value={systemInfo?.friendlyName || activeDevice.name} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               <InfoRow label="Serial Number" value={activeDevice.serialNumber} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
-              <InfoRow label="Scale Type" value={activeDevice.scaleType.toUpperCase()} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
-              {deviceDetails?.firmwareVersion && (
-                <InfoRow label="Firmware Version" value={deviceDetails.firmwareVersion} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
+              <InfoRow label="Scale Type" value={systemInfo?.scaleType?.toUpperCase() || "UNKNOWN"} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
+              {systemInfo?.firmwareVersion && (
+                <InfoRow label="Firmware Version" value={systemInfo.firmwareVersion} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               )}
-              {(deviceDetails?.vin || activeDevice.vin) && (
-                <InfoRow label="VIN" value={deviceDetails?.vin || activeDevice.vin} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
-              )}
-              {activeDevice.friendlyName && (
-                <InfoRow label="Asset ID" value={activeDevice.friendlyName} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
-              )}
-              <InfoRow
-                label="Configuration Status"
-                value={
-                  <View style={styles.statusBadgeContainer}>
-                    <View
-                      style={[
-                        styles.statusBadge,
-                        activeDevice.isConfigured ? styles.configuredBadge : styles.unconfiguredBadge,
-                      ]}
-                    >
-                      <Text style={styles.statusBadgeText}>{activeDevice.isConfigured ? "CONFIGURED" : "SETUP REQUIRED"}</Text>
-                    </View>
-                  </View>
-                }
-                rowStyle={styles.infoRow}
-                labelStyle={styles.infoLabel}
-                valueStyle={styles.infoValue}
-              />
-              <InfoRow
-                label="Weight Broadcast"
-                value={activeDevice.weightBroadcastEnabled === false ? "Disabled" : "Enabled"}
-                rowStyle={styles.infoRow}
-                labelStyle={styles.infoLabel}
-                valueStyle={styles.infoValue}
-              />
-            </View>
-
-            <View style={styles.infoCard}>
-              <Text style={styles.cardTitle}>Sensor Configuration</Text>
-
-              {sensorInfo.length === 0 ? (
-                <View style={styles.emptyState}>
-                  <Text style={styles.emptyStateText}>No sensors configured</Text>
-                  <Text style={styles.emptyStateSubtext}>
-                    Use the sensor setup screen to configure axle groups and sensors
-                  </Text>
-                </View>
-              ) : (
-                <>
-                  <Text style={styles.sensorSummary}>
-                    {sensorInfo.length} axle group{sensorInfo.length === 1 ? "" : "s"} configured
-                  </Text>
-
-                  {sensorInfo.map((sensor) => (
-                    <SensorCard
-                      key={sensor.groupNumber}
-                      groupNumber={sensor.groupNumber}
-                      name={sensor.name}
-                      sensors={sensor.sensors}
-                      styles={styles}
-                    />
-                  ))}
-                </>
+              {systemInfo?.vin && (
+                <InfoRow label="VIN" value={systemInfo.vin} rowStyle={styles.infoRow} labelStyle={styles.infoLabel} valueStyle={styles.infoValue} />
               )}
             </View>
 
             <View style={styles.actionsCard}>
               <Text style={styles.cardTitle}>System Actions</Text>
+
+              <TouchableOpacity style={styles.primaryButton} onPress={handleDiagnostics}>
+                <View style={styles.primaryButtonContent}>
+                  <View style={styles.primaryButtonTextContainer}>
+                    <Text style={styles.primaryButtonTitle}>Diagnostics</Text>
+                    <Text style={styles.primaryButtonSubtitle}>View real-time sensor diagnostics and ADC values</Text>
+                  </View>
+                </View>
+              </TouchableOpacity>
 
               <TouchableOpacity style={styles.dangerButton} onPress={confirmFactoryReset}>
                 <View style={styles.dangerButtonContent}>
@@ -537,17 +618,18 @@ const SystemInfoScreen = () => {
                 </View>
               </TouchableOpacity>
 
-              <View style={styles.warningBox}>
-                <Text style={styles.warningText}>
-                  Factory reset will permanently erase all device configuration, calibration data, and settings. This
-                  action cannot be undone.
-                </Text>
-              </View>
             </View>
           </>
         )}
 
       </ScrollView>
+      <CustomAlert
+        visible={alertConfig.visible}
+        title={alertConfig.title}
+        message={alertConfig.message}
+        buttons={alertConfig.buttons}
+        onRequestClose={hideCustomAlert}
+      />
     </View>
   )
 }

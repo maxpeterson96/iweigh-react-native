@@ -153,28 +153,17 @@ export class BleConstants {
 
   // Heavy calibration ADC values
   private static readonly HEAVY_CAL_ADC_UUIDS = [
-    "884e5aea-6a39-4bcf-9933-ee125a5069ed", // 1
-    "884e5aea-6a39-4bcf-9933-ee125a5069ef", // 2
-    "884e5aea-6a39-4bcf-9933-ee125a5069f0", // 3
-    "884e5aea-6a39-4bcf-9933-ee125a5069f1", // 4
-    "884e5aea-6a39-4bcf-9933-ee125a5069f2", // 5
-    "884e5aea-6a39-4bcf-9933-ee125a5069f3", // 6
-    "884e5aea-6a39-4bcf-9933-ee125a5069f4", // 7
+    "67a55cf7-c1c5-4f5b-9ffa-b931ed275c69", // 1
+    "67a55cf7-c1c5-4f5b-9ffa-b931ed275c6a", // 2
+    "67a55cf7-c1c5-4f5b-9ffa-b931ed275c6b", // 3
+    "67a55cf7-c1c5-4f5b-9ffa-b931ed275c6c", // 4
+    "67a55cf7-c1c5-4f5b-9ffa-b931ed275c6d", // 5
+    "67a55cf7-c1c5-4f5b-9ffa-b931ed275c6e", // 6
+    "67a55cf7-c1c5-4f5b-9ffa-b931ed275c6f", // 7
   ]
 
   // Empty calibration ADC values
   private static readonly EMPTY_CAL_ADC_UUIDS = [
-    "0dfe72e5-471c-4956-b211-59ec6b9e188a", // 1
-    "0dfe72e5-471c-4956-b211-59ec6b9e188b", // 2
-    "0dfe72e5-471c-4956-b211-59ec6b9e188c", // 3
-    "0dfe72e5-471c-4956-b211-59ec6b9e188d", // 4
-    "0dfe72e5-471c-4956-b211-59ec6b9e188e", // 5
-    "0dfe72e5-471c-4956-b211-59ec6b9e188f", // 6
-    "0dfe72e5-471c-4956-b211-59ec6b9e1890", // 7
-  ]
-
-  // Calibration ratios
-  private static readonly CAL_RATIO_UUIDS = [
     "d98e72da-70d7-45d0-9af1-f29e8d8796c0", // 1
     "d98e72da-70d7-45d0-9af1-f29e8d8796c1", // 2
     "d98e72da-70d7-45d0-9af1-f29e8d8796c2", // 3
@@ -184,8 +173,8 @@ export class BleConstants {
     "d98e72da-70d7-45d0-9af1-f29e8d8796c6", // 7
   ]
 
-  // Calibration offsets
-  private static readonly CAL_OFFSET_UUIDS = [
+  // Calibration ratios
+  private static readonly CAL_RATIO_UUIDS = [
     "d98e72da-70d7-45d0-9af1-f29e8d8797c0", // 1
     "d98e72da-70d7-45d0-9af1-f29e8d8797c1", // 2
     "d98e72da-70d7-45d0-9af1-f29e8d8797c2", // 3
@@ -193,6 +182,17 @@ export class BleConstants {
     "d98e72da-70d7-45d0-9af1-f29e8d8797c4", // 5
     "d98e72da-70d7-45d0-9af1-f29e8d8797c5", // 6
     "d98e72da-70d7-45d0-9af1-f29e8d8797c6", // 7
+  ]
+
+  // Calibration offsets
+  private static readonly CAL_OFFSET_UUIDS = [
+    "d98e72da-70d7-45d0-9af1-f29e8d8798c0", // 1
+    "d98e72da-70d7-45d0-9af1-f29e8d8798c1", // 2
+    "d98e72da-70d7-45d0-9af1-f29e8d8798c2", // 3
+    "d98e72da-70d7-45d0-9af1-f29e8d8798c3", // 4
+    "d98e72da-70d7-45d0-9af1-f29e8d8798c4", // 5
+    "d98e72da-70d7-45d0-9af1-f29e8d8798c5", // 6
+    "d98e72da-70d7-45d0-9af1-f29e8d8798c6", // 7
   ]
 
   // Methods for getting UUIDs by index

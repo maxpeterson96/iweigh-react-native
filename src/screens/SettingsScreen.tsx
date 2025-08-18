@@ -4,17 +4,13 @@ import {
   View,
   Text,
   ScrollView,
-  Alert,
   TouchableOpacity,
-  TextInput,
   ActivityIndicator,
-  Switch,
-  Modal,
 } from "react-native"
 import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/native"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BleManager } from "../services/BleManager"
 import { BleConstants } from "../constants/BleConstants"
-import AuthenticationService from "../services/AuthenticationService"
 import type { DeviceSettings, IWeighDevice } from "../types/Device"
 import type { RootStackParamList } from "../../App"
 import type { StackNavigationProp } from "@react-navigation/stack"
@@ -27,8 +23,11 @@ import StatusCard from "../components/StatusCard"
 import SettingInput from "../components/SettingInput"
 import SettingSwitch from "../components/SettingSwitch"
 import SettingSelect from "../components/SettingSelect"
+import CustomAlert from "../components/CustomAlert"
 import { usePermissions, getPermissionErrorMessage } from "../hooks/usePermissions"
 import { useDeviceConnection } from "../hooks/useDeviceConnection"
+import { useCreateDeviceConfigurationMutation } from "../store/apiSlice"
+import { transformSettingsToApiConfiguration } from "../utils/DeviceConfigurationUtils"
 
 type SettingsScreenRouteProp = RouteProp<RootStackParamList, "Settings">
 type SettingsNavigationProp = StackNavigationProp<RootStackParamList, "Settings">
@@ -43,15 +42,13 @@ const SettingsScreen = () => {
   const navigation = useNavigation<SettingsNavigationProp>()
   const { device: initialDevice } = route.params
   const isMountedRef = useRef(true)
+  const insets = useSafeAreaInsets()
 
   // Use shared device connection (not as owner - DeviceDetailsScreen owns it)
   const {
     device,
     isConnected,
-    connect,
-    disconnect,
-    isConnecting,
-    error: connectionError,
+    refresh,
   } = useDeviceConnection(initialDevice, {
     isOwner: false,
     autoConnect: false,
@@ -85,8 +82,33 @@ const SettingsScreen = () => {
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
 
+  // Custom Alert state
+  const [alertConfig, setAlertConfig] = useState({
+    visible: false,
+    title: "",
+    message: "",
+    buttons: [] as Array<{ text: string; onPress?: () => void; style?: "default" | "cancel" | "destructive" }>
+  })
+
   // Permissions using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
+
+  // Helper function to show custom alerts
+  const showCustomAlert = (
+    title: string, 
+    message: string, 
+    buttons: Array<{ text: string; onPress?: () => void; style?: "default" | "cancel" | "destructive" }> = [{ text: "OK" }]
+  ) => {
+    setAlertConfig({
+      visible: true,
+      title,
+      message,
+      buttons
+    })
+  }
+
+  // API mutation hook
+  const [createDeviceConfiguration] = useCreateDeviceConfigurationMutation()
 
   // No polling needed - SettingsScreen only does initial read and manual refresh
   useFocusEffect(
@@ -117,7 +139,7 @@ const SettingsScreen = () => {
   // Check permissions on component mount
   useEffect(() => {
     if (!permissionsLoading && !permissions.preferencesRead) {
-      Alert.alert(
+      showCustomAlert(
         "Permission Denied",
         getPermissionErrorMessage("preferencesRead"),
         [
@@ -125,8 +147,7 @@ const SettingsScreen = () => {
             text: "OK",
             onPress: () => navigation.goBack(),
           },
-        ],
-        { cancelable: false },
+        ]
       )
     }
   }, [permissions.preferencesRead, permissionsLoading])
@@ -163,7 +184,7 @@ const SettingsScreen = () => {
         const errorMessage = error instanceof Error ? error.message : "Unknown error"
         const isTimeoutError = errorMessage.includes("Device connection not available")
         
-        Alert.alert(
+        showCustomAlert(
           "Connection Error", 
           isTimeoutError 
             ? "Unable to access device connection. Please return to the Device Details screen and ensure the device is connected, then try again."
@@ -193,17 +214,9 @@ const SettingsScreen = () => {
       const settingsData = await BleManager.readSettingsScreenData(
         activeDevice.id,
         (message, attempt) => {
-          // Show more user-friendly messages for settings screen
-          if (message.includes("Reading settings screen data")) {
-            setConnectionProgress("Loading settings...")
-          } else if (message.includes("Almost there")) {
-            setConnectionProgress("Almost ready...")
-          } else if (message.includes("taking longer")) {
-            setConnectionProgress("Still loading settings...")
-          } else {
-            setConnectionProgress(message)
-          }
-        }
+          setConnectionProgress(`${message}`)
+        },
+        activeDevice.supportsFsk // Pass FSK capability to avoid unnecessary reads
       )
 
       // Update settings state with GATT data
@@ -223,7 +236,7 @@ const SettingsScreen = () => {
     } catch (error) {
       console.error("Failed to load settings:", error)
       if (isMountedRef.current) {
-        Alert.alert("Error", "Failed to load device settings")
+        showCustomAlert("Error", "Failed to load device settings")
       }
     }
   }
@@ -253,19 +266,41 @@ const SettingsScreen = () => {
   const handleSaveSettings = async () => {
     if (permissionsLoading) return // Wait for permissions to load
     if (!permissions.preferencesEdit) {
-      Alert.alert("Permission Denied", getPermissionErrorMessage("preferencesEdit"))
+      showCustomAlert("Permission Denied", getPermissionErrorMessage("preferencesEdit"))
       return
     }
 
     if (connectionState !== "connected") {
-      Alert.alert("Error", "Device not connected. Please reconnect and try again.")
+      showCustomAlert("Error", "Device not connected. Please reconnect and try again.")
       return
     }
 
     setSaveState("saving")
-    setSaveProgress("Saving settings to device...")
+    setSaveProgress("Saving settings...")
 
     try {
+      // First, save configuration to API
+      console.log("Saving settings configuration to API...")
+      const apiPayload = await transformSettingsToApiConfiguration(
+        settings, 
+        activeDevice.serialNumber || activeDevice.id, 
+        activeDevice.id,
+        activeDevice
+      )
+      console.log("Settings API payload:", JSON.stringify(apiPayload, null, 2))
+      
+      try {
+        const apiResult = await createDeviceConfiguration(apiPayload).unwrap()
+        console.log("Settings configuration saved to API successfully:", apiResult)
+      } catch (apiError) {
+        console.error("Failed to save settings configuration to API:", apiError)
+        throw new Error(`Failed to save settings to server: ${apiError instanceof Error ? apiError.message : "Unknown error"}`)
+      }
+      
+      // Only proceed to save to device if API call was successful
+      console.log("API save successful, proceeding to save settings to device...")
+      setSaveProgress("Saving settings to device...")
+
       // Save Asset ID (Friendly Name)
       setSaveProgress("Saving Asset ID...")
       const assetIdBytes = new TextEncoder().encode(settings.assetId.padEnd(15, "\0").substring(0, 15))
@@ -374,34 +409,47 @@ const SettingsScreen = () => {
         )
       }
 
-      setSaveState("success")
       setSaveProgress("Settings saved successfully!")
       setHasUnsavedChanges(false)
 
       // Clear device cache to force refresh of device data
       setSaveProgress("Updating device cache...")
 
-      // Update local device state immediately with new friendly name
+      // Update local device state immediately with all changed settings
       const updatedDevice: IWeighDevice = {
         ...activeDevice,
         friendlyName: settings.assetId.trim(),
         name: settings.assetId.trim() || activeDevice.name,
         weightBroadcastEnabled: settings.weightBroadcast,
+        isFskEnabled: settings.fskEnabled,
       }
 
-      // Force refresh the device to get updated broadcast status and friendly name
+      // Force clear the device cache and update with new settings
       setSaveProgress("Refreshing device status...")
       try {
+        // Update the device in cache with new settings - this will trigger callbacks
         await BleManager.updateDeviceInCache(activeDevice.id, updatedDevice)
-        const refreshedDevice = await BleManager.refreshDevice(activeDevice.id)
-        if (refreshedDevice) {
-          console.log("Device refreshed after settings save")
-        }
+        
+        // Also refresh the global device list for scan screen
+        await BleManager.refreshDevices()
+        
+        console.log("Device cache updated after settings save")
       } catch (refreshError) {
         console.warn("Failed to refresh device after settings save:", refreshError)
       }
 
-      Alert.alert("Success", "Device settings have been saved successfully.", [
+      // Refresh the shared device connection before showing the alert
+      // This ensures DeviceDetailsScreen has updated data when user navigates back
+      try {
+        if (refresh) {
+          await refresh()
+          console.log("Shared device connection refreshed after settings save")
+        }
+      } catch (refreshError) {
+        console.warn("Failed to refresh shared connection:", refreshError)
+      }
+
+      showCustomAlert("Success", "Device settings have been saved successfully.", [
         {
           text: "OK",
           onPress: () => {
@@ -414,7 +462,7 @@ const SettingsScreen = () => {
       console.error("Save settings error:", error)
       setSaveState("error")
       setSaveProgress("Failed to save settings")
-      Alert.alert(
+      showCustomAlert(
         "Save Failed",
         `Failed to save settings to device: ${error instanceof Error ? error.message : "Unknown error"}. Would you like to retry?`,
         [
@@ -423,19 +471,6 @@ const SettingsScreen = () => {
         ],
       )
     }
-  }
-
-  // Helper function to check if connection is available through shared connection
-  const ensureConnection = async (): Promise<boolean> => {
-    if (!activeDevice?.id) return false
-
-    // Only check if connected through shared connection - don't attempt independent connections
-    if (!isConnected) {
-      console.log(`Device ${activeDevice.name} not connected through shared connection`)
-      return false
-    }
-    
-    return true
   }
 
   // Helpers for displaying baudrate and datastream mode
@@ -575,7 +610,7 @@ const SettingsScreen = () => {
 
       {/* Save Button */}
       {connectionState === "connected" && (
-        <View style={styles.saveSection}>
+        <View style={[styles.saveSection, { paddingBottom: insets.bottom + 20 }]}>
           <TouchableOpacity
             style={[
               styles.saveButton,
@@ -701,6 +736,15 @@ const SettingsScreen = () => {
           optionDescriptionStyle={styles.modalOptionDescription}
         />
       </AppModal>
+
+      {/* Custom Alert */}
+      <CustomAlert
+        visible={alertConfig.visible}
+        title={alertConfig.title}
+        message={alertConfig.message}
+        buttons={alertConfig.buttons}
+        onRequestClose={() => setAlertConfig(prev => ({ ...prev, visible: false }))}
+      />
     </ScrollView>
   )
 }
