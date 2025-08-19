@@ -10,15 +10,14 @@ export const styles = StyleSheet.create({
   },
   header: {
     backgroundColor: "#FFFFFF", // white
-    paddingTop: 16,
+    paddingTop: 10,
     paddingHorizontal: 20,
-    paddingBottom: 16,
   },
   searchRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    marginBottom: 16,
+    marginBottom: 10,
   },
   searchContainer: {
     flex: 1,
@@ -467,9 +466,33 @@ export const styles = StyleSheet.create({
   floatingButtonActive: {
     backgroundColor: "#11306A",
   },
+  floatingButtonScanning: {
+    backgroundColor: "#AA1D1D", // Darker red color matching legacy Kotlin app
+    shadowColor: "#AA1D1D",
+  },
+  floatingButtonIdle: {
+    backgroundColor: "#1D4185", // Blue color for start scanning
+    shadowColor: "#1D4185",
+  },
   floatingButtonText: {
-    fontSize: 12,
+    fontSize: 16,
     fontWeight: "600",
     color: "#FFFFFF",
+    textAlign: "center",
+  },
+  floatingButtonIcon: {
+    fontSize: 20,
+    fontWeight: "600",
+    color: "#FFFFFF",
+    textAlign: "center",
+    lineHeight: 20,
+    marginBottom: 3,
+  },
+  loadingBarContainer: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    backgroundColor: "transparent",
+    zIndex: 1000,
   },
 })

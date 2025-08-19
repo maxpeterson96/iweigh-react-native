@@ -65,7 +65,7 @@ const LinkedVehiclesScreen = () => {
   const [isLoading, setIsLoading] = useState(true)
   const [isLinking, setIsLinking] = useState(false)
   const [isUnlinking, setIsUnlinking] = useState(false)
-  
+
   // Permissions using custom hook
   const { permissions, loading: permissionsLoading } = usePermissions()
 
@@ -163,7 +163,7 @@ const LinkedVehiclesScreen = () => {
       // Wait for shared connection to be established (don't trigger new connection)
       let retryCount = 0
       const maxRetries = 10 // Wait up to 5 seconds (500ms * 10)
-      
+
       while (!isConnected && retryCount < maxRetries) {
         await new Promise(resolve => setTimeout(resolve, 500))
         retryCount++
@@ -173,7 +173,7 @@ const LinkedVehiclesScreen = () => {
       if (!isConnected) {
         throw new Error("Device connection not available. Please ensure device is connected from Device Details screen.")
       }
-      
+
       if (!isMountedRef.current) return
       setConnectionState("connected")
       setConnectionProgress("Connection ready")
@@ -192,10 +192,10 @@ const LinkedVehiclesScreen = () => {
         setConnectionProgress("Connection failed")
         const errorMessage = error instanceof Error ? error.message : "Unknown error"
         const isTimeoutError = errorMessage.includes("Device connection not available")
-        
+
         Alert.alert(
-          "Connection Error", 
-          isTimeoutError 
+          "Connection Error",
+          isTimeoutError
             ? "Unable to access device connection. Please return to the Device Details screen and ensure the device is connected, then try again."
             : "Failed to access device connection. Please ensure the device is connected and try again.",
           [
@@ -420,29 +420,30 @@ const LinkedVehiclesScreen = () => {
   // Helper function to check if connection is available through shared connection
   const ensureConnection = async (): Promise<boolean> => {
     if (!activeDevice?.id) return false
-    
+
     // Only check if connected through shared connection - don't attempt independent connections
     if (!isConnected) {
       console.log(`Device ${activeDevice.name} not connected through shared connection`)
       return false
     }
-    
+
     return true
   }
 
-  // Get color and bars for signal strength
+  // Get color and bars for signal strength - match Kotlin app IWSignalQuality ranges exactly
   const getSignalColor = (rssi: number) => {
-    if (rssi > -50) return "#41851d"
-    if (rssi > -70) return "#d9a322"
-    return "#FF0000"
+    if (rssi >= -60) return "#41851d"  // GOOD: 0 to -60 dBm (green)
+    if (rssi >= -85) return "#d9a322"  // OKAY: -61 to -85 dBm (yellow/orange)
+    if (rssi >= -90) return "#FF4444"  // POOR: -86 to -90 dBm (red)
+    return "#666666"                   // NONE: -91 to -200 dBm (gray)
   }
 
   const getSignalBars = (rssi: number) => {
-    if (rssi > -50) return [true, true, true, true]
-    if (rssi > -60) return [true, true, true, false]
-    if (rssi > -70) return [true, true, false, false]
-    if (rssi > -80) return [true, false, false, false]
-    return [false, false, false, false]
+    if (rssi >= -60) return [true, true, true, true]   // GOOD: 0 to -60 dBm (4 bars)
+    if (rssi >= -75) return [true, true, true, false]  // OKAY: -61 to -85 dBm (3 bars, split range)
+    if (rssi >= -85) return [true, true, false, false] // OKAY: -61 to -85 dBm (2 bars, split range)
+    if (rssi >= -90) return [true, false, false, false] // POOR: -86 to -90 dBm (1 bar)
+    return [false, false, false, false]                // NONE: -91 to -200 dBm (0 bars)
   }
 
   const isOnline = activeDevice.isOnline !== false

@@ -44,6 +44,10 @@ class BleManagerService {
     return this.deviceMonitor.restartMonitoring()
   }
 
+  stopMonitoring(): void {
+    return this.deviceMonitor.stopMonitoring()
+  }
+
   clearDevices(): void {
     this.dataManager.clearDevices()
   }
